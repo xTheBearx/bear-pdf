@@ -50,7 +50,8 @@ fn line(ui: &mut Ui, p: &Palette, size: f32, text: &str) {
         };
         job.append(&words, 0.0, format);
     }
-    ui.label(job);
+    // Said outright, as a table would otherwise let a long cell run off the edge.
+    ui.add(egui::Label::new(job).wrap());
 }
 
 fn table(ui: &mut Ui, p: &Palette, size: f32, name: usize, rows: &[Vec<String>]) {

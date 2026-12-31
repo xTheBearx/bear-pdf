@@ -109,7 +109,26 @@ fn check(container: &[u8], content: &[u8]) -> Option<(String, bool)> {
     Some((name?, false))
 }
 
-/// The bytes a signature covers, and whether they reach the end of the file.
+/// Whether the unsigned gap holds the signature and nothing else. Anything more in it could
+/// be changed after signing without the signature noticing.
+fn only_signature(gap: &[u8], signature: &[u8]) -> bool {
+    let Some(hex) = gap.strip_prefix(b"<").and_then(|g| g.strip_suffix(b">")) else {
+        return false;
+    };
+    let digits: Option<Vec<u8>> = hex
+        .iter()
+        .filter(|b| !b.is_ascii_whitespace())
+        .map(|&b| char::from(b).to_digit(16).map(|d| d as u8))
+        .collect();
+    let Some(digits) = digits else {
+        return false;
+    };
+    let bytes = digits.chunks(2).map(|c| c[0] << 4 | c.get(1).unwrap_or(&0));
+    bytes.eq(signature.iter().copied())
+}
+
+/// The bytes a signature covers, and whether they reach the end of the file. None if the
+/// signed parts do not surround the signature itself.
 fn covered(doc: &Document, sig: &Dictionary, file: &[u8]) -> Option<(Vec<u8>, bool)> {
     let range: Vec<usize> = resolve(doc, sig.get(b"ByteRange").ok()?)
         .as_array()
@@ -119,10 +138,14 @@ fn covered(doc: &Document, sig: &Dictionary, file: &[u8]) -> Option<(Vec<u8>, bo
         .collect();
     let [a, b, c, d]: [usize; 4] = range.try_into().ok()?;
     let end = c.checked_add(d)?;
-    let mut out = file.get(a..a.checked_add(b)?)?.to_vec();
+    let signature = sig.get(b"Contents").and_then(Object::as_str).ok()?;
+    if a != 0 || !only_signature(file.get(b..c)?, signature) {
+        return None;
+    }
+    let mut out = file.get(..b)?.to_vec();
     out.extend_from_slice(file.get(c..end)?);
     let rest = file.get(end..)?;
-    Some((out, a == 0 && rest.iter().all(u8::is_ascii_whitespace)))
+    Some((out, rest.iter().all(u8::is_ascii_whitespace)))
 }
 
 fn read(doc: &Document, sig: &Dictionary, file: &[u8]) -> Signature {
@@ -132,7 +155,9 @@ fn read(doc: &Document, sig: &Dictionary, file: &[u8]) -> Signature {
             .and_then(|o| lopdf::decode_text_string(o).ok())
             .unwrap_or_default()
     };
-    let checked = covered(doc, sig, file).and_then(|(content, whole)| {
+    let signed = covered(doc, sig, file);
+    let misplaced = signed.is_none();
+    let checked = signed.and_then(|(content, whole)| {
         let container = sig.get(b"Contents").and_then(Object::as_str).ok()?;
         let (signer, holds) = check(container, &content)?;
         Some((signer, holds, whole))
@@ -141,6 +166,7 @@ fn read(doc: &Document, sig: &Dictionary, file: &[u8]) -> Signature {
         Some((signer, false, _)) => (signer, State::Broken),
         Some((signer, true, true)) => (signer, State::Intact),
         Some((signer, true, false)) => (signer, State::AddedTo),
+        None if misplaced => (text(b"Name"), State::Broken),
         None => (text(b"Name"), State::Unknown),
     };
     Signature {
@@ -158,4 +184,23 @@ pub fn signatures(doc: &Document, file: &[u8]) -> Vec<Signature> {
         .filter(|d| d.has(b"ByteRange") && d.has(b"Contents"))
         .map(|sig| read(doc, sig, file))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::only_signature;
+
+    #[test]
+    fn the_unsigned_gap_may_hold_the_signature_only() {
+        assert!(only_signature(b"<0aFF>", &[0x0a, 0xff]));
+        for gap in [
+            &b"<0aFF> 9 0 obj"[..],
+            b"<0aFF00>",
+            b"<0a>",
+            b"0aFF",
+            b"<0aFF><>",
+        ] {
+            assert!(!only_signature(gap, &[0x0a, 0xff]), "{gap:?}");
+        }
+    }
 }

@@ -36,6 +36,7 @@
 | `crates/bear-pdf/src/dialogs.rs` | The questions and messages that stop the window until they are answered. |
 | `crates/bear-pdf/src/doc.rs` | What the window needs to know about one version of a file, read in the background. |
 | `crates/bear-pdf/src/extras.rs` | Commands for whole files: recognition, size, passwords, comparison and batches. |
+| `crates/bear-pdf/src/guard.rs` | Keeps a harmful file out of the window. Before a file is read here, a second copy of the |
 | `crates/bear-pdf/src/help.rs` | The help text, read from `docs/HELP.md`: a list of topics, each a few kinds of block. |
 | `crates/bear-pdf/src/helpview.rs` | The help tab: its contents and search at the left, the chosen topic beside them. |
 | `crates/bear-pdf/src/icons.rs` | The line icons of the views bar, on the design's 16 by 16 grid. |
@@ -68,6 +69,7 @@
 | `crates/bear-pdf/src/update.rs` | Looks for a newer release and installs it, only when the person asks. |
 | `crates/bear-pdf/src/updates.rs` | The window that looks for an update, fetches it and hands over to it. |
 | `crates/bear-pdf/src/widgets.rs` | The controls of the Bear design that egui does not have as they are. |
+| `crates/bear-pdf/tests/harmful_files.rs` | The built program, asked to try files as the window asks it before reading them. |
 | `crates/bear-pdf-core/src/annotate.rs` | Adds, lists and removes annotations: highlights, notes, drawings and shapes. |
 | `crates/bear-pdf-core/src/appearance.rs` | Writes PDF drawing commands: colours, the standard font and self-contained drawings. |
 | `crates/bear-pdf-core/src/batch.rs` | One action done to many files, and many files joined into one. |
@@ -83,6 +85,7 @@
 | `crates/bear-pdf-core/src/geometry.rs` | Where things are on a page: view coordinates and their link to the file's own coordinates. |
 | `crates/bear-pdf-core/src/history.rs` | Holds the versions of an open file for undo, redo and knowing what is unsaved. |
 | `crates/bear-pdf-core/src/images.rs` | Turns pictures into PDF image objects. |
+| `crates/bear-pdf-core/src/inspect.rs` | Does with a file everything that showing it would do, so that a throwaway process can find |
 | `crates/bear-pdf-core/src/lib.rs` | The rules of Bear PDF: reading, drawing and changing PDF files without a window. |
 | `crates/bear-pdf-core/src/markup.rs` | The drawings of the redline marks: strike-outs, comments, clouds, callouts, stamps, |
 | `crates/bear-pdf-core/src/merge.rs` | Adds the pages of another file, with their form fields. |

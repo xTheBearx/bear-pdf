@@ -14,6 +14,9 @@ Behaviour that must be preserved:
 - A batch never writes over a file.
 - Files never leave the computer: text recognition runs in the program.
 - No C or C++ PDF library.
+- Every file from outside is tried by `guard::check` before the window reads it. What the window
+  comes to read of a file, `inspect.rs` reads too.
+- A file's scripts, actions, links and attachments are never run, followed or opened.
 
 ## Standards
 

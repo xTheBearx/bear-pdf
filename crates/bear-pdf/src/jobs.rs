@@ -16,7 +16,11 @@ use bear_pdf_core::text;
 use bear_pdf_core::textedit::{self, Run};
 
 use crate::doc::DocInfo;
+use crate::guard;
 use crate::recovery;
+
+const UNSAFE: &str = "That file was not added, to protect your computer: it takes too much \
+                      memory or time to read, or breaks the reader.";
 
 /// What a file chosen in a dialog is for.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -143,7 +147,8 @@ impl Jobs {
         password: Option<String>,
     ) {
         self.spawn(move || {
-            let result = edit::apply(&base, &change).and_then(|out| {
+            let result = vetted(&change).and_then(|()| edit::apply(&base, &change));
+            let result = result.and_then(|out| {
                 let info = DocInfo::read(&Arc::new(out.clone()))?;
                 // A full disk must not lose the change that was just made.
                 if let Err(e) = recovery::keep(&path, &out, password.as_deref()) {
@@ -248,11 +253,9 @@ impl Jobs {
     /// Finds what changed from the file at `other` to the open version.
     pub fn compare(&self, tab: u64, other: PathBuf, current: Bytes) {
         self.spawn(move || {
-            let result = std::fs::read(&other)
-                .map_err(|e| e.to_string())
-                .and_then(|old| {
-                    compare::compare(&Arc::new(old), &current).map_err(|e| e.to_string())
-                });
+            let result = read_checked(&other).and_then(|old| {
+                compare::compare(&Arc::new(old), &current).map_err(|e| e.to_string())
+            });
             Done::Compared { tab, result }
         });
     }
@@ -302,9 +305,35 @@ impl Jobs {
     }
 }
 
+/// Refuses a change that would bring in a harmful file.
+fn vetted(change: &Edit) -> Result<(), Error> {
+    match change {
+        Edit::Insert { data, .. } => guard::check(data, None).map_err(|_| Error::Refused(UNSAFE)),
+        _ => Ok(()),
+    }
+}
+
+/// The bytes of a file that is safe to read.
+fn read_checked(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    guard::check(&data, None)?;
+    Ok(data)
+}
+
 fn read(path: PathBuf, from: Option<PathBuf>, password: Option<String>) -> Done {
     let recovered = from.is_some();
     let data = std::fs::read(from.as_ref().unwrap_or(&path)).map(Arc::new);
+    // Before anything here looks inside the file.
+    if let Ok(data) = &data
+        && let Err(refused) = guard::check(data, password.as_deref())
+    {
+        return Done::Read {
+            path,
+            result: Err(refused),
+            recovered,
+            password,
+        };
+    }
     let data = match (data, &password) {
         (Ok(data), None) if protect::needs_password(&data) => {
             return Done::Locked {
@@ -369,8 +398,7 @@ fn each(files: &[PathBuf], folder: &std::path::Path, action: &Action) -> String 
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         let stem = file.file_stem().unwrap_or_default().to_string_lossy();
         let target = unused(folder, &stem, action.suffix());
-        let outcome = std::fs::read(file)
-            .map_err(|e| e.to_string())
+        let outcome = read_checked(file)
             .and_then(|data| batch::run(data, action).map_err(|e| e.to_string()))
             .and_then(|out| write_safely(&target, &out).map_err(|e| e.to_string()));
         report.push(match outcome {
@@ -385,9 +413,8 @@ fn joined(files: &[PathBuf], folder: &std::path::Path) -> String {
     let target = unused(folder, "files", "joined");
     let outcome = files
         .iter()
-        .map(std::fs::read)
-        .collect::<std::io::Result<Vec<_>>>()
-        .map_err(|e| e.to_string())
+        .map(|file| read_checked(file))
+        .collect::<Result<Vec<_>, _>>()
         .and_then(|data| batch::join(data).map_err(|e| e.to_string()))
         .and_then(|out| write_safely(&target, &out).map_err(|e| e.to_string()));
     match outcome {

@@ -11,6 +11,7 @@ mod diagnostics;
 mod dialogs;
 mod doc;
 mod extras;
+mod guard;
 mod help;
 mod helpview;
 mod icons;
@@ -56,7 +57,27 @@ fn icon() -> egui::IconData {
     }
 }
 
-fn main() -> eframe::Result {
+#[global_allocator]
+static MEMORY: guard::Counting = guard::Counting;
+
+fn main() -> std::process::ExitCode {
+    // The copy that tries a file before the window reads it does nothing else.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == guard::CHECK)
+    {
+        return guard::check_here();
+    }
+    match window() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("bear-pdf: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn window() -> eframe::Result {
     diagnostics::watch_for_panics();
     // What an earlier update left behind.
     update::clean_up();

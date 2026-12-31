@@ -28,6 +28,14 @@ A PDF viewer and editor for Linux, Windows and macOS.
 Everything runs on your computer; no file is sent anywhere. The program connects to GitHub only
 when you choose **Help → Check for updates**. Press F1 for [help](docs/HELP.md).
 
+## Harmful files
+
+- Scripts, actions, links and attachments in a file are never run, followed or opened. They stay
+  in the file when you save it, so another program may still act on them.
+- Before a file opens, a second copy of Bear PDF reads it with a limit on memory and time. A file
+  that fails is refused.
+- This is not a sandbox. A flaw that let a file run code would not be contained.
+
 ## Install
 
 Download from [the latest release](https://github.com/xTheBearx/bear-pdf/releases/latest).

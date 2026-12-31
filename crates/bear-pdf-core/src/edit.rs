@@ -1,0 +1,137 @@
+//! The one entry point for changing a file: an [`Edit`] applied to its bytes.
+
+use std::sync::Arc;
+
+use lopdf::{Document, ObjectId};
+
+use crate::annotate::{self, Annotation};
+use crate::appearance::{Color, fill, helvetica, hex, win_ansi};
+use crate::geometry::{Point, Rect};
+use crate::pdf::{add_resource, draw_on_page, load, page_id, save};
+use crate::render::Source;
+use crate::{Error, Result, forms, images, merge, pages, redact, textedit};
+
+#[derive(Debug, Clone)]
+pub enum Edit {
+    Annotate { page: usize, annotation: Annotation },
+    RemoveAnnotation { page: usize, index: usize },
+    AddText { page: usize, at: Point, text: String, size: f32, color: Color },
+    /// A picture file's bytes, drawn into `area`.
+    AddImage { page: usize, area: Rect, data: Arc<Vec<u8>> },
+    ReplaceText { page: usize, glyph: usize, text: String, standard_font: bool },
+    Redact { page: usize, areas: Vec<Rect> },
+    FillField { id: ObjectId, value: String },
+    Rotate { page: usize, degrees: i64 },
+    DeletePage { page: usize },
+    MovePage { from: usize, to: usize },
+    /// The bytes of another file, whose pages go before page `at`.
+    Insert { data: Arc<Vec<u8>>, at: usize },
+}
+
+/// The view-to-file mapping as a `cm` command, so that drawing can be done as seen.
+fn as_seen(source: &Source, page: usize) -> Result<String> {
+    let g = source.geometry(page)?;
+    let origin = g.to_file(Point::new(0.0, 0.0));
+    let right = g.to_file(Point::new(1.0, 0.0));
+    let down = g.to_file(Point::new(0.0, 1.0));
+    Ok(format!(
+        "{} {} {} {} {} {} cm\n",
+        right.0 - origin.0,
+        right.1 - origin.1,
+        down.0 - origin.0,
+        down.1 - origin.1,
+        origin.0,
+        origin.1,
+    ))
+}
+
+struct NewText<'a> {
+    page: usize,
+    at: Point,
+    text: &'a str,
+    size: f32,
+    color: Color,
+}
+
+fn add_text(doc: &mut Document, source: &Source, new: NewText) -> Result<()> {
+    if new.text.trim().is_empty() {
+        return Err(Error::Refused("Type the text to add first."));
+    }
+    let id = page_id(doc, new.page)?;
+    let lines = new
+        .text
+        .lines()
+        .map(win_ansi)
+        .collect::<Result<Vec<_>>>()?;
+    let font = helvetica(doc);
+    let name = add_resource(doc, id, "Font", font.into())?;
+    let mut commands = as_seen(source, new.page)? + &fill(new.color);
+    for (i, line) in lines.iter().enumerate() {
+        let baseline = new.at.y + new.size * (0.8 + 1.2 * i as f32);
+        commands += &format!(
+            "BT /{name} {} Tf 1 0 0 -1 {} {baseline} Tm {} Tj ET\n",
+            new.size,
+            new.at.x,
+            hex(line)
+        );
+    }
+    draw_on_page(doc, id, commands.into_bytes())
+}
+
+fn add_image(
+    doc: &mut Document,
+    source: &Source,
+    page: usize,
+    area: Rect,
+    data: &[u8],
+) -> Result<()> {
+    let id = page_id(doc, page)?;
+    let picture = image::load_from_memory(data)?.to_rgba8();
+    // Fit the picture into the area without stretching it.
+    let (w, h) = (picture.width() as f32, picture.height() as f32);
+    let scale = (area.width() / w).min(area.height() / h);
+    let (w, h) = (w * scale, h * scale);
+    let object = images::add(doc, &picture)?;
+    let name = add_resource(doc, id, "XObject", object.into())?;
+    let commands = as_seen(source, page)?
+        + &format!("{w} 0 0 {} {} {} cm /{name} Do\n", -h, area.x0, area.y0 + h);
+    draw_on_page(doc, id, commands.into_bytes())
+}
+
+fn change(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
+    match edit {
+        Edit::Annotate { page, annotation } => {
+            annotate::add(doc, source.geometry(*page)?, *page, annotation)
+        }
+        Edit::RemoveAnnotation { page, index } => annotate::remove(doc, *page, *index),
+        Edit::AddText { page, at, text, size, color } => {
+            let new = NewText { page: *page, at: *at, text, size: *size, color: *color };
+            add_text(doc, source, new)
+        }
+        Edit::AddImage { page, area, data } => add_image(doc, source, *page, *area, data),
+        Edit::ReplaceText { page, glyph, text, standard_font } => {
+            textedit::replace(doc, source, *page, *glyph, text, *standard_font)
+        }
+        Edit::Redact { page, areas } => redact::redact(doc, source, *page, areas),
+        Edit::FillField { id, value } => forms::set(doc, *id, value),
+        Edit::Rotate { page, degrees } => pages::rotate(doc, *page, *degrees),
+        Edit::DeletePage { page } => pages::delete(doc, *page),
+        Edit::MovePage { from, to } => pages::move_page(doc, *from, *to),
+        Edit::Insert { data, at } => merge::insert(doc, load(data)?, *at),
+    }
+}
+
+/// The file's bytes after `edit`. The input is left as it was.
+pub fn apply(bytes: &Arc<Vec<u8>>, edit: &Edit) -> Result<Vec<u8>> {
+    let mut doc = load(bytes)?;
+    let source = Source::new(bytes.clone())?;
+    change(&mut doc, &source, edit)?;
+    save(doc)
+}
+
+/// A new file holding only the pages `keep`, in that order.
+pub fn extract(bytes: &[u8], keep: &[usize]) -> Result<Vec<u8>> {
+    let mut doc = load(bytes)?;
+    pages::keep(&mut doc, keep)?;
+    save(doc)
+}

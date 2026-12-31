@@ -10,6 +10,8 @@ mod dialogs;
 mod doc;
 mod icons;
 mod jobs;
+#[cfg(target_os = "macos")]
+mod macos;
 mod menu;
 mod organize;
 mod print;
@@ -49,9 +51,30 @@ fn main() -> eframe::Result {
             .with_icon(icon()),
         ..Default::default()
     };
-    eframe::run_native(
-        "bear-pdf",
+    run(
         options,
         Box::new(|creation| Ok(Box::new(app::App::new(creation, files)))),
     )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn run(options: eframe::NativeOptions, create: eframe::AppCreator<'static>) -> eframe::Result {
+    eframe::run_native("bear-pdf", options, create)
+}
+
+/// As `eframe::run_native`, with two differences that only a Mac needs.
+#[cfg(target_os = "macos")]
+fn run(options: eframe::NativeOptions, create: eframe::AppCreator<'static>) -> eframe::Result {
+    use winit::event_loop::EventLoop;
+    use winit::platform::macos::EventLoopBuilderExtMacOS;
+
+    let mut builder = EventLoop::<eframe::UserEvent>::with_user_event();
+    // The stock menu's Quit ends the program without asking about unsaved work.
+    builder.with_default_menu(false);
+    let events = builder.build()?;
+    // Finder sends the files to open as messages, not as arguments.
+    macos::listen().map_err(|e| eframe::Error::AppCreation(e.into()))?;
+    let mut app = eframe::create_native("bear-pdf", options, create, &events);
+    events.run_app(&mut app)?;
+    Ok(())
 }

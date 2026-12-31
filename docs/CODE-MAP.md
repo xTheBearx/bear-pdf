@@ -30,6 +30,7 @@
 | `crates/bear-pdf/src/doc.rs` | What the window needs to know about one version of a file, read in the background. |
 | `crates/bear-pdf/src/icons.rs` | The line icons of the views bar, on the design's 16 by 16 grid. |
 | `crates/bear-pdf/src/jobs.rs` | Runs slow work, file dialogs included, away from the window's thread. |
+| `crates/bear-pdf/src/macos.rs` | Receives the files that Finder asks the running program to open. |
 | `crates/bear-pdf/src/main.rs` | Starts Bear PDF: opens the window and the files named on the command line. |
 | `crates/bear-pdf/src/menu.rs` | The menu bar: every command with its key. |
 | `crates/bear-pdf/src/organize.rs` | The Pages view: all pages side by side, to choose, move and drag. |

@@ -1,6 +1,6 @@
 # Working on Bear PDF
 
-A PDF viewer and editor for Linux and Windows, written in Rust only: `hayro` draws the pages and
+A PDF viewer and editor for Linux, Windows and macOS, written in Rust only: `hayro` draws the pages and
 `lopdf` changes the file. Start at [the code map](docs/CODE-MAP.md).
 
 Behaviour that must be preserved:

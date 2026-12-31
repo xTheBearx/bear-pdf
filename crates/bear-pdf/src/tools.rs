@@ -83,6 +83,9 @@ impl Tool {
 
     pub fn hint(self) -> &'static str {
         match self {
+            Tool::Select if cfg!(target_os = "macos") => {
+                "Drag over words to select them; ⌘C copies."
+            }
             Tool::Select => "Drag over words to select them; Ctrl+C copies.",
             Tool::Highlight => "Drag over words to highlight them.",
             Tool::Note => "Click where the note belongs.",

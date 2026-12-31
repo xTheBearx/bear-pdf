@@ -3,7 +3,7 @@
 use egui::{Frame, Margin, RichText, Sense, Ui, vec2};
 
 use crate::app::App;
-use crate::command::Command;
+use crate::command::{CMD, Command};
 use crate::theme::semibold;
 use crate::tools::{Tool, View};
 use crate::widgets::{Look, bar_button, underlined};
@@ -69,7 +69,7 @@ fn tab_label(app: &App, ui: &mut Ui, index: usize) -> (bool, bool) {
                                 .selectable(false)
                                 .sense(Sense::click()),
                         )
-                        .on_hover_text("Close (Ctrl+W)")
+                        .on_hover_text(format!("Close ({CMD}W)"))
                         .clicked();
             })
         });
@@ -163,7 +163,7 @@ fn view_commands(app: &mut App, ui: &mut Ui) {
 
 fn find_field(app: &mut App, ui: &mut Ui) {
     let field = egui::TextEdit::singleline(&mut app.find.query)
-        .hint_text("Find  (Ctrl+F)")
+        .hint_text(format!("Find  ({CMD}F)"))
         .desired_width(160.0);
     let response = ui.add(field);
     if std::mem::take(&mut app.find.focus) {
@@ -229,18 +229,26 @@ fn facts(app: &mut App, ui: &mut Ui) {
     let unsaved = tab.history.is_unsaved();
     let locked = tab.info.locked.clone();
     // Laid out from the right.
-    if ui.button("+").on_hover_text("Zoom in (Ctrl++)").clicked() {
+    if ui
+        .button("+")
+        .on_hover_text(format!("Zoom in ({CMD}+)"))
+        .clicked()
+    {
         app.run(ui.ctx(), Command::ZoomIn);
     }
     let percent = format!("{:.0} %", zoom * 100.0);
     if ui
         .button(percent)
-        .on_hover_text("Actual size (Ctrl+0)")
+        .on_hover_text(format!("Actual size ({CMD}0)"))
         .clicked()
     {
         app.run(ui.ctx(), Command::ZoomReset);
     }
-    if ui.button("−").on_hover_text("Zoom out (Ctrl+−)").clicked() {
+    if ui
+        .button("−")
+        .on_hover_text(format!("Zoom out ({CMD}−)"))
+        .clicked()
+    {
         app.run(ui.ctx(), Command::ZoomOut);
     }
     ui.separator();

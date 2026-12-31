@@ -68,6 +68,8 @@ impl App {
             _ => egui::ThemePreference::System,
         };
         ctx.set_theme(theme_choice);
+        #[cfg(target_os = "macos")]
+        crate::macos::ready(&ctx);
         let app = Self {
             theme,
             theme_choice,
@@ -379,6 +381,10 @@ impl App {
 
     /// Files dropped on the window, and closing it with unsaved work.
     fn window_events(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        for path in crate::macos::take() {
+            self.jobs.read(path, None);
+        }
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files

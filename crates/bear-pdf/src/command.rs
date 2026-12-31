@@ -36,6 +36,13 @@ pub enum Command {
     About,
 }
 
+/// How the command key is written in tooltips and hints.
+pub const CMD: &str = if cfg!(target_os = "macos") {
+    "⌘"
+} else {
+    "Ctrl+"
+};
+
 const CTRL: Modifiers = Modifiers::COMMAND;
 const CTRL_SHIFT: Modifiers = Modifiers {
     alt: false,

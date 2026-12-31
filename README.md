@@ -1,6 +1,6 @@
 # Bear PDF
 
-A PDF viewer and editor for Linux and Windows.
+A PDF viewer and editor for Linux, Windows and macOS.
 
 ## What it does
 
@@ -11,16 +11,32 @@ A PDF viewer and editor for Linux and Windows.
 - **Sign:** place a picture of your signature.
 - Undo and redo, recovery of unsaved work, dark and light themes.
 
-## Build and run
+## Install
 
-You need a current stable [Rust](https://rustup.rs).
+Download from [the latest release](https://github.com/xTheBearx/bear-pdf/releases/latest).
+Choose **x64** for Intel or AMD processors and **ARM64** for ARM processors.
 
-```sh
-cargo run --release -- file.pdf
-```
+| System | Download | How to install |
+|---|---|---|
+| Windows 10 or 11 | Setup (`.exe`) | Open it. You don't need administrator rights. |
+| Ubuntu 22.04+, Debian 12+, Mint 21+ | DEB | Open it in your software installer. |
+| Fedora | RPM | Open it in your software installer. |
+| Other Linux with glibc 2.35+ | `.tar.gz` | Extract it, then run `bash integration/install.sh bear-pdf`. |
+| macOS 11+ | DMG | Open it and drag Bear PDF to Applications. |
 
-On Linux the build also needs the usual windowing development packages, and at run time the
-program uses the desktop's file dialogs (XDG portal) and `lp` (CUPS) for printing.
+Apple has not notarised the Mac app, so the first time you open it, allow it under
+**System Settings → Privacy & Security → Open Anyway**.
+
+For a portable Windows copy, extract the ZIP and open `bear-pdf.exe`.
+
+Installing offers Bear PDF for PDF files but does not change your default program.
+
+To remove it, use **Settings → Apps** on Windows or your software manager on Linux, or move the app to the Bin on macOS. If you
+installed from the archive, run `bash integration/uninstall.sh`. Settings are kept.
+
+## Build from source
+
+See [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Limits
 

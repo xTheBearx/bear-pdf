@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Builds the Windows ZIP and installer. See sign.sh for optional signing.
+# windows.sh VERSION BINARY x64|arm64 OUTPUT_FOLDER
+# Needs nsis, osslsigncode and zip. Run on Linux, isolated from third-party
+# code, because this script can see the signing key.
+set -euo pipefail
+version=$1 binary=$(realpath "$2") arch=$3 output=$(realpath "$4")
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf "${work:?}"' EXIT
+name="bear-pdf-$version-windows-$arch"
+mkdir -p "$work/$name/integration" "$work/$name/assets/fonts"
+cp "$binary" "$work/$name/bear-pdf.exe"
+bash packaging/sign.sh "$work/$name/bear-pdf.exe"
+cp README.md "$work/$name/"
+cp assets/fonts/{Inter-LICENSE,JetBrainsMono-OFL}.txt "$work/$name/assets/fonts/"
+cp integration/{install,uninstall}.ps1 "$work/$name/integration/"
+rm -f "${output:?}/${name:?}.zip"
+(cd "$work" && zip -qr "$output/$name.zip" "$name")
+
+makensis -V2 -WX "-DVERSION=$version" "-DARCH=$arch" \
+  "-DBINARY=$work/$name/bear-pdf.exe" \
+  "-DSIGN=$PWD/packaging/sign.sh" "-DOUTPUT=$output/$name-setup.exe" \
+  packaging/windows.nsi
+bash packaging/sign.sh "$output/$name-setup.exe"

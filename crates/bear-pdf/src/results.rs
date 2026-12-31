@@ -89,6 +89,7 @@ impl App {
                     self.pictures.forget(self.tabs.remove(index).id);
                     self.active = self.active.min(self.tabs.len().saturating_sub(1));
                 }
+                eprintln!("bear-pdf: opened {}", path.display());
                 let mut tab = Tab::new(self.next_tab, path, bytes, info);
                 if recovered {
                     tab.history.mark_unsaved();

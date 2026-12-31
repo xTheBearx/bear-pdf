@@ -1,6 +1,6 @@
 [package]
 name = "bear-pdf"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 
 [dependencies]
@@ -18,3 +18,9 @@ windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Stora
 
 [build-dependencies]
 winresource = "0.1"
+
+[target."cfg(target_os = \"macos\")".dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
+winit = { version = "0.30", default-features = false }

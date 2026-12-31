@@ -4,7 +4,6 @@ use bear_pdf_core::annotate::{Annotation, Shape};
 use bear_pdf_core::edit::Edit;
 use bear_pdf_core::geometry::{Point, Rect};
 use bear_pdf_core::revisions::Row;
-use bear_pdf_core::text;
 use egui::{Ui, vec2};
 
 use crate::app::App;
@@ -164,18 +163,6 @@ fn stamp(app: &mut App, page: usize, area: Rect, size: Option<f32>) {
     mark(app, page, shape, app.tools.color);
 }
 
-fn strike(app: &mut App, page: usize, area: Rect) {
-    let Some(tab) = app.tab() else {
-        return;
-    };
-    let mut boxes = text::boxes_within(&tab.info.lines(page), area);
-    if boxes.is_empty() {
-        // A drawing or scan has no words: strike through the area itself.
-        boxes.push(area);
-    }
-    mark(app, page, Shape::StrikeOut(boxes), app.tools.color);
-}
-
 /// How long `points` on the page is in the drawing, in words.
 fn length(app: &App, points: f32) -> String {
     match app.tab().and_then(|t| t.scale.as_ref()) {
@@ -247,7 +234,6 @@ pub fn drag(app: &mut App, page: usize, first: Point, last: Point) {
     let area = Rect::from_corners(first, last);
     match app.tools.tool {
         Tool::Cloud => mark(app, page, Shape::Cloud(area), app.tools.color),
-        Tool::Strike => strike(app, page, area),
         Tool::Stamp => stamp(app, page, area, None),
         Tool::Measure => measure(app, page, first, last),
         Tool::Callout => {

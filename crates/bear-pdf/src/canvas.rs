@@ -6,7 +6,6 @@ use bear_pdf_core::annotate::Shape;
 use bear_pdf_core::compare::Kind as ChangeKind;
 use bear_pdf_core::edit::Edit;
 use bear_pdf_core::geometry::{Point, Rect};
-use bear_pdf_core::text;
 use egui::{
     Color32, Painter, Pos2, Response, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
@@ -16,24 +15,25 @@ use crate::jobs::Pick;
 use crate::panels;
 use crate::redline::{self, mark};
 use crate::render_cache::Key;
-use crate::tools::{Draft, Drag, Selection, Tool, View};
+use crate::select;
+use crate::tools::{Draft, Drag, Tool, View};
 
 /// Logical pixels in a point of the page at 100 %.
 const PIXELS_PER_POINT: f32 = 96.0 / 72.0;
-const HIGHLIGHT: [u8; 3] = [255, 229, 102];
+pub const HIGHLIGHT: [u8; 3] = [255, 229, 102];
 /// The colour a new note is given.
 pub const NOTE_COLOR: [u8; 3] = [255, 236, 130];
 
 /// Where one page lies on the screen.
 #[derive(Clone, Copy)]
-struct Sheet {
-    page: usize,
-    rect: egui::Rect,
+pub struct Sheet {
+    pub page: usize,
+    pub rect: egui::Rect,
     scale: f32,
 }
 
 impl Sheet {
-    fn to_page(self, at: Pos2) -> Point {
+    pub fn to_page(self, at: Pos2) -> Point {
         let d = (at - self.rect.min) / self.scale;
         Point::new(d.x, d.y)
     }
@@ -83,13 +83,8 @@ fn marks(app: &App, ui: &Ui, sheet: Sheet) {
             }
         }
     }
-    if let Some(selection) = app
-        .tools
-        .selection
-        .as_ref()
-        .filter(|s| s.page == sheet.page)
-    {
-        for &r in &selection.boxes {
+    if let Some(selection) = &app.tools.selection {
+        for &(_, r) in selection.boxes.iter().filter(|b| b.0 == sheet.page) {
             painter.rect_filled(sheet.area(r), 0.0, tint(p.accent));
         }
     }
@@ -191,46 +186,8 @@ fn click(app: &mut App, page: usize, at: Point) {
                     .find_run(tab.id, bytes, tab.info.source.clone(), (page, at));
             }
         }
-        Tool::Select => app.tools.selection = None,
         _ => redline::click(app, page, at),
     }
-}
-
-fn select(app: &mut App, page: usize, area: Rect) {
-    let Some(tab) = app.tab() else {
-        return;
-    };
-    let lines = tab.info.lines(page);
-    let boxes = text::boxes_within(&lines, area);
-    let middle = |r: &Rect| Point::new((r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0);
-    let words: Vec<String> = lines
-        .iter()
-        .map(|line| {
-            line.letters
-                .iter()
-                .filter(|l| area.contains(middle(&l.rect)))
-                .map(|l| l.text.as_str())
-                .collect::<String>()
-        })
-        .filter(|s| !s.is_empty())
-        .collect();
-    app.tools.selection = Some(Selection {
-        page,
-        boxes,
-        text: words.join("\n"),
-    });
-}
-
-fn highlight(app: &mut App, page: usize, area: Rect) {
-    let Some(tab) = app.tab() else {
-        return;
-    };
-    let mut boxes = text::boxes_within(&tab.info.lines(page), area);
-    if boxes.is_empty() {
-        // A scanned page has no words: mark the area itself.
-        boxes.push(area);
-    }
-    mark(app, page, Shape::Highlight(boxes), HIGHLIGHT);
 }
 
 fn place_picture(app: &mut App, page: usize, area: Rect) {
@@ -265,8 +222,6 @@ fn release(app: &mut App, drag: Drag) {
         Tool::Draw if drag.points.len() > 1 => mark(app, page, Shape::Ink(drag.points), color),
         // A still hand on a stamp is a click, which has its own size.
         _ if tiny => {}
-        Tool::Select => select(app, page, area),
-        Tool::Highlight => highlight(app, page, area),
         Tool::Rectangle => mark(app, page, Shape::Rectangle(area), color),
         Tool::Ellipse => mark(app, page, Shape::Ellipse(area), color),
         Tool::Arrow => mark(
@@ -290,6 +245,10 @@ fn release(app: &mut App, drag: Drag) {
 
 fn mouse(app: &mut App, response: &Response, sheet: Sheet) {
     if app.view == View::Forms && app.tools.tool == Tool::Fill {
+        return;
+    }
+    if select::handles(app.tools.tool) {
+        select::mouse(app, response, sheet);
         return;
     }
     let pointer = response.interact_pointer_pos().map(|p| sheet.to_page(p));
@@ -325,10 +284,26 @@ fn mouse(app: &mut App, response: &Response, sheet: Sheet) {
     }
     if response.hovered() {
         let icon = match app.tools.tool {
-            Tool::Select | Tool::Highlight | Tool::EditText => egui::CursorIcon::Text,
+            Tool::EditText => egui::CursorIcon::Text,
             _ => egui::CursorIcon::Crosshair,
         };
         response.ctx.set_cursor_icon(icon);
+    }
+}
+
+/// Holding the middle button takes hold of the pages and moves them with the mouse.
+pub fn pan(ui: &Ui) {
+    let held = ui.input(|i| {
+        let origin = i.pointer.press_origin();
+        origin
+            .filter(|_| i.pointer.middle_down())
+            .map(|o| (o, i.pointer.delta()))
+    });
+    if let Some((origin, moved)) = held
+        && ui.clip_rect().contains(origin)
+    {
+        ui.scroll_with_delta_animation(moved, egui::style::ScrollAnimation::none());
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }
 }
 
@@ -374,6 +349,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             let top = ui.clip_rect().top() + ui.clip_rect().height() / 3.0;
             let mut current = None;
             ui.add_space(gap);
+            let mut sheets = Vec::new();
             for (page, size) in sizes.into_iter().enumerate() {
                 let (row, _) = ui.allocate_exact_size(vec2(width, size.y), Sense::hover());
                 let rect = egui::Rect::from_center_size(row.center(), size);
@@ -383,8 +359,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 if rect.top() <= top {
                     current = Some(page);
                 }
+                let sheet = Sheet { page, rect, scale };
+                sheets.push(sheet);
                 if ui.is_rect_visible(rect) {
-                    let sheet = Sheet { page, rect, scale };
                     let response = ui.interact(
                         rect,
                         ui.scope_id().with(("page", page)),
@@ -397,6 +374,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 }
                 ui.add_space(gap);
             }
+            select::follow(app, ui, &sheets);
+            pan(ui);
             // The page a third of the way down is the one being read.
             if let (None, Some(page), Some(tab)) = (jump, current, app.tab_mut()) {
                 tab.page = page;

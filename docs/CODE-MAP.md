@@ -6,6 +6,7 @@
 |---|---|
 | Add a way of changing a file | `core/edit.rs` `Edit`, then `apply`; a test in `core/tests/` |
 | Passwords, signatures, recognition, size, comparison, batches | `core/protect.rs`, `sign.rs`, `verify.rs`, `ocr.rs`, `compress.rs`, `compare.rs`, `batch.rs`; `app/extras.rs`, `sheets.rs`, `panels.rs` |
+| Selecting text by dragging | `core/text.rs` `span`, `app/select.rs` |
 | Redline marks, stamps, revision table, flattening | `core/markup.rs`, `revisions.rs`, `publish.rs`; `app/redline.rs` |
 | Add a command, menu entry or key | `app/command.rs`, `app/menu.rs` `MENUS`, `app/app.rs` `run` |
 | Add a tool | `app/tools.rs` `Tool`, `app/canvas.rs` `release`, `app/props.rs` |
@@ -46,10 +47,12 @@
 | `crates/bear-pdf/src/redline.rs` | The redline tools: who is marking up, stamps, revisions and measuring. |
 | `crates/bear-pdf/src/render_cache.rs` | Draws pages on a thread of its own and keeps the pictures on the graphics card. |
 | `crates/bear-pdf/src/results.rs` | Takes in what the background jobs finished: files read, changes made, things saved. |
+| `crates/bear-pdf/src/select.rs` | Selecting text by dragging over it, for copying, highlighting and striking out. |
 | `crates/bear-pdf/src/sheets.rs` | The dialogs with things to fill in: passwords, file size and batches. |
 | `crates/bear-pdf/src/side.rs` | The panel at the left: page pictures, the table of contents and the notes. |
 | `crates/bear-pdf/src/tab.rs` | One open file: its versions, what has been read from it and where the person is in it. |
 | `crates/bear-pdf/src/theme.rs` | The colours, sizes and fonts of the Bear design, read from `assets/tokens.json`. |
+| `crates/bear-pdf/src/toolicons.rs` | The line icons of the page bar's buttons, on the design's 16 by 16 grid. |
 | `crates/bear-pdf/src/tools.rs` | The views, the tools and what the tool in hand is in the middle of. |
 | `crates/bear-pdf/src/widgets.rs` | The controls of the Bear design that egui does not have as they are. |
 | `crates/bear-pdf-core/src/annotate.rs` | Adds, lists and removes annotations: highlights, notes, drawings and shapes. |
@@ -86,4 +89,5 @@
 | `crates/bear-pdf-core/tests/edits.rs` | Changes files as the program does and reads the results back. |
 | `crates/bear-pdf-core/tests/features.rs` | Passwords, compression, new fields, comparison, signatures, text recognition and batches. |
 | `crates/bear-pdf-core/tests/redline.rs` | Redline marks, their authors, the revision table, flattening and the markup list. |
+| `crates/bear-pdf-core/tests/select.rs` | Selecting text by dragging, double and triple clicking. |
 | `tools/code_map.py` | Writes the file list of docs/CODE-MAP.md from each source file's own first sentence. |

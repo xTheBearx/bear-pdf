@@ -189,6 +189,103 @@ pub fn search(lines: &[Line], query: &str) -> Vec<Rect> {
     found
 }
 
+/// A place in the text: a line, and how many of its letters come before.
+type Caret = (usize, usize);
+
+/// How far `p` is from a line, above or below counting before left or right.
+fn distance(line: &Line, p: Point) -> (f32, f32) {
+    let r = line.rect();
+    let beyond = |at: f32, low: f32, high: f32| (low - at).max(at - high).max(0.0);
+    (beyond(p.y, r.y0, r.y1), beyond(p.x, r.x0, r.x1))
+}
+
+fn nearest(lines: &[Line], p: Point) -> Option<usize> {
+    (0..lines.len()).min_by(|&a, &b| {
+        let (a, b) = (distance(&lines[a], p), distance(&lines[b], p));
+        a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
+    })
+}
+
+fn caret(lines: &[Line], p: Point) -> Option<Caret> {
+    let at = nearest(lines, p)?;
+    let before = |l: &&Letter| (l.rect.x0 + l.rect.x1) / 2.0 < p.x;
+    Some((at, lines[at].letters.iter().filter(before).count()))
+}
+
+/// Whether `p` is on a line of text, not merely somewhere near one.
+pub fn on_text(lines: &[Line], p: Point) -> bool {
+    nearest(lines, p).is_some_and(|at| {
+        let (above, beside) = distance(&lines[at], p);
+        let reach = lines[at].rect().height() / 2.0;
+        above <= reach && beside <= reach
+    })
+}
+
+/// Selected words: one box per line, and the words with the lines apart.
+#[derive(Debug, Default, PartialEq)]
+pub struct Selected {
+    pub boxes: Vec<Rect>,
+    pub text: String,
+}
+
+fn between(lines: &[Line], a: Caret, b: Caret) -> Selected {
+    let (start, end) = if a <= b { (a, b) } else { (b, a) };
+    let mut selected = Selected::default();
+    let mut words = Vec::new();
+    for (i, line) in lines.iter().enumerate().take(end.0 + 1).skip(start.0) {
+        let from = if i == start.0 { start.1 } else { 0 };
+        let to = if i == end.0 {
+            end.1
+        } else {
+            line.letters.len()
+        };
+        if from < to {
+            selected.boxes.push(line.rects(from, to));
+            let letters = line.letters[from..to].iter();
+            words.push(letters.map(|l| l.text.as_str()).collect::<String>());
+        }
+    }
+    selected.text = words.join("\n");
+    selected
+}
+
+/// The text from one point to another, as dragging selects it in a word processor: whole
+/// lines in between, and the first and last line from and to the pointer.
+pub fn span(lines: &[Line], from: Point, to: Point) -> Selected {
+    match (caret(lines, from), caret(lines, to)) {
+        (Some(a), Some(b)) => between(lines, a, b),
+        _ => Selected::default(),
+    }
+}
+
+/// The word under `p`, as a double click selects it.
+pub fn word_at(lines: &[Line], p: Point) -> Selected {
+    let Some((line, at)) = caret(lines, p) else {
+        return Selected::default();
+    };
+    let letters = &lines[line].letters;
+    let gap = |l: &Letter| l.text.trim().is_empty();
+    // The letter under the pointer, which may lie just before the nearest caret.
+    let under = letters
+        .iter()
+        .position(|l| p.x >= l.rect.x0 && p.x < l.rect.x1);
+    let at = under.unwrap_or(at.min(letters.len().saturating_sub(1)));
+    let start = letters[..at].iter().rposition(gap).map_or(0, |i| i + 1);
+    let end = letters[at..]
+        .iter()
+        .position(gap)
+        .map_or(letters.len(), |i| at + i);
+    between(lines, (line, start), (line, end))
+}
+
+/// The whole line under `p`, as a triple click selects it.
+pub fn line_at(lines: &[Line], p: Point) -> Selected {
+    match nearest(lines, p) {
+        Some(line) => between(lines, (line, 0), (line, lines[line].letters.len())),
+        None => Selected::default(),
+    }
+}
+
 /// One box per line over the letters whose middle lies inside `area`.
 pub fn boxes_within(lines: &[Line], area: Rect) -> Vec<Rect> {
     let middle = |r: &Rect| Point::new((r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0);

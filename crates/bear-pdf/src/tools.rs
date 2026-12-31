@@ -146,9 +146,9 @@ impl Tool {
     pub fn hint(self) -> &'static str {
         match self {
             Tool::Select if cfg!(target_os = "macos") => {
-                "Drag over words to select them; ⌘C copies."
+                "Drag to select text; double-click takes a word; ⌘C copies."
             }
-            Tool::Select => "Drag over words to select them; Ctrl+C copies.",
+            Tool::Select => "Drag to select text; double-click takes a word; Ctrl+C copies.",
             Tool::Highlight => "Drag over words to highlight them.",
             Tool::Note => "Click where the note belongs.",
             Tool::EditText => "Click on a line of text to change it.",
@@ -206,8 +206,8 @@ pub struct Editing {
 }
 
 pub struct Selection {
-    pub page: usize,
-    pub boxes: Vec<Rect>,
+    /// The boxes to colour, each with its page.
+    pub boxes: Vec<(usize, Rect)>,
     pub text: String,
 }
 
@@ -220,6 +220,8 @@ pub struct ToolState {
     pub draft: Option<Draft>,
     pub editing: Option<Editing>,
     pub selection: Option<Selection>,
+    /// Where the drag that is selecting text began.
+    pub anchor: Option<(usize, Point)>,
     pub redactions: Vec<(usize, Rect)>,
     pub picture: Option<Arc<Vec<u8>>>,
     pub signature: Option<Arc<Vec<u8>>>,
@@ -243,6 +245,7 @@ impl Default for ToolState {
             draft: None,
             editing: None,
             selection: None,
+            anchor: None,
             redactions: Vec::new(),
             picture: None,
             signature: None,
@@ -262,6 +265,7 @@ impl ToolState {
         self.draft = None;
         self.editing = None;
         self.selection = None;
+        self.anchor = None;
         self.redactions.clear();
     }
 

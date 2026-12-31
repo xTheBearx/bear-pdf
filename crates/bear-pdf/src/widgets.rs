@@ -2,6 +2,7 @@
 
 use egui::{Color32, CornerRadius, Response, RichText, Sense, Stroke, Ui, vec2};
 
+use crate::icons::{self, Strokes};
 use crate::theme::{Palette, Theme};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -15,6 +16,18 @@ pub enum Look {
 
 /// A button of a bar: 28 high, with a divider outline.
 pub fn bar_button(ui: &mut Ui, theme: &Theme, words: &str, look: Look, enabled: bool) -> Response {
+    icon_button(ui, theme, &[], words, look, enabled)
+}
+
+/// A bar button with its icon before the words.
+pub fn icon_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    icon: Strokes,
+    words: &str,
+    look: Look,
+    enabled: bool,
+) -> Response {
     let p = theme.palette(ui.ctx());
     let (ink, fill, line) = match look {
         _ if !enabled => (p.disabled, p.button, p.border),
@@ -22,7 +35,17 @@ pub fn bar_button(ui: &mut Ui, theme: &Theme, words: &str, look: Look, enabled: 
         Look::Main => (p.accent, p.button, p.accent),
         Look::On => (p.on_toggle, p.toggle_bg, p.divider),
     };
-    let button = egui::Button::new(RichText::new(words).color(ink))
+    let text = RichText::new(words).color(ink);
+    let button = if icon.is_empty() {
+        egui::Button::new(text)
+    } else {
+        let side = theme.size("icon-bar");
+        let picture = egui::Atom::paint(vec2(side, side), move |ui, args| {
+            icons::paint(ui.painter(), args.rect, icon, ink);
+        });
+        egui::Button::new((picture, text))
+    };
+    let button = button
         .fill(fill)
         .stroke(Stroke::new(1.0, line))
         .corner_radius(CornerRadius::same(theme.size("radius-bar") as u8))

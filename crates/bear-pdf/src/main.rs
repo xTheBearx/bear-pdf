@@ -23,10 +23,12 @@ mod recovery;
 mod redline;
 mod render_cache;
 mod results;
+mod select;
 mod sheets;
 mod side;
 mod tab;
 mod theme;
+mod toolicons;
 mod tools;
 mod widgets;
 

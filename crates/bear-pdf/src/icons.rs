@@ -7,6 +7,9 @@ use crate::tools::View;
 /// Strokes of an icon as lists of grid points.
 pub type Strokes = &'static [&'static [(f32, f32)]];
 
+/// The cross that closes a dialog.
+pub const CLOSE: Strokes = &[&[(4.0, 4.0), (12.0, 12.0)], &[(12.0, 4.0), (4.0, 12.0)]];
+
 pub fn view(view: View) -> Strokes {
     match view {
         View::Read => &[

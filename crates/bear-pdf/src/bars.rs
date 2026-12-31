@@ -7,7 +7,7 @@ use crate::command::{CMD, Command};
 use crate::theme::semibold;
 use crate::tools::View;
 use crate::widgets::underlined;
-use crate::{find, icons, progress, toolbar, viewing};
+use crate::{find, icons, menu, progress, toolbar, viewing};
 
 fn bar(id: &'static str, height: f32, fill: egui::Color32) -> egui::Panel {
     egui::Panel::top(id).exact_size(height).frame(
@@ -40,11 +40,10 @@ pub fn views(app: &mut App, ui: &mut Ui) {
     });
 }
 
-fn tab_label(app: &App, ui: &mut Ui, index: usize) -> (bool, bool) {
+fn tab_label(app: &App, ui: &mut Ui, index: usize) -> (egui::Response, bool) {
     let p = app.theme.palette(ui.ctx());
     let tab = &app.tabs[index];
     let on = index == app.active && !app.help.shown;
-    let mut chosen = false;
     let mut closed = false;
     let fill = if on { p.chrome } else { p.tab_bar };
     let shown = Frame::new()
@@ -62,7 +61,6 @@ fn tab_label(app: &App, ui: &mut Ui, index: usize) -> (bool, bool) {
                         .sense(Sense::click()),
                 );
                 let label = label.on_hover_text(tab.path.display().to_string());
-                chosen = label.clicked();
                 closed = label.middle_clicked()
                     || ui
                         .add(
@@ -72,14 +70,16 @@ fn tab_label(app: &App, ui: &mut Ui, index: usize) -> (bool, bool) {
                         )
                         .on_hover_text(format!("Close ({CMD}W)"))
                         .clicked();
+                label
             })
+            .inner
         });
     if on {
         let rect = shown.response.rect;
         let line = egui::Stroke::new(2.0, p.accent);
         ui.painter().hline(rect.x_range(), rect.top() + 1.0, line);
     }
-    (chosen, closed)
+    (shown.inner, closed)
 }
 
 /// The help tab, after the files. It is closed like them.
@@ -130,10 +130,17 @@ pub fn tabs(app: &mut App, ui: &mut Ui) {
                 ui.spacing_mut().item_spacing.x = 1.0;
                 let mut close = None;
                 for index in 0..app.tabs.len() {
-                    let (chosen, closed) = tab_label(app, ui, index);
-                    if chosen {
+                    let (label, closed) = tab_label(app, ui, index);
+                    // A right click brings the tab to the front, so its menu acts on it.
+                    if label.clicked() || label.secondary_clicked() {
                         app.choose_tab(index);
                     }
+                    label.context_menu(|ui| {
+                        for command in [Command::CloseTab, Command::CloseOthers, Command::ReopenTab]
+                        {
+                            menu::entry(app, ui, command);
+                        }
+                    });
                     if closed {
                         close = Some(index);
                     }

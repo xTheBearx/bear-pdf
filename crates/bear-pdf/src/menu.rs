@@ -24,6 +24,7 @@ const MENUS: [(&str, Entries); 7] = [
             Some(C::Batch),
             None,
             Some(C::CloseTab),
+            Some(C::CloseOthers),
             Some(C::ReopenTab),
             Some(C::Quit),
         ],
@@ -62,6 +63,9 @@ const MENUS: [(&str, Entries); 7] = [
             None,
             Some(C::ToggleSide),
             Some(C::FullScreen),
+            None,
+            Some(C::Search),
+            Some(C::ShortcutList),
         ],
     ),
     (
@@ -107,6 +111,19 @@ const MENUS: [(&str, Entries); 7] = [
         ],
     ),
 ];
+
+/// Everything the menus offer, each once.
+pub fn commands() -> Vec<Command> {
+    let listed = MENUS.iter().flat_map(|menu| menu.1).flatten().copied();
+    let tools = View::ALL.into_iter().flat_map(View::tools);
+    let mut all = Vec::new();
+    for command in listed.chain(tools.map(|&tool| C::Use(tool))) {
+        if command != C::Search && !all.contains(&command) {
+            all.push(command);
+        }
+    }
+    all
+}
 
 fn checked(app: &App, command: Command) -> bool {
     match command {

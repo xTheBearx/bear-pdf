@@ -33,6 +33,7 @@ mod recovery;
 mod redline;
 mod render_cache;
 mod results;
+mod search;
 mod select;
 mod sheets;
 mod side;

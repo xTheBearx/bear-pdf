@@ -5,7 +5,7 @@ use bear_pdf_core::edit::Edit;
 use egui::{ScrollArea, Ui};
 
 use crate::app::App;
-use crate::side::thumbnail;
+use crate::side::{page_menu, thumbnail};
 
 const WIDTH: f32 = 140.0;
 
@@ -47,9 +47,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 ui.vertical(|ui| {
                     let on = chosen.contains(&page);
                     let response = thumbnail(app, ui, page, WIDTH, on);
-                    if response.clicked() {
+                    // A right click on a page outside the choice chooses it alone.
+                    if response.clicked() || response.secondary_clicked() && !on {
                         choose(app, ui, page);
                     }
+                    page_menu(app, &response);
                     response.dnd_set_drag_payload(page);
                     if let Some(from) = response.dnd_release_payload::<usize>() {
                         moved = Some((*from, page));

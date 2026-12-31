@@ -12,6 +12,7 @@ pub enum Command {
     Extract,
     Print,
     CloseTab,
+    CloseOthers,
     ReopenTab,
     Quit,
     Undo,
@@ -50,6 +51,8 @@ pub enum Command {
     FollowLinks,
     /// Whether the files opened lately are remembered.
     RememberRecent,
+    Search,
+    ShortcutList,
     Help,
     Diagnostics,
     Updates,
@@ -73,7 +76,7 @@ const CTRL_SHIFT: Modifiers = Modifiers {
 };
 
 /// The commands that have keys. Those with Shift come first so that they are matched first.
-pub const KEYS: [(Command, Modifiers, Key); 30] = [
+pub const KEYS: [(Command, Modifiers, Key); 32] = [
     (Command::SaveAs, CTRL_SHIFT, Key::S),
     (Command::ReopenTab, CTRL_SHIFT, Key::T),
     (Command::Open, CTRL, Key::O),
@@ -105,6 +108,8 @@ pub const KEYS: [(Command, Modifiers, Key); 30] = [
     (Command::RotateRight, CTRL, Key::R),
     (Command::RotateLeft, CTRL_SHIFT, Key::R),
     (Command::Help, Modifiers::NONE, Key::F1),
+    (Command::Search, CTRL, Key::K),
+    (Command::ShortcutList, Modifiers::NONE, Key::Questionmark),
 ];
 
 impl Command {
@@ -140,7 +145,9 @@ impl Command {
             | Command::GoToPage
             | Command::FitWidth
             | Command::FitPage
-            | Command::FullScreen => self.view_words(),
+            | Command::FullScreen
+            | Command::Search
+            | Command::ShortcutList => self.view_words(),
             _ => self.page_words(),
         }
     }
@@ -180,12 +187,15 @@ impl Command {
             Command::GoToPage => "Go to page…",
             Command::FitWidth => "Fit width",
             Command::FitPage => "Fit page",
+            Command::Search => "Search commands…",
+            Command::ShortcutList => "Keyboard shortcuts",
             _ => "Full screen",
         }
     }
 
     fn page_words(self) -> &'static str {
         match self {
+            Command::CloseOthers => "Close other tabs",
             Command::RotateLeft => "Rotate left",
             Command::RotateRight => "Rotate right",
             Command::DeletePages => "Delete pages…",
@@ -226,6 +236,8 @@ impl Command {
                 | Command::Theme(_)
                 | Command::FollowLinks
                 | Command::RememberRecent
+                | Command::Search
+                | Command::ShortcutList
                 | Command::Help
                 | Command::Diagnostics
                 | Command::Updates
@@ -248,6 +260,8 @@ impl Command {
                 | Command::Theme(_)
                 | Command::FollowLinks
                 | Command::RememberRecent
+                | Command::Search
+                | Command::ShortcutList
                 | Command::Help
                 | Command::Diagnostics
                 | Command::Updates

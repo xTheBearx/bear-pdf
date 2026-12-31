@@ -14,13 +14,14 @@ use crate::progress::Watch;
 use crate::recent::Recent;
 use crate::redline::{BLUE, GREEN, RED, Redline, Signer};
 use crate::render_cache::RenderCache;
+use crate::search::Search;
 use crate::sheets::BatchForm;
 use crate::tab::Tab;
 use crate::theme::Theme;
 use crate::tools::{Tool, ToolState, View};
 use crate::updates::{self, Updates};
 use crate::viewing::{self, PageBox};
-use crate::{bars, canvas, dialogs, menu, organize, print, props, recovery, side};
+use crate::{bars, canvas, dialogs, menu, organize, print, props, recovery, search, side};
 use crate::{pick, start, typing};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -52,6 +53,7 @@ pub struct App {
     /// Long work under way.
     pub work: Vec<Watch>,
     pub find: Find,
+    pub search: Option<Search>,
     pub page_box: PageBox,
     pub side_tab: SideTab,
     pub side_open: bool,
@@ -101,6 +103,7 @@ impl App {
             written: None,
             work: Vec::new(),
             find: Find::default(),
+            search: None,
             page_box: PageBox::default(),
             side_tab: SideTab::Pages,
             side_open: stored("side").as_deref() != Some("closed"),
@@ -194,9 +197,9 @@ impl App {
         }
         match command {
             C::Open | C::Quit | C::Theme(_) | C::FollowLinks | C::Batch => true,
-            C::RememberRecent => true,
-            C::FullScreen => true,
-            C::Help | C::Diagnostics | C::Updates | C::About => true,
+            C::RememberRecent | C::FullScreen => true,
+            C::Help | C::Diagnostics | C::Updates | C::About | C::Search | C::ShortcutList => true,
+            C::CloseOthers => self.tabs.len() > 1,
             C::ToggleSide | C::Show(_) | C::Use(_) => true,
             C::Copy => self.tools.selection.is_some(),
             C::ReopenTab => !self.closed.is_empty(),
@@ -268,6 +271,21 @@ impl App {
         }
     }
 
+    /// Closes every other tab that has nothing to lose.
+    fn close_others(&mut self) {
+        let Some(keep) = self.tab().map(|t| t.id) else {
+            return;
+        };
+        for index in (0..self.tabs.len()).rev() {
+            if self.tabs[index].id != keep && !self.tabs[index].history.is_unsaved() {
+                self.close(index);
+            }
+        }
+        if self.tabs.len() > 1 {
+            self.message = "Tabs with unsaved changes stay open".to_string();
+        }
+    }
+
     fn run_other(&mut self, ctx: &egui::Context, command: Command) {
         use Command as C;
         match command {
@@ -287,6 +305,12 @@ impl App {
                 self.run_extra(command)
             }
             C::About => self.dialog = Some(Dialog::About),
+            C::Search => self.search = Some(Search::default()),
+            C::ShortcutList => {
+                self.open_help();
+                self.help.show_keys();
+            }
+            C::CloseOthers => self.close_others(),
             _ => self.run_page_command(command),
         }
     }
@@ -580,7 +604,7 @@ impl eframe::App for App {
             self.take_done(done);
         }
         self.window_events(&ctx);
-        if self.dialog.is_none() && self.updates.is_none() {
+        if self.dialog.is_none() && self.updates.is_none() && self.search.is_none() {
             self.keys(&ctx);
         }
         if !viewing::is_full_screen(&ctx) {
@@ -601,6 +625,7 @@ impl eframe::App for App {
         self.ask_password();
         dialogs::show(self, &ctx);
         updates::show(self, &ctx);
+        search::show(self, &ctx);
         self.pictures.end_frame(&ctx);
     }
 

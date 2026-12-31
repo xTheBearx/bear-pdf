@@ -26,6 +26,8 @@ The things people do most.
 ## Reading
 
 - Drag to select text. A double click takes a word, a triple click a line.
+- `Ctrl+K` finds any command by name. `?` shows every key.
+- Right click a page picture to rotate, delete or extract, or a tab to close it or the others.
 - **Aa** beside the find field tells capitals apart.
 - To go to a page, type its number in the status bar. **Fit width** and **Fit page** beside it size
   the pages to the window.
@@ -140,3 +142,5 @@ On a Mac, use ⌘ where this list says Ctrl.
 | Rotate right | `Ctrl+R` |
 | Rotate left | `Ctrl+Shift+R` |
 | How to use Bear PDF | `F1` |
+| Search commands | `Ctrl+K` |
+| Keyboard shortcuts | `?` |

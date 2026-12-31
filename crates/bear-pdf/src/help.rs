@@ -160,6 +160,7 @@ mod tests {
             "Minus" => "-",
             "PageDown" => "Page Down",
             "PageUp" => "Page Up",
+            "Questionmark" => "?",
             other => other,
         };
         let ctrl = if modifiers.command { "Ctrl+" } else { "" };

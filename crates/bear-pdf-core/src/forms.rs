@@ -137,6 +137,13 @@ pub fn list(doc: &Document, g: PageGeometry, page: usize) -> Vec<Field> {
         .collect()
 }
 
+/// The words a field holds.
+pub(crate) fn value(doc: &Document, widget: ObjectId) -> String {
+    doc.get_dictionary(widget)
+        .map(|dict| text_of(doc, dict, b"V"))
+        .unwrap_or_default()
+}
+
 /// Draws the text of a field inside its box.
 fn text_look(doc: &mut Document, widget: ObjectId, text: &str) -> Result<()> {
     let bytes = win_ansi(text)?;

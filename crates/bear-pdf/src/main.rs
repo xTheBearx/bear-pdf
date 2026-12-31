@@ -17,10 +17,12 @@ mod guard;
 mod help;
 mod helpview;
 mod icons;
+mod imaging;
 mod jobs;
 mod links;
 #[cfg(target_os = "macos")]
 mod macos;
+mod marking;
 mod markprops;
 mod menu;
 mod organize;

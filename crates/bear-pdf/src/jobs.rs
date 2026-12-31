@@ -35,6 +35,8 @@ pub enum Pick {
     Compare,
     BatchFiles,
     Folder,
+    /// Pictures to make a file from.
+    Pictures,
 }
 
 /// The answer of a finished job.
@@ -253,6 +255,9 @@ impl Jobs {
                     .map(|p| vec![p]),
                 Pick::BatchFiles => dialog.add_filter("PDF", &["pdf"]).pick_files(),
                 Pick::Folder => dialog.pick_folder().map(|p| vec![p]),
+                Pick::Pictures => dialog
+                    .add_filter("Pictures", &["png", "jpg", "jpeg"])
+                    .pick_files(),
                 Pick::Picture | Pick::Signature => dialog
                     .add_filter("Pictures", &["png", "jpg", "jpeg"])
                     .pick_file()

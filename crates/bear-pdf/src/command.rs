@@ -50,6 +50,12 @@ pub enum Command {
     ExportPictures,
     ExportText,
     Details,
+    PageNumbers,
+    Watermark,
+    Crop,
+    PageSize,
+    ExtractPictures,
+    FromPictures,
     Theme(egui::ThemePreference),
     /// Whether a click on a link in a file follows it.
     FollowLinks,
@@ -152,7 +158,25 @@ impl Command {
             | Command::FullScreen
             | Command::Search
             | Command::ShortcutList => self.view_words(),
+            Command::PageNumbers
+            | Command::Watermark
+            | Command::Crop
+            | Command::PageSize
+            | Command::ExtractPictures
+            | Command::FromPictures => self.marking_words(),
             _ => self.page_words(),
+        }
+    }
+
+    /// The words of the commands that add to pages or deal in pictures.
+    fn marking_words(self) -> &'static str {
+        match self {
+            Command::PageNumbers => "Page numbers…",
+            Command::Watermark => "Watermark…",
+            Command::Crop => "Crop pages…",
+            Command::PageSize => "Page size…",
+            Command::ExtractPictures => "Extract pictures…",
+            _ => "Pictures to PDF…",
         }
     }
 
@@ -260,6 +284,7 @@ impl Command {
             Command::Open
                 | Command::Quit
                 | Command::Batch
+                | Command::FromPictures
                 | Command::CloseTab
                 | Command::ReopenTab
                 | Command::Show(_)

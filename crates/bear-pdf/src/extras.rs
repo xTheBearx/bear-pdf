@@ -10,6 +10,7 @@ use crate::app::{App, SideTab};
 use crate::command::Command;
 use crate::dialogs::Dialog;
 use crate::jobs::Pick;
+use crate::marking::What;
 use crate::recovery;
 use crate::sheets::{self, Sheet};
 
@@ -23,6 +24,15 @@ impl App {
             Command::Batch => self.dialog = Some(Dialog::Form(Sheet::Batch)),
             _ => {}
         }
+    }
+
+    pub(crate) fn run_marking(&mut self, command: Command) {
+        self.mark_dialog(match command {
+            Command::PageNumbers => What::Numbers,
+            Command::Watermark => What::Watermark,
+            Command::Crop => What::Crop,
+            _ => What::Size,
+        });
     }
 
     pub(crate) fn run_export(&mut self, command: Command) {
@@ -110,6 +120,10 @@ impl App {
                     self.batch.files = paths;
                 }
                 self.dialog = Some(Dialog::Form(Sheet::Batch));
+            }
+            Pick::Pictures => {
+                self.from_pictures.extend(paths);
+                self.pictures_dialog();
             }
             Pick::Folder => {
                 if let Some(folder) = paths.into_iter().next() {

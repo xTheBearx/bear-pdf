@@ -64,6 +64,8 @@ pub struct App {
     /// Files waiting for their password: the file and any recovered copy of it.
     pub locked: Vec<(PathBuf, Option<PathBuf>, bool)>,
     pub batch: BatchForm,
+    /// The pictures chosen to make a file from.
+    pub from_pictures: Vec<PathBuf>,
     pub signer: Signer,
     pub redline: Redline,
     pub help: Help,
@@ -112,6 +114,7 @@ impl App {
             quitting: false,
             locked: Vec::new(),
             batch: BatchForm::default(),
+            from_pictures: Vec::new(),
             signer: Signer {
                 name: stored("signer-name").unwrap_or_default(),
                 role: stored("signer-role").unwrap_or_default(),
@@ -196,7 +199,7 @@ impl App {
             return false;
         }
         match command {
-            C::Open | C::Quit | C::Theme(_) | C::FollowLinks | C::Batch => true,
+            C::Open | C::Quit | C::Theme(_) | C::FollowLinks | C::Batch | C::FromPictures => true,
             C::RememberRecent | C::FullScreen => true,
             C::Help | C::Diagnostics | C::Updates | C::About | C::Search | C::ShortcutList => true,
             C::CloseOthers => self.tabs.len() > 1,
@@ -206,7 +209,9 @@ impl App {
             C::Undo => tab.is_some_and(|t| !t.busy && t.history.can_undo()),
             C::Redo => tab.is_some_and(|t| !t.busy && t.history.can_redo()),
             C::RotateLeft | C::RotateRight | C::InsertFile => self.can_change(),
-            C::Recognise | C::Reduce => self.can_change(),
+            C::Recognise | C::Reduce | C::PageNumbers | C::Watermark | C::Crop | C::PageSize => {
+                self.can_change()
+            }
             C::DeletePages => {
                 self.can_change()
                     && tab.is_some_and(|t| self.target_pages().len() < t.info.pages.len())
@@ -303,6 +308,9 @@ impl App {
             C::ExportMarkups | C::ExportPictures | C::ExportText | C::Details => {
                 self.run_export(command)
             }
+            C::PageNumbers | C::Watermark | C::Crop | C::PageSize => self.run_marking(command),
+            C::ExtractPictures => self.take_pictures(),
+            C::FromPictures => self.pictures_dialog(),
             C::Recognise | C::Reduce | C::Password | C::Compare | C::Batch => {
                 self.run_extra(command)
             }

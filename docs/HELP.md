@@ -51,7 +51,7 @@ Open the **Edit** view.
 - **Add text:** click where it goes and type on the page. Click elsewhere to place it.
 - **Image:** choose a picture, then drag out its place.
 - Added text and pictures can be moved and changed later, and others can remove them.
-  **Publish flattened copy** in the Document menu fixes them in place.
+  **Publish flattened copy** in the Document menu fixes them, and filled fields, in place.
 
 ## Marking up drawings
 
@@ -73,6 +73,12 @@ Drag a page to move it; when several are chosen, they move together.
 **Split file** in the Document menu writes new files, one for every so many pages or one for each
 range, such as `1-3, 4-6, 9`. To join files, choose **Do to many files**, then **Join into one
 file**; the arrows set the order.
+
+### Numbers, watermarks and paper
+
+The **Document** menu adds **Page numbers** or a **Watermark**, **Crop pages** and changes the
+**Page size**, for all pages or the chosen ones. Each shows the page as it will be. Cropping only
+hides what is outside; to remove it, use **Redact**. Undo takes any of these back.
 
 ## Redaction
 
@@ -103,6 +109,9 @@ The **Document** menu compares two versions, reduces the size, and sets or remov
 
 The **Document** menu writes pages as PNG or JPEG pictures, or the words of the file as plain
 text. Neither is done for a protected file, as the result would not be protected.
+
+**Extract pictures** saves the pictures shown on the pages. **Pictures to PDF** in the File menu
+makes a new file with a page for each picture.
 
 **Document details** shows the title, author, dates and other things the file says about itself.
 **Remove details** takes them all out; save the file to keep that.

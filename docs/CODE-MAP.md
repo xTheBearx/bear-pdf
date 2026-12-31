@@ -42,10 +42,12 @@
 | `crates/bear-pdf/src/help.rs` | The help text, read from `docs/HELP.md`: a list of topics, each a few kinds of block. |
 | `crates/bear-pdf/src/helpview.rs` | The help tab: its contents and search at the left, the chosen topic beside them. |
 | `crates/bear-pdf/src/icons.rs` | The line icons of the views bar, on the design's 16 by 16 grid. |
+| `crates/bear-pdf/src/imaging.rs` | Making a file from pictures, and taking the pictures out of the open one. |
 | `crates/bear-pdf/src/jobs.rs` | Runs slow work, file dialogs included, away from the window's thread. |
 | `crates/bear-pdf/src/links.rs` | Following a link clicked on the page, if the person has turned that on. Another page is |
 | `crates/bear-pdf/src/macos.rs` | Receives the files that Finder asks the running program to open. |
 | `crates/bear-pdf/src/main.rs` | Starts Bear PDF: opens the window and the files named on the command line. |
+| `crates/bear-pdf/src/marking.rs` | The dialogs for page numbers, watermarks, cropping and page size, each with a preview of |
 | `crates/bear-pdf/src/markprops.rs` | The panel for a chosen mark: what about it is not changed by dragging or typing. |
 | `crates/bear-pdf/src/menu.rs` | The menu bar: every command with its key. |
 | `crates/bear-pdf/src/organize.rs` | The Pages view: all pages side by side, to choose, move and drag. |
@@ -104,7 +106,9 @@
 | `crates/bear-pdf-core/src/ocr.rs` | Reads the words off pages that are pictures, and lays them under the picture as |
 | `crates/bear-pdf-core/src/outline.rs` | Reads a file's table of contents. |
 | `crates/bear-pdf-core/src/pages.rs` | Changes which pages a file has, in what order and how they are turned. |
+| `crates/bear-pdf-core/src/paging.rs` | Cropping pages and putting them on paper of another size. |
 | `crates/bear-pdf-core/src/pdf.rs` | Small shared steps on the file's object tree: loading, saving, pages and their entries. |
+| `crates/bear-pdf-core/src/pictures.rs` | A file made from pictures, and the pictures taken out of a file. |
 | `crates/bear-pdf-core/src/protect.rs` | Passwords: opening a protected file, and protecting one with AES-256. |
 | `crates/bear-pdf-core/src/publish.rs` | What leaves the program about its markups: a flattened copy of a file, and the list of |
 | `crates/bear-pdf-core/src/redact.rs` | Removes what lies under marked areas, for good. |
@@ -113,6 +117,7 @@
 | `crates/bear-pdf-core/src/shape.rs` | The geometry of a mark: what it covers, where it can be taken hold of, and how it changes |
 | `crates/bear-pdf-core/src/sign.rs` | Signs a file with a certificate. The signature is added after the file's own bytes, so |
 | `crates/bear-pdf-core/src/split.rs` | Which pages go into each part when one file is split into several. |
+| `crates/bear-pdf-core/src/stamping.rs` | Page numbers and watermarks, drawn into the pages. |
 | `crates/bear-pdf-core/src/text.rs` | Finds the words on a page and where they are, for search, highlighting and text editing. |
 | `crates/bear-pdf-core/src/textedit.rs` | Changes one run of a page's existing text: the letters written by one text command. |
 | `crates/bear-pdf-core/src/verify.rs` | Checks the signatures of a file: whether what was signed is still as it was. Whether the |

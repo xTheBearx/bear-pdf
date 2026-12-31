@@ -229,7 +229,7 @@ impl App {
                 }
                 return;
             }
-            Pick::BatchFiles | Pick::Folder | Pick::Compare => {
+            Pick::BatchFiles | Pick::Folder | Pick::Compare | Pick::Pictures => {
                 return self.picked_extra(what, paths);
             }
             _ => {}
@@ -252,7 +252,7 @@ impl App {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 self.tools.certificate = Some((name.into_owned(), data));
             }
-            Pick::Open | Pick::Compare | Pick::BatchFiles | Pick::Folder => {}
+            Pick::Open | Pick::Compare | Pick::BatchFiles | Pick::Folder | Pick::Pictures => {}
         }
     }
 

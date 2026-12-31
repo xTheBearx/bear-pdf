@@ -11,9 +11,10 @@ use bear_pdf_core::edit::{self, Edit};
 use bear_pdf_core::fields::{NewField, NewKind};
 use bear_pdf_core::forms;
 use bear_pdf_core::geometry::Rect;
+use bear_pdf_core::stamping::{self, Numbering, Watermark};
 use bear_pdf_core::verify::{self, State};
 use bear_pdf_core::{Error, load, protect};
-use bear_pdf_core::{details, export};
+use bear_pdf_core::{details, export, pictures, publish};
 use common::{Bytes, file, holds, source, words};
 
 fn done(bytes: &Bytes, edit: Edit) -> Bytes {
@@ -289,4 +290,99 @@ fn pages_and_words_can_be_taken_out() {
         let read = image::load_from_memory(&out).unwrap();
         assert_eq!((read.width(), read.height()), (595, 842));
     }
+}
+
+#[test]
+fn numbers_and_a_watermark_are_drawn_on_the_pages() {
+    let two = file(&["one", "two"]);
+    let numbered = done(
+        &two,
+        Edit::PageNumbers(Numbering {
+            pages: vec![0, 1],
+            first: 5,
+            total: 6,
+            form: stamping::Form::Words,
+            place: stamping::Place {
+                top: false,
+                side: 0,
+            },
+            size: 10.0,
+        }),
+    );
+    assert!(words(&numbered, 1).contains("Page 6 of 6"));
+    let marked = done(
+        &two,
+        Edit::Watermark(Watermark {
+            pages: vec![1],
+            text: "DRAFT".to_string(),
+            size: 72.0,
+            color: [200, 0, 0],
+            opacity: 0.3,
+            angle: 45.0,
+        }),
+    );
+    assert!(!words(&marked, 0).contains("DRAFT"));
+    assert!(words(&marked, 1).replace('\n', "").contains('D'));
+}
+
+#[test]
+fn pages_are_cropped_and_put_on_other_paper() {
+    let one = file(&["one"]);
+    let cropped = done(
+        &one,
+        Edit::Crop {
+            pages: vec![0],
+            margins: [20.0, 30.0, 40.0, 50.0],
+        },
+    );
+    let g = source(&cropped).geometry(0).unwrap();
+    assert_eq!((g.width, g.height), (535.0, 762.0));
+    let a5 = done(
+        &cropped,
+        Edit::PageSize {
+            pages: vec![0],
+            width: 420.0,
+            height: 595.0,
+        },
+    );
+    let g = source(&a5).geometry(0).unwrap();
+    assert_eq!((g.width, g.height), (420.0, 595.0));
+    assert_eq!(words(&a5, 0), "one");
+}
+
+#[test]
+fn pictures_make_a_file_and_come_out_of_it_again() {
+    let mut png = Vec::new();
+    let red = image::RgbImage::from_pixel(300, 150, image::Rgb([200, 0, 0]));
+    red.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let made = Arc::new(pictures::to_pdf(&[png.clone(), png]).unwrap());
+    let g = source(&made).geometry(1).unwrap();
+    assert_eq!((g.width, g.height), (144.0, 72.0));
+    let taken = pictures::take_out(&made).unwrap();
+    assert_eq!((taken.pictures.len(), taken.left), (2, 0));
+    let back = image::load_from_memory(&taken.pictures[0].0).unwrap();
+    assert_eq!(back.to_rgb8().get_pixel(5, 5).0, [200, 0, 0]);
+}
+
+#[test]
+fn a_flattened_copy_keeps_what_the_fields_say() {
+    let one = file(&["one"]);
+    let (name, _) = {
+        let doc = load(&one).unwrap();
+        let g = source(&one).geometry(0).unwrap();
+        let fields = forms::list(&doc, g, 0);
+        (fields[0].id, fields.len())
+    };
+    let filled = done(
+        &one,
+        Edit::FillField {
+            id: name,
+            value: "Ada".to_string(),
+        },
+    );
+    let flat = Arc::new(publish::flatten(&filled).unwrap());
+    let g = source(&flat).geometry(0).unwrap();
+    assert!(forms::list(&load(&flat).unwrap(), g, 0).is_empty());
+    assert!(holds(&flat, "<416461>"));
 }

@@ -14,8 +14,10 @@ use crate::geometry::{Point, Rect};
 use crate::pdf::{add_resource, draw_on_page, load, page_id, save};
 use crate::render::Source;
 use crate::revisions::{self, Row};
+use crate::stamping::{Numbering, Watermark};
 use crate::{
-    Error, Result, Step, details, forms, images, markup, merge, ocr, pages, redact, sign, textedit,
+    Error, Result, Step, details, forms, images, markup, merge, ocr, pages, paging, redact, sign,
+    stamping, textedit,
 };
 
 #[derive(Debug, Clone)]
@@ -126,6 +128,19 @@ pub enum Edit {
     },
     /// Takes out the title, author, dates and other details.
     RemoveDetails,
+    PageNumbers(Numbering),
+    Watermark(Watermark),
+    /// Hides margins of pages: left, top, right and bottom as seen, in points.
+    Crop {
+        pages: Vec<usize>,
+        margins: [f32; 4],
+    },
+    /// Puts pages on paper of another size, in points.
+    PageSize {
+        pages: Vec<usize>,
+        width: f32,
+        height: f32,
+    },
     Insert {
         data: Arc<Vec<u8>>,
         at: usize,
@@ -248,9 +263,14 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Resul
         Edit::RemoveField { id } => fields::remove(doc, *id),
         Edit::Recognise => ocr::recognise(doc, source, step),
         Edit::RemoveDetails => details::remove(doc),
+        Edit::PageNumbers(_)
+        | Edit::Watermark(_)
+        | Edit::Crop { .. }
+        | Edit::PageSize { .. }
+        // These two write the file their own way, in `apply`.
+        | Edit::Compress(_)
+        | Edit::Sign { .. } => lay_out(doc, source, edit),
         Edit::AddRevision { page, at, row } => revisions::add(doc, source, *page, *at, row),
-        // These write the file their own way, in `apply`.
-        Edit::Compress(_) | Edit::Sign { .. } => Ok(()),
         Edit::Rotate { pages, degrees } => pages
             .iter()
             .try_for_each(|&p| pages::rotate(doc, p, *degrees)),
@@ -258,6 +278,21 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Resul
         Edit::MovePage { from, to } => pages::move_page(doc, *from, *to),
         Edit::MovePages { pages, from, to } => pages::move_pages(doc, pages, *from, *to),
         Edit::Insert { data, at } => merge::insert(doc, load(data)?, *at),
+    }
+}
+
+/// Numbers, watermarks, cropping and paper size.
+fn lay_out(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
+    match edit {
+        Edit::PageNumbers(what) => stamping::number(doc, source, what),
+        Edit::Watermark(what) => stamping::watermark(doc, source, what),
+        Edit::Crop { pages, margins } => paging::crop(doc, source, pages, *margins),
+        Edit::PageSize {
+            pages,
+            width,
+            height,
+        } => paging::resize(doc, source, pages, *width, *height),
+        _ => Ok(()),
     }
 }
 

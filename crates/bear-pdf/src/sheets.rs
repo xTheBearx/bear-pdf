@@ -10,7 +10,9 @@ use egui::{Button, TextEdit, Ui};
 use crate::app::App;
 use crate::dialogs::{Answer, Dialog};
 use crate::exporting::{self, PictureForm};
+use crate::imaging;
 use crate::jobs::Pick;
+use crate::marking::{self, MarkForm};
 use crate::splitting::{self, SplitForm};
 use crate::widgets::{Look, bar_button};
 
@@ -31,6 +33,9 @@ pub enum Sheet {
     Batch,
     Split(SplitForm),
     Pictures(PictureForm),
+    /// Page numbers, a watermark, cropping or page size.
+    Mark(Box<MarkForm>),
+    FromPictures,
     /// What the file says about itself, and whether it may be taken out.
     Details(Vec<(&'static str, String)>, bool),
     Note(&'static str, String),
@@ -153,6 +158,14 @@ impl Sheet {
                 };
                 ("Document details", words.to_string())
             }
+            Sheet::Mark(form) => {
+                let (title, words) = form.title();
+                (title, words.to_string())
+            }
+            Sheet::FromPictures => (
+                "Pictures to PDF",
+                "Each picture becomes a page, in this order.".to_string(),
+            ),
             Sheet::Note(title, text) => (title, text.clone()),
         }
     }
@@ -174,6 +187,13 @@ impl Sheet {
                 &[(Yes, "Remove details"), (Cancel, "Close")]
             }
             Sheet::Details(..) | Sheet::Note(..) => &[(Cancel, "Close")],
+            Sheet::Mark(form) => match form.button() {
+                "Add numbers" => &[(Yes, "Add numbers"), (Cancel, "Cancel")],
+                "Add watermark" => &[(Yes, "Add watermark"), (Cancel, "Cancel")],
+                "Crop" => &[(Yes, "Crop"), (Cancel, "Cancel")],
+                _ => &[(Yes, "Change size"), (Cancel, "Cancel")],
+            },
+            Sheet::FromPictures => &[(Yes, "Make PDF"), (Cancel, "Cancel")],
         }
     }
 }
@@ -189,7 +209,7 @@ fn secret(ui: &mut Ui, label: &str, typed: &mut String) {
 
 /// The chosen files, each of which can be left out; for joining, in an order that can be
 /// changed. The list scrolls when there are many.
-fn file_list(ui: &mut Ui, files: &mut Vec<PathBuf>, ordered: bool) {
+pub(crate) fn file_list(ui: &mut Ui, files: &mut Vec<PathBuf>, ordered: bool) {
     let count = files.len();
     let (mut swap, mut remove) = (None, None);
     crate::widgets::scrolled(ui, "files", |ui| {
@@ -268,6 +288,8 @@ pub fn body(app: &mut App, ui: &mut Ui, sheet: &mut Sheet) {
         Sheet::Batch => batch_body(app, ui),
         Sheet::Split(form) => splitting::body(ui, form),
         Sheet::Pictures(form) => exporting::body(ui, form),
+        Sheet::Mark(form) => marking::body(app, ui, form),
+        Sheet::FromPictures => imaging::body(app, ui),
         Sheet::Details(details, _) => exporting::details_body(ui, details),
         Sheet::Reduce | Sheet::Note(..) => {}
     }
@@ -298,6 +320,8 @@ pub fn answer(app: &mut App, sheet: Sheet, answer: Answer) {
         Sheet::Batch => start_batch(app),
         Sheet::Split(form) => splitting::start(app, form),
         Sheet::Pictures(form) => exporting::start(app, form),
+        Sheet::Mark(form) => app.apply(form.edit()),
+        Sheet::FromPictures => imaging::start(app),
         Sheet::Details(..) => app.apply(Edit::RemoveDetails),
         Sheet::Note(..) => {}
     }

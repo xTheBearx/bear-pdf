@@ -113,7 +113,7 @@ pub fn start(app: &mut App, form: PictureForm) {
 
 impl App {
     /// Whether words and pictures may be taken out of the open file; says why not.
-    fn may_export(&mut self) -> bool {
+    pub(crate) fn may_export(&mut self) -> bool {
         let protected = self.tab().is_some_and(|t| t.password.is_some());
         if protected {
             self.dialog = Some(Dialog::Error(REFUSED.to_string()));

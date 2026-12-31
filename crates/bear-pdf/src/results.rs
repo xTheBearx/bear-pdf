@@ -31,6 +31,7 @@ impl App {
             done @ (Done::Locked { .. }
             | Done::Compared { .. }
             | Done::Batched(..)
+            | Done::Split(..)
             | Done::Cancelled) => {
                 self.take_file_done(done);
             }
@@ -88,6 +89,7 @@ impl App {
             Done::Locked { path, from, wrong } => self.locked.push((path, from, wrong)),
             Done::Compared { tab, result } => self.compared(tab, result),
             Done::Cancelled => self.message = "Ready".to_string(),
+            Done::Split(result, folder) => self.split_done(result, folder),
             Done::Batched(report, folder) => {
                 self.wrote("✓ Done", folder);
                 self.dialog = Some(sheets::note("Finished", report));

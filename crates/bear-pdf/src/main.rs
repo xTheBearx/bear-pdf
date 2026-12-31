@@ -37,6 +37,7 @@ mod search;
 mod select;
 mod sheets;
 mod side;
+mod splitting;
 mod start;
 mod tab;
 mod theme;

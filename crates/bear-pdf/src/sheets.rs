@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use bear_pdf_core::batch::Action;
 use bear_pdf_core::compress::Level;
 use bear_pdf_core::edit::Edit;
-use egui::{TextEdit, Ui};
+use egui::{Button, ScrollArea, TextEdit, Ui};
 
 use crate::app::App;
 use crate::dialogs::{Answer, Dialog};
 use crate::jobs::Pick;
+use crate::splitting::{self, SplitForm};
 use crate::widgets::{Look, bar_button};
 
 pub enum Sheet {
@@ -27,6 +28,7 @@ pub enum Sheet {
     },
     Reduce,
     Batch,
+    Split(SplitForm),
     Note(&'static str, String),
 }
 
@@ -130,6 +132,10 @@ impl Sheet {
                 "Do to many files",
                 "The results are new files. The originals are left as they are.".to_string(),
             ),
+            Sheet::Split(_) => (
+                "Split file",
+                "Each part becomes a new file. This one is left as it is.".to_string(),
+            ),
             Sheet::Note(title, text) => (title, text.clone()),
         }
     }
@@ -145,6 +151,7 @@ impl Sheet {
             ],
             Sheet::Reduce => &[(Yes, "Keep quality"), (No, "Smallest"), (Cancel, "Cancel")],
             Sheet::Batch => &[(Yes, "Start"), (Cancel, "Cancel")],
+            Sheet::Split(_) => &[(Yes, "Choose folder and split"), (Cancel, "Cancel")],
             Sheet::Note(..) => &[(Cancel, "Close")],
         }
     }
@@ -159,6 +166,37 @@ fn secret(ui: &mut Ui, label: &str, typed: &mut String) {
     }
 }
 
+/// The files in the order they will be joined, with buttons to change it.
+fn join_order(ui: &mut Ui, files: &mut Vec<PathBuf>) {
+    let count = files.len();
+    let (mut swap, mut remove) = (None, None);
+    ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+        for (i, file) in files.iter().enumerate() {
+            ui.horizontal(|ui| {
+                let up = ui.add_enabled(i > 0, Button::new("↑"));
+                if up.on_hover_text("Earlier").clicked() {
+                    swap = Some((i - 1, i));
+                }
+                let down = ui.add_enabled(i + 1 < count, Button::new("↓"));
+                if down.on_hover_text("Later").clicked() {
+                    swap = Some((i, i + 1));
+                }
+                if ui.button("×").on_hover_text("Leave out").clicked() {
+                    remove = Some(i);
+                }
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                ui.label(format!("{}. {name}", i + 1));
+            });
+        }
+    });
+    if let Some((a, b)) = swap {
+        files.swap(a, b);
+    }
+    if let Some(i) = remove {
+        files.remove(i);
+    }
+}
+
 fn batch_body(app: &mut App, ui: &mut Ui) {
     for (task, words) in TASKS {
         ui.radio_value(&mut app.batch.task, task, words);
@@ -167,6 +205,9 @@ fn batch_body(app: &mut App, ui: &mut Ui) {
         secret(ui, "Password", &mut app.batch.password);
     }
     ui.add_space(8.0);
+    if app.batch.task == Task::Join {
+        join_order(ui, &mut app.batch.files);
+    }
     let count = app.batch.files.len();
     let folder = app.batch.folder.as_ref().map(|f| f.display().to_string());
     let mut pick = None;
@@ -196,6 +237,7 @@ pub fn body(app: &mut App, ui: &mut Ui, sheet: &mut Sheet) {
             secret(ui, "Type it again", again);
         }
         Sheet::Batch => batch_body(app, ui),
+        Sheet::Split(form) => splitting::body(ui, form),
         Sheet::Reduce | Sheet::Note(..) => {}
     }
 }
@@ -223,6 +265,7 @@ pub fn answer(app: &mut App, sheet: Sheet, answer: Answer) {
             app.apply(Edit::Compress(level));
         }
         Sheet::Batch => start_batch(app),
+        Sheet::Split(form) => splitting::start(app, form),
         Sheet::Note(..) => {}
     }
 }

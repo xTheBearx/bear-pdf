@@ -118,6 +118,12 @@ pub enum Edit {
         to: usize,
     },
     /// The bytes of another file, whose pages go before page `at`.
+    /// Moves `pages` together to where page `to` is, as they were dragged from page `from`.
+    MovePages {
+        pages: Vec<usize>,
+        from: usize,
+        to: usize,
+    },
     Insert {
         data: Arc<Vec<u8>>,
         at: usize,
@@ -247,6 +253,7 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Resul
             .try_for_each(|&p| pages::rotate(doc, p, *degrees)),
         Edit::DeletePages { pages } => pages::delete(doc, pages),
         Edit::MovePage { from, to } => pages::move_page(doc, *from, *to),
+        Edit::MovePages { pages, from, to } => pages::move_pages(doc, pages, *from, *to),
         Edit::Insert { data, at } => merge::insert(doc, load(data)?, *at),
     }
 }

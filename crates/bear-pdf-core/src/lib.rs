@@ -34,6 +34,7 @@ pub mod render;
 pub mod revisions;
 pub mod shape;
 mod sign;
+pub mod split;
 pub mod text;
 pub mod textedit;
 pub mod verify;

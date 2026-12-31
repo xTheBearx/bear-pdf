@@ -63,6 +63,7 @@
 | `crates/bear-pdf/src/select.rs` | Selecting text by dragging over it, for copying, highlighting and striking out. |
 | `crates/bear-pdf/src/sheets.rs` | The dialogs with things to fill in: passwords, file size and batches. |
 | `crates/bear-pdf/src/side.rs` | The panel at the left: page pictures, the table of contents and the notes. |
+| `crates/bear-pdf/src/splitting.rs` | Splitting the open file into several new ones, by ranges or every so many pages. |
 | `crates/bear-pdf/src/start.rs` | What the window shows with no file open: the recent files, then what can be begun. |
 | `crates/bear-pdf/src/tab.rs` | One open file: its versions, what has been read from it and where the person is in it. |
 | `crates/bear-pdf/src/theme.rs` | The colours, sizes and fonts of the Bear design, read from `assets/tokens.json`. |
@@ -108,6 +109,7 @@
 | `crates/bear-pdf-core/src/revisions.rs` | The revision table: one on the drawing, gaining a row for each revision. |
 | `crates/bear-pdf-core/src/shape.rs` | The geometry of a mark: what it covers, where it can be taken hold of, and how it changes |
 | `crates/bear-pdf-core/src/sign.rs` | Signs a file with a certificate. The signature is added after the file's own bytes, so |
+| `crates/bear-pdf-core/src/split.rs` | Which pages go into each part when one file is split into several. |
 | `crates/bear-pdf-core/src/text.rs` | Finds the words on a page and where they are, for search, highlighting and text editing. |
 | `crates/bear-pdf-core/src/textedit.rs` | Changes one run of a page's existing text: the letters written by one text command. |
 | `crates/bear-pdf-core/src/verify.rs` | Checks the signatures of a file: whether what was signed is still as it was. Whether the |

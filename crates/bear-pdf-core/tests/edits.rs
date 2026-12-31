@@ -256,3 +256,20 @@ fn fills_in_a_form() {
     assert_eq!(after[0].value, "Ada");
     assert_eq!(after[1].value, "on");
 }
+
+#[test]
+fn several_pages_move_together() {
+    let five = file(&["a", "b", "c", "d", "e"]);
+    let moved = |pages: &[usize], from, to| {
+        let edit = Edit::MovePages {
+            pages: pages.to_vec(),
+            from,
+            to,
+        };
+        let out = changed(&five, edit);
+        (0..5).map(|page| words(&out, page)).collect::<String>()
+    };
+    assert_eq!(moved(&[0, 2], 0, 3), "bdace");
+    assert_eq!(moved(&[3, 4], 4, 1), "adebc");
+    assert_eq!(moved(&[1, 2], 1, 2), "abcde");
+}

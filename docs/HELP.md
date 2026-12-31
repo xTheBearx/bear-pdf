@@ -68,6 +68,11 @@ revision marks, a revision table and measuring.
 
 The **Pages** view shows every page. Choose pages, then rotate, move, delete or extract them.
 **Insert file** in the Document menu adds another PDF.
+Drag a page to move it; when several are chosen, they move together.
+
+**Split file** in the Document menu writes new files, one for every so many pages or one for each
+range, such as `1-3, 4-6, 9`. To join files, choose **Do to many files**, then **Join into one
+file**; the arrows set the order.
 
 ## Redaction
 

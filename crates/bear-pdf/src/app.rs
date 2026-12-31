@@ -349,6 +349,7 @@ impl App {
                 self.apply(Edit::MovePage { from: page, to });
             }
             C::InsertFile => self.jobs.pick(Pick::InsertFile),
+            C::Split => self.split_dialog(),
             _ => {}
         }
     }

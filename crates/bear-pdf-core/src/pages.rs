@@ -60,6 +60,32 @@ pub fn move_page(doc: &mut Document, from: usize, to: usize) -> Result<()> {
     set_order(doc, &order)
 }
 
+/// Moves `pages` together, keeping their order, to where page `to` is: after it when they
+/// were dragged forwards from page `from`, before it when backwards.
+pub fn move_pages(doc: &mut Document, pages: &[usize], from: usize, to: usize) -> Result<()> {
+    let order = all(doc);
+    let last = pages.iter().copied().chain([from, to]).max().unwrap_or(0);
+    if last >= order.len() {
+        return Err(Error::NoSuchPage(last + 1));
+    }
+    if pages.contains(&to) {
+        return Ok(());
+    }
+    let mut sorted = pages.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let moved: Vec<ObjectId> = sorted.iter().map(|&p| order[p]).collect();
+    let mut rest: Vec<ObjectId> = order
+        .iter()
+        .copied()
+        .filter(|id| !moved.contains(id))
+        .collect();
+    let target = rest.iter().position(|&id| id == order[to]).unwrap_or(0);
+    let at = target + usize::from(from < to);
+    rest.splice(at..at, moved);
+    set_order(doc, &rest)
+}
+
 /// Keeps only the pages `keep`, in the order given.
 pub fn keep(doc: &mut Document, keep: &[usize]) -> Result<()> {
     let ids = keep

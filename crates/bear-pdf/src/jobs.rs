@@ -57,6 +57,8 @@ pub enum Done {
     },
     /// The report of a batch, and the folder it wrote to.
     Batched(String, PathBuf),
+    /// How many parts of a split file were written, and where.
+    Split(Result<usize, String>, PathBuf),
     /// Long work was stopped by the person.
     Cancelled,
     Changed {
@@ -393,7 +395,7 @@ fn read(path: PathBuf, from: Option<PathBuf>, password: Option<String>) -> Done 
     }
 }
 
-fn write_protected(
+pub(crate) fn write_protected(
     path: &std::path::Path,
     bytes: &[u8],
     password: Option<&str>,
@@ -409,7 +411,7 @@ fn write_protected(
 }
 
 /// A path in `folder` that no file has yet, so that nothing is written over.
-fn unused(folder: &std::path::Path, stem: &str, suffix: &str) -> PathBuf {
+pub(crate) fn unused(folder: &std::path::Path, stem: &str, suffix: &str) -> PathBuf {
     let mut path = folder.join(format!("{stem}-{suffix}.pdf"));
     let mut n = 1;
     while path.exists() {

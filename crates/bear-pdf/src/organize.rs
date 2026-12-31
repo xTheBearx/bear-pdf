@@ -31,6 +31,25 @@ fn choose(app: &mut App, ui: &Ui, page: usize) {
     tab.page = page;
 }
 
+/// A dragged page takes the rest of the choice with it, if it is part of one.
+fn drop_pages(app: &mut App, chosen: &[usize], from: usize, to: usize) {
+    if chosen.len() < 2 || !chosen.contains(&from) {
+        return app.apply(Edit::MovePage { from, to });
+    }
+    if chosen.contains(&to) {
+        return;
+    }
+    // The pages moved are no longer at the numbers that were chosen.
+    if let Some(tab) = app.tab_mut() {
+        tab.chosen_pages.clear();
+    }
+    app.apply(Edit::MovePages {
+        pages: chosen.to_vec(),
+        from,
+        to,
+    });
+}
+
 pub fn show(app: &mut App, ui: &mut Ui) {
     let Some(tab) = app.tab() else {
         return;
@@ -63,6 +82,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if let Some((from, to)) = moved
         && from != to
     {
-        app.apply(Edit::MovePage { from, to });
+        drop_pages(app, &chosen, from, to);
     }
 }

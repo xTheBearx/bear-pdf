@@ -103,6 +103,7 @@ Section "Install"
   !insertmacro DeleteProgram
   SetOutPath "$INSTDIR"
   File "/oname=bear-pdf.exe" "${BINARY}"
+  File "/oname=LICENSE.txt" "..\LICENSE"
   File "/oname=Inter-LICENSE.txt" "..\assets\fonts\Inter-LICENSE.txt"
   File "/oname=JetBrainsMono-OFL.txt" "..\assets\fonts\JetBrainsMono-OFL.txt"
   File "/oname=OCR-MODELS.md" "..\assets\ocr\OCR-MODELS.md"
@@ -137,6 +138,7 @@ SectionEnd
 ; Settings and recovery copies are kept.
 Section "Uninstall"
   !insertmacro DeleteProgram
+  Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\Inter-LICENSE.txt"
   Delete "$INSTDIR\JetBrainsMono-OFL.txt"
   Delete "$INSTDIR\OCR-MODELS.md"

@@ -67,7 +67,8 @@ fn text_of(dialog: &Dialog) -> (&'static str, String) {
         Dialog::About => (
             "Bear PDF",
             format!(
-                "Version {}. A PDF viewer and editor.",
+                "Version {}. A PDF viewer and editor.\nFree software under the GNU GPL, version 3, \
+                 without any warranty.",
                 env!("CARGO_PKG_VERSION")
             ),
         ),

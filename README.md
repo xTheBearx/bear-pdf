@@ -91,5 +91,9 @@ See [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Licences
 
+Bear PDF is free software under the [GNU General Public License, version 3](LICENSE). It comes
+without any warranty. If you distribute the program, you must also offer its source code under
+the same licence.
+
 The fonts in `assets/fonts` carry their own licences beside them. The text recognition
 models in `assets/ocr` are CC BY-SA 4.0; see [their notes](assets/ocr/OCR-MODELS.md).

@@ -466,9 +466,10 @@ impl eframe::App for App {
         }
         menu::show(self, ui);
         bars::views(self, ui);
+        // The view's own tools stand right under the views, above the open files.
+        bars::page_bar(self, ui);
         bars::tabs(self, ui);
         bars::status(self, ui);
-        bars::page_bar(self, ui);
         if self.view != View::Pages {
             side::show(self, ui);
             props::show(self, ui);

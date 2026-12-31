@@ -1,5 +1,6 @@
 //! The Pages view: all pages side by side, to choose, move and drag.
 
+use crate::canvas;
 use bear_pdf_core::edit::Edit;
 use egui::{ScrollArea, Ui};
 
@@ -39,6 +40,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let mut moved = None;
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         ui.add_space(12.0);
+        canvas::pan(ui);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(18.0, 18.0);
             for page in 0..count {

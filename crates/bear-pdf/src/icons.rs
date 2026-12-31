@@ -5,7 +5,9 @@ use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
 use crate::tools::View;
 
 /// Strokes of an icon as lists of grid points.
-fn strokes(view: View) -> &'static [&'static [(f32, f32)]] {
+pub type Strokes = &'static [&'static [(f32, f32)]];
+
+pub fn view(view: View) -> Strokes {
     match view {
         View::Read => &[
             &[
@@ -71,10 +73,10 @@ fn strokes(view: View) -> &'static [&'static [(f32, f32)]] {
     }
 }
 
-pub fn paint(painter: &Painter, area: Rect, view: View, color: Color32) {
+pub fn paint(painter: &Painter, area: Rect, strokes: Strokes, color: Color32) {
     let unit = area.width() / 16.0;
     let stroke = Stroke::new(1.3 * unit, color);
-    for line in strokes(view) {
+    for line in strokes {
         let points: Vec<Pos2> = line
             .iter()
             .map(|&(x, y)| pos2(area.left() + x * unit, area.top() + y * unit))

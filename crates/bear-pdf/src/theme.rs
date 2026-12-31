@@ -21,6 +21,8 @@ pub struct Palette {
     pub name: Color32,
     pub accent: Color32,
     pub selection: Color32,
+    /// Behind a row under the pointer.
+    pub hover: Color32,
     pub on_selection: Color32,
     pub button: Color32,
     pub button_border: Color32,
@@ -62,6 +64,7 @@ impl Palette {
             name: c("name"),
             accent: c("accent"),
             selection: c("selection"),
+            hover: c("hover"),
             on_selection: c("on-selection"),
             button: c("button"),
             button_border: c("button-border"),

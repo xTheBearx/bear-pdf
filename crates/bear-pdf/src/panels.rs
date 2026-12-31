@@ -133,20 +133,23 @@ pub fn changes(app: &mut App, ui: &mut Ui) {
         ui.weak("No differences.");
     }
     let mut go = None;
-    for change in changes {
-        let (mark, place) = match change.kind {
-            Kind::Removed => ("− Removed", "old page"),
-            Kind::Added => ("+ Added", "page"),
-            Kind::Looks => ("• Looks", "page"),
-        };
-        let text = format!("{mark} · {place} {}\n{}", change.page + 1, change.words);
-        if ui
-            .add(egui::Button::selectable(false, text).wrap())
-            .clicked()
-        {
-            go = Some(change.page);
+    let rows = egui::Layout::top_down_justified(egui::Align::LEFT);
+    ui.with_layout(rows, |ui| {
+        for change in changes {
+            let (mark, place) = match change.kind {
+                Kind::Removed => ("− Removed", "old page"),
+                Kind::Added => ("+ Added", "page"),
+                Kind::Looks => ("• Looks", "page"),
+            };
+            let text = format!("{mark} · {place} {}\n{}", change.page + 1, change.words);
+            if ui
+                .add(egui::Button::selectable(false, text).wrap())
+                .clicked()
+            {
+                go = Some(change.page);
+            }
         }
-    }
+    });
     if let Some(page) = go {
         tab.go_to(page);
     }

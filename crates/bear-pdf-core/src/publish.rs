@@ -33,6 +33,79 @@ fn numbers_at<const N: usize>(doc: &Document, from: &Dictionary, key: &[u8]) -> 
     values.try_into().ok()
 }
 
+/// The kind of field a box belongs to, its own or from the field above it.
+fn field_kind(doc: &Document, widget: &Dictionary) -> Vec<u8> {
+    let mut dict = widget.clone();
+    for _ in 0..32 {
+        if let Ok(kind) = dict.get(b"FT").and_then(Object::as_name) {
+            return kind.to_vec();
+        }
+        dict = dict_at(doc, &dict, b"Parent");
+    }
+    Vec::new()
+}
+
+/// Gives the fields that have words but no drawing of them one, so that none is lost.
+fn draw_fields(doc: &mut Document) -> Result<()> {
+    let catalog = doc.catalog()?;
+    let form = dict_at(doc, catalog, b"AcroForm");
+    let stale = form
+        .get(b"NeedAppearances")
+        .and_then(Object::as_bool)
+        .unwrap_or(false);
+    let pages: Vec<ObjectId> = doc.get_pages().into_values().collect();
+    let mut wanted = Vec::new();
+    for page in pages {
+        for mark in array_at(doc, doc.get_dictionary(page)?, b"Annots") {
+            let Ok(id) = mark.as_reference() else {
+                continue;
+            };
+            let Ok(dict) = doc.get_dictionary(id) else {
+                continue;
+            };
+            let kind = field_kind(doc, dict);
+            if (kind == b"Tx" || kind == b"Ch") && (stale || look_of(doc, dict).is_none()) {
+                wanted.push(id);
+            }
+        }
+    }
+    for id in wanted {
+        let value = crate::forms::value(doc, id);
+        if !value.is_empty() {
+            crate::forms::set(doc, id, &value)?;
+        }
+    }
+    Ok(())
+}
+
+/// Forgets the fields that are no longer on any page.
+fn drop_fields(doc: &mut Document, fixed: &[ObjectId]) -> Result<()> {
+    let catalog = doc.catalog()?;
+    let mut form = dict_at(doc, catalog, b"AcroForm");
+    let gone = |doc: &Document, field: &Object| {
+        let Ok(id) = field.as_reference() else {
+            return false;
+        };
+        let Ok(dict) = doc.get_dictionary(id) else {
+            return false;
+        };
+        let kids = array_at(doc, dict, b"Kids");
+        let gone = |o: &Object| o.as_reference().is_ok_and(|k| fixed.contains(&k));
+        fixed.contains(&id) || !kids.is_empty() && kids.iter().all(gone)
+    };
+    let mut fields = array_at(doc, &form, b"Fields");
+    fields.retain(|f| !gone(doc, f));
+    if fields.is_empty() {
+        doc.catalog_mut()?.remove(b"AcroForm");
+    } else {
+        form.set("Fields", fields);
+        form.remove(b"NeedAppearances");
+        form.remove(b"XFA");
+        doc.catalog_mut()?.set("AcroForm", form);
+    }
+    Ok(())
+}
+
 /// The `cm` command that lays a drawing over the annotation's rectangle.
 fn placing(doc: &Document, look: ObjectId, rect: [f32; 4]) -> Option<String> {
     let dict = &doc.get_object(look).ok()?.as_stream().ok()?.dict;
@@ -65,7 +138,8 @@ fn fix(doc: &mut Document, page: ObjectId, annot: &Object) -> Result<bool> {
         .and_then(Object::as_name)
         .unwrap_or(b"");
     let flags = dict.get(b"F").and_then(Object::as_i64).unwrap_or(0);
-    if matches!(kind, b"Widget" | b"Link" | b"Popup") || flags & (HIDDEN | NO_VIEW) != 0 {
+    let signature = kind == b"Widget" && field_kind(doc, dict) == b"Sig";
+    if matches!(kind, b"Link" | b"Popup") || signature || flags & (HIDDEN | NO_VIEW) != 0 {
         return Ok(false);
     }
     let Some((look, rect)) = look_of(doc, dict).zip(numbers_at::<4>(doc, dict, b"Rect")) else {
@@ -79,17 +153,31 @@ fn fix(doc: &mut Document, page: ObjectId, annot: &Object) -> Result<bool> {
     Ok(true)
 }
 
-/// A copy of the file in which the markups are part of the pages and can no longer be
-/// moved or removed.
+/// Whether this is an unsigned box with nothing drawn in it.
+fn blank_field(doc: &Document, annot: &Object) -> bool {
+    let Ok(dict) = resolve(doc, annot).as_dict() else {
+        return false;
+    };
+    let kind = dict.get(b"Subtype").and_then(Object::as_name);
+    kind.is_ok_and(|k| k == b"Widget")
+        && field_kind(doc, dict) != b"Sig"
+        && look_of(doc, dict).is_none()
+}
+
+/// A copy of the file in which the markups and the filled fields are part of the pages and
+/// can no longer be moved, removed or changed. Links and signature fields stay as they are.
 pub fn flatten(bytes: &[u8]) -> Result<Vec<u8>> {
     let mut doc = load(bytes)?;
+    draw_fields(&mut doc)?;
+    let mut gone = Vec::new();
     for page in doc.get_pages().into_values() {
         settle_page(&mut doc, page)?;
         let annots = array_at(&doc, doc.get_dictionary(page)?, b"Annots");
         let mut kept = Vec::new();
         let mut fixed = Vec::new();
         for annot in annots {
-            if fix(&mut doc, page, &annot)? {
+            // A field with no drawing shows nothing, and goes with the rest.
+            if fix(&mut doc, page, &annot)? || blank_field(&doc, &annot) {
                 fixed.extend(annot.as_reference().ok());
             } else {
                 kept.push(annot);
@@ -104,7 +192,9 @@ pub fn flatten(bytes: &[u8]) -> Result<Vec<u8>> {
             !parent.is_ok_and(|p| fixed.contains(&p))
         });
         doc.get_dictionary_mut(page)?.set("Annots", kept);
+        gone.extend(fixed);
     }
+    drop_fields(&mut doc, &gone)?;
     save(doc)
 }
 

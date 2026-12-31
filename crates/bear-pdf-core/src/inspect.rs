@@ -43,6 +43,7 @@ fn unpack(doc: &Document) -> Result<()> {
 fn details(doc: &Document, source: &Source, bytes: &Bytes) {
     drop(verify::signatures(doc, bytes));
     let _ = annotate::stamp_size(doc);
+    drop(crate::details::read(doc));
     let numbers = links::page_numbers(doc);
     for (page, &geometry) in source.geometries().iter().enumerate() {
         drop(annotate::list(doc, geometry, page));

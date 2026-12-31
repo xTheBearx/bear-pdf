@@ -5,11 +5,23 @@ use egui::{Frame, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2};
 use bear_pdf_core::edit::Edit;
 
 use crate::app::{App, SideTab};
+use crate::command::Command;
+use crate::menu;
 use crate::panels;
 use crate::render_cache::Key;
 use crate::widgets::underlined;
 
 const THUMB_WIDTH: f32 = 96.0;
+
+/// The right click menu of a page picture. It acts on the chosen pages.
+pub fn page_menu(app: &mut App, response: &egui::Response) {
+    response.context_menu(|ui| {
+        use Command as C;
+        for command in [C::RotateLeft, C::RotateRight, C::DeletePages, C::Extract] {
+            menu::entry(app, ui, command);
+        }
+    });
+}
 
 /// A small picture of a page with its number; the outline shows that it is chosen.
 pub fn thumbnail(
@@ -59,11 +71,12 @@ fn pages(app: &mut App, ui: &mut Ui) {
     ui.vertical_centered(|ui| {
         for page in 0..count {
             let response = thumbnail(app, ui, page, THUMB_WIDTH, page == current);
-            if response.clicked()
+            if (response.clicked() || response.secondary_clicked())
                 && let Some(tab) = app.tab_mut()
             {
                 tab.go_to(page);
             }
+            page_menu(app, &response);
         }
     });
 }

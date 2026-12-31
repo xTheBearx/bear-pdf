@@ -10,7 +10,7 @@ The things people do most.
 |---|---|
 | Open a file | `Ctrl+O`, or drop it on the window |
 | Save | `Ctrl+S` |
-| Find text | `Ctrl+F`, then Enter for the next place |
+| Find text | `Ctrl+F`, then Enter for the next place, `Shift+Enter` for the one before |
 | Select and copy | drag over the words, then `Ctrl+C` or right click |
 | Zoom | `Ctrl` and the mouse wheel |
 | Drag the page about | hold the middle mouse button |
@@ -26,6 +26,15 @@ The things people do most.
 ## Reading
 
 - Drag to select text. A double click takes a word, a triple click a line.
+- `Ctrl+K` finds any command by name. `?` shows every key.
+- Right click a page picture to rotate, delete or extract, or a tab to close it or the others.
+- **Aa** beside the find field tells capitals apart.
+- To go to a page, type its number in the status bar. **Fit width** and **Fit page** beside it size
+  the pages to the window.
+- `F11` shows the pages full screen. `Esc` comes back.
+- The files opened lately are listed when no file is open, and each opens at the page you left it
+  on. Only their places are kept. **Clear list** empties it; **Settings → Remember recent files**
+  switches it off.
 - Links are off to begin with. Turn on **Settings → Clickable links**, then click one with
   **Select**. A web address is shown first, and opens in your browser only when you say so.
 - **Highlight** marks the words you drag over. **Add note** puts a sticky note where you click.
@@ -42,7 +51,7 @@ Open the **Edit** view.
 - **Add text:** click where it goes and type on the page. Click elsewhere to place it.
 - **Image:** choose a picture, then drag out its place.
 - Added text and pictures can be moved and changed later, and others can remove them.
-  **Publish flattened copy** in the Document menu fixes them in place.
+  **Document → Export → Publish flattened copy** fixes them, and filled fields, in place.
 
 ## Marking up drawings
 
@@ -59,6 +68,17 @@ revision marks, a revision table and measuring.
 
 The **Pages** view shows every page. Choose pages, then rotate, move, delete or extract them.
 **Insert file** in the Document menu adds another PDF.
+Drag a page to move it; when several are chosen, they move together.
+
+**Split file** in the Document menu writes new files, one for every so many pages or one for each
+range, such as `1-3, 4-6, 9`. To join files, choose **Do to many files**, then **Join into one
+file**; the arrows set the order.
+
+### Numbers, watermarks and paper
+
+**Document → Add to pages** adds **Page numbers** or a **Watermark**, **Crop pages** and changes
+the **Page size**, for all pages or the chosen ones. Each shows the page as it will be. Cropping only
+hides what is outside; to remove it, use **Redact**. Undo takes any of these back.
 
 ## Redaction
 
@@ -84,6 +104,23 @@ found and copied. It reads printed English and other Latin-alphabet text, with s
 
 The **Document** menu compares two versions, reduces the size, and sets or removes a password.
 **Do to many files** in the File menu does this to many at once, and never writes over a file.
+
+## Taking things out
+
+**Document → Export** writes pages as PNG or JPEG pictures, or the words of the file as plain
+text. Neither is done for a protected file, as the result would not be protected.
+
+**Extract pictures** saves the pictures shown on the pages. **Pictures to PDF** in the File menu
+makes a new file with a page for each picture.
+
+**Document details** shows the title, author, dates and other things the file says about itself.
+**Remove details** takes them all out; save the file to keep that.
+
+## Long work
+
+Recognising text, comparing and doing something to many files show how far they are in the status
+bar, with **Cancel**. Cancelled work changes nothing; a batch keeps the files already written.
+After saving, extracting or a batch, **Open file** and **Show in folder** stand beside the message.
 
 ## Updates and problems
 
@@ -120,6 +157,12 @@ On a Mac, use ⌘ where this list says Ctrl.
 | Actual size | `Ctrl+0` |
 | Next page | `Page Down` |
 | Previous page | `Page Up` |
+| First page | `Home` |
+| Last page | `End` |
+| Go to page | `Ctrl+G` |
+| Full screen | `F11` |
 | Rotate right | `Ctrl+R` |
 | Rotate left | `Ctrl+Shift+R` |
 | How to use Bear PDF | `F1` |
+| Search commands | `Ctrl+K` |
+| Keyboard shortcuts | `?` |

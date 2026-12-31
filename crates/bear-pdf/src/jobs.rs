@@ -16,7 +16,9 @@ use bear_pdf_core::text;
 use bear_pdf_core::textedit::{self, Run};
 
 use crate::doc::DocInfo;
+use crate::find::Searched;
 use crate::guard;
+use crate::progress::{Running, Watch};
 use crate::recovery;
 
 const UNSAFE: &str = "That file was not added, to protect your computer: it takes too much \
@@ -33,6 +35,8 @@ pub enum Pick {
     Compare,
     BatchFiles,
     Folder,
+    /// Pictures to make a file from.
+    Pictures,
 }
 
 /// The answer of a finished job.
@@ -53,7 +57,12 @@ pub enum Done {
         tab: u64,
         result: Result<Vec<Change>, String>,
     },
-    Batched(String),
+    /// The report of a batch, and the folder it wrote to.
+    Batched(String, PathBuf),
+    /// How many files were written, and in which folder.
+    Written(Result<usize, String>, PathBuf),
+    /// Long work was stopped by the person.
+    Cancelled,
     Changed {
         tab: u64,
         base: Bytes,
@@ -79,15 +88,15 @@ pub enum Done {
         tab: u64,
         path: Option<PathBuf>,
     },
-    Exported(Result<(), String>),
+    /// The file written, or `None` if none was chosen.
+    Exported(Result<Option<PathBuf>, String>),
     ExportTo {
         bytes: Bytes,
         pages: Vec<usize>,
         path: PathBuf,
     },
     Found {
-        tab: u64,
-        query: String,
+        wanted: Searched,
         hits: Vec<(usize, bear_pdf_core::geometry::Rect)>,
     },
     RunFound {
@@ -125,6 +134,10 @@ impl Jobs {
         });
     }
 
+    pub fn ctx(&self) -> egui::Context {
+        self.ctx.clone()
+    }
+
     pub fn take(&self) -> Vec<Done> {
         self.receiver.try_iter().collect()
     }
@@ -145,9 +158,12 @@ impl Jobs {
         base: Bytes,
         change: Edit,
         password: Option<String>,
+        watch: Option<Watch>,
     ) {
         self.spawn(move || {
-            let result = vetted(&change).and_then(|()| edit::apply(&base, &change));
+            let running = watch.map(Running);
+            let step = |done, total| running.as_ref().is_none_or(|r| r.0.step(done, total));
+            let result = vetted(&change).and_then(|()| edit::apply_watched(&base, &change, &step));
             let result = result.and_then(|out| {
                 let info = DocInfo::read(&Arc::new(out.clone()))?;
                 // A full disk must not lose the change that was just made.
@@ -190,18 +206,19 @@ impl Jobs {
             let result = edit::extract(&bytes, &pages)
                 .map_err(|e| e.to_string())
                 .and_then(|out| write_protected(&path, &out, password.as_deref()));
-            Done::Exported(result)
+            Done::Exported(result.map(|()| Some(path)))
         });
     }
 
-    pub fn find(&self, tab: u64, source: Arc<Source>, query: String) {
+    pub fn find(&self, source: Arc<Source>, wanted: Searched) {
         self.spawn(move || {
             let mut hits = Vec::new();
             for page in 0..source.page_count() {
                 let lines = text::lines(text::letters(&source, page).unwrap_or_default());
-                hits.extend(text::search(&lines, &query).into_iter().map(|r| (page, r)));
+                let found = text::search(&lines, &wanted.0, wanted.1);
+                hits.extend(found.into_iter().map(|r| (page, r)));
             }
-            Done::Found { tab, query, hits }
+            Done::Found { wanted, hits }
         });
     }
 
@@ -238,6 +255,9 @@ impl Jobs {
                     .map(|p| vec![p]),
                 Pick::BatchFiles => dialog.add_filter("PDF", &["pdf"]).pick_files(),
                 Pick::Folder => dialog.pick_folder().map(|p| vec![p]),
+                Pick::Pictures => dialog
+                    .add_filter("Pictures", &["png", "jpg", "jpeg"])
+                    .pick_files(),
                 Pick::Picture | Pick::Signature => dialog
                     .add_filter("Pictures", &["png", "jpg", "jpeg"])
                     .pick_file()
@@ -251,31 +271,44 @@ impl Jobs {
     }
 
     /// Finds what changed from the file at `other` to the open version.
-    pub fn compare(&self, tab: u64, other: PathBuf, current: Bytes) {
+    pub fn compare(&self, tab: u64, other: PathBuf, current: Bytes, watch: Watch) {
         self.spawn(move || {
+            let running = Running(watch);
             let result = read_checked(&other).and_then(|old| {
-                compare::compare(&Arc::new(old), &current).map_err(|e| e.to_string())
+                let step = |done, total| running.0.step(done, total);
+                compare::compare(&Arc::new(old), &current, &step).map_err(|e| e.to_string())
             });
+            if running.0.cancelled() {
+                return Done::Cancelled;
+            }
             Done::Compared { tab, result }
         });
     }
 
     /// Does `action` to each file, or joins them without one, writing into `folder`.
-    pub fn batch(&self, files: Vec<PathBuf>, folder: PathBuf, action: Option<Action>) {
+    pub fn batch(
+        &self,
+        files: Vec<PathBuf>,
+        folder: PathBuf,
+        action: Option<Action>,
+        watch: Watch,
+    ) {
         self.spawn(move || {
-            Done::Batched(match action {
-                Some(action) => each(&files, &folder, &action),
-                None => joined(&files, &folder),
-            })
+            let running = Running(watch);
+            let report = match action {
+                Some(action) => each(&files, &folder, &action, &running.0),
+                None => joined(&files, &folder, &running.0),
+            };
+            Done::Batched(report, folder)
         });
     }
 
     /// Asks where the flattened copy goes and writes it there.
     pub fn pick_flat(&self, bytes: Bytes, password: Option<String>, suggestion: String) {
         self.spawn(move || {
-            Done::Exported(save_dialog(&suggestion).map_or(Ok(()), |path| {
+            Done::Exported(save_dialog(&suggestion).map_or(Ok(None), |path| {
                 let flat = publish::flatten(&bytes).map_err(|e| e.to_string())?;
-                write_protected(&path, &flat, password.as_deref())
+                write_protected(&path, &flat, password.as_deref()).map(|()| Some(path))
             }))
         });
     }
@@ -284,8 +317,9 @@ impl Jobs {
         self.spawn(move || {
             let dialog = rfd::FileDialog::new().add_filter("CSV", &["csv"]);
             let chosen = dialog.set_file_name(&suggestion).save_file();
-            Done::Exported(chosen.map_or(Ok(()), |path| {
-                write_safely(&path, list.as_bytes()).map_err(|e| e.to_string())
+            Done::Exported(chosen.map_or(Ok(None), |path| {
+                let written = write_safely(&path, list.as_bytes()).map_err(|e| e.to_string());
+                written.map(|()| Some(path))
             }))
         });
     }
@@ -300,7 +334,7 @@ impl Jobs {
     pub fn pick_export(&self, bytes: Bytes, pages: Vec<usize>, suggestion: String) {
         self.spawn(move || match save_dialog(&suggestion) {
             Some(path) => Done::ExportTo { bytes, pages, path },
-            None => Done::Exported(Ok(())),
+            None => Done::Exported(Ok(None)),
         });
     }
 }
@@ -366,7 +400,7 @@ fn read(path: PathBuf, from: Option<PathBuf>, password: Option<String>) -> Done 
     }
 }
 
-fn write_protected(
+pub(crate) fn write_protected(
     path: &std::path::Path,
     bytes: &[u8],
     password: Option<&str>,
@@ -382,24 +416,40 @@ fn write_protected(
 }
 
 /// A path in `folder` that no file has yet, so that nothing is written over.
-fn unused(folder: &std::path::Path, stem: &str, suffix: &str) -> PathBuf {
-    let mut path = folder.join(format!("{stem}-{suffix}.pdf"));
+pub(crate) fn unused(folder: &std::path::Path, stem: &str, suffix: &str) -> PathBuf {
+    unused_as(folder, stem, suffix, "pdf")
+}
+
+/// As [`unused`], for a file of another kind.
+pub(crate) fn unused_as(folder: &std::path::Path, stem: &str, suffix: &str, kind: &str) -> PathBuf {
+    let mut path = folder.join(format!("{stem}-{suffix}.{kind}"));
     let mut n = 1;
     while path.exists() {
         n += 1;
-        path = folder.join(format!("{stem}-{suffix}-{n}.pdf"));
+        path = folder.join(format!("{stem}-{suffix}-{n}.{kind}"));
     }
     path
 }
 
-fn each(files: &[PathBuf], folder: &std::path::Path, action: &Action) -> String {
+fn each(files: &[PathBuf], folder: &std::path::Path, action: &Action, watch: &Watch) -> String {
     let mut report = Vec::new();
-    for file in files {
+    for (done, file) in files.iter().enumerate() {
+        if !watch.step(done, files.len()) {
+            let left = files.len() - done;
+            report.push(format!(
+                "Cancelled: {left} not done. Those above are written."
+            ));
+            break;
+        }
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         let stem = file.file_stem().unwrap_or_default().to_string_lossy();
         let target = unused(folder, &stem, action.suffix());
         let outcome = read_checked(file)
-            .and_then(|data| batch::run(data, action).map_err(|e| e.to_string()))
+            .and_then(|data| {
+                // Within a file only the person's Cancel matters: the count is of files.
+                let step = |_, _| !watch.cancelled();
+                batch::run(data, action, &step).map_err(|e| e.to_string())
+            })
             .and_then(|out| write_safely(&target, &out).map_err(|e| e.to_string()));
         report.push(match outcome {
             Ok(()) => format!("✓ {name}"),
@@ -409,11 +459,15 @@ fn each(files: &[PathBuf], folder: &std::path::Path, action: &Action) -> String 
     report.join("\n")
 }
 
-fn joined(files: &[PathBuf], folder: &std::path::Path) -> String {
+fn joined(files: &[PathBuf], folder: &std::path::Path, watch: &Watch) -> String {
     let target = unused(folder, "files", "joined");
     let outcome = files
         .iter()
-        .map(|file| read_checked(file))
+        .enumerate()
+        .map(|(done, file)| match watch.step(done, files.len()) {
+            true => read_checked(file),
+            false => Err("cancelled".to_string()),
+        })
         .collect::<Result<Vec<_>, _>>()
         .and_then(|data| batch::join(data).map_err(|e| e.to_string()))
         .and_then(|out| write_safely(&target, &out).map_err(|e| e.to_string()));

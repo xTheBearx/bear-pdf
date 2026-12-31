@@ -67,6 +67,22 @@ pub fn watch_for_panics() {
 pub fn open() -> io::Result<()> {
     let folder = folder().ok_or(io::ErrorKind::NotFound)?;
     fs::create_dir_all(&folder)?;
+    show(&[folder.as_os_str()])
+}
+
+/// Shows the folder a file or folder is in; on a Mac, with the file picked out.
+pub fn reveal(path: &Path) -> io::Result<()> {
+    if path.is_dir() {
+        show(&[path.as_os_str()])
+    } else if cfg!(target_os = "macos") {
+        show(&["-R".as_ref(), path.as_os_str()])
+    } else {
+        let folder = path.parent().ok_or(io::ErrorKind::NotFound)?;
+        show(&[folder.as_os_str()])
+    }
+}
+
+fn show(arguments: &[&std::ffi::OsStr]) -> io::Result<()> {
     let program = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {
@@ -74,7 +90,9 @@ pub fn open() -> io::Result<()> {
     } else {
         "xdg-open"
     };
-    let mut child = std::process::Command::new(program).arg(folder).spawn()?;
+    let mut child = std::process::Command::new(program)
+        .args(arguments)
+        .spawn()?;
     std::thread::spawn(move || child.wait());
     Ok(())
 }

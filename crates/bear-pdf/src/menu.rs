@@ -22,8 +22,10 @@ const MENUS: [(&str, Entries); 7] = [
             None,
             Some(C::Print),
             Some(C::Batch),
+            Some(C::FromPictures),
             None,
             Some(C::CloseTab),
+            Some(C::CloseOthers),
             Some(C::ReopenTab),
             Some(C::Quit),
         ],
@@ -51,10 +53,20 @@ const MENUS: [(&str, Entries); 7] = [
             Some(C::ZoomIn),
             Some(C::ZoomOut),
             Some(C::ZoomReset),
+            Some(C::FitWidth),
+            Some(C::FitPage),
             None,
-            Some(C::ToggleSide),
+            Some(C::FirstPage),
             Some(C::PreviousPage),
             Some(C::NextPage),
+            Some(C::LastPage),
+            Some(C::GoToPage),
+            None,
+            Some(C::ToggleSide),
+            Some(C::FullScreen),
+            None,
+            Some(C::Search),
+            Some(C::ShortcutList),
         ],
     ),
     (
@@ -67,14 +79,15 @@ const MENUS: [(&str, Entries); 7] = [
             Some(C::MoveLater),
             Some(C::InsertFile),
             Some(C::DeletePages),
+            Some(C::Split),
             None,
             Some(C::Recognise),
             Some(C::Compare),
             Some(C::Reduce),
             Some(C::Password),
             None,
-            Some(C::ExportMarkups),
-            Some(C::Publish),
+            Some(C::Details),
+            None,
         ],
     ),
     // Filled by `tool_menus`: too many tools for one list.
@@ -87,6 +100,7 @@ const MENUS: [(&str, Entries); 7] = [
             Some(C::Theme(egui::ThemePreference::Light)),
             None,
             Some(C::FollowLinks),
+            Some(C::RememberRecent),
         ],
     ),
     (
@@ -100,12 +114,47 @@ const MENUS: [(&str, Entries); 7] = [
     ),
 ];
 
+/// Everything the menus offer, each once.
+pub fn commands() -> Vec<Command> {
+    let listed = MENUS.iter().flat_map(|menu| menu.1).flatten().copied();
+    let tools = View::ALL.into_iter().flat_map(View::tools);
+    let grouped = GROUPS.iter().flat_map(|group| group.2).copied();
+    let mut all = Vec::new();
+    for command in listed.chain(grouped).chain(tools.map(|&tool| C::Use(tool))) {
+        if command != C::Search && !all.contains(&command) {
+            all.push(command);
+        }
+    }
+    all
+}
+
+/// Lists that open from the foot of a menu: the menu, the list's name and its commands.
+const GROUPS: [(&str, &str, &[Command]); 2] = [
+    (
+        "Document",
+        "Add to pages",
+        &[C::PageNumbers, C::Watermark, C::Crop, C::PageSize],
+    ),
+    (
+        "Document",
+        "Export",
+        &[
+            C::ExportPictures,
+            C::ExportText,
+            C::ExtractPictures,
+            C::ExportMarkups,
+            C::Publish,
+        ],
+    ),
+];
+
 fn checked(app: &App, command: Command) -> bool {
     match command {
         C::Show(view) => app.view == view,
         C::Use(tool) => app.tools.tool == tool && app.view.tools().contains(&tool),
         C::Theme(choice) => app.theme_choice == choice,
         C::FollowLinks => app.follow_links,
+        C::RememberRecent => app.recent.on,
         C::ToggleSide => app.side_open,
         _ => false,
     }
@@ -138,24 +187,33 @@ fn tool_menus(app: &mut App, ui: &mut Ui) {
     }
 }
 
+fn menu_of(app: &mut App, ui: &mut Ui, title: &str, entries: Entries) {
+    if title == "Tools" {
+        tool_menus(app, ui);
+    }
+    for command in entries {
+        match command {
+            Some(command) => entry(app, ui, *command),
+            None => {
+                ui.separator();
+            }
+        }
+    }
+    for (_, name, commands) in GROUPS.iter().filter(|group| group.0 == title) {
+        ui.menu_button(*name, |ui| {
+            for &command in *commands {
+                entry(app, ui, command);
+            }
+        });
+    }
+}
+
 pub fn show(app: &mut App, ui: &mut Ui) {
     let height = app.theme.size("menu-bar");
     egui::Panel::top("menu").exact_size(height).show(ui, |ui| {
         egui::MenuBar::new().ui(ui, |ui| {
             for (title, entries) in MENUS {
-                ui.menu_button(title, |ui| {
-                    if title == "Tools" {
-                        tool_menus(app, ui);
-                    }
-                    for command in entries {
-                        match command {
-                            Some(command) => entry(app, ui, *command),
-                            None => {
-                                ui.separator();
-                            }
-                        }
-                    }
-                });
+                ui.menu_button(title, |ui| menu_of(app, ui, title, entries));
             }
         });
     });

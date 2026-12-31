@@ -3,36 +3,26 @@
 use std::path::PathBuf;
 
 use bear_pdf_core::edit::Edit;
-use bear_pdf_core::geometry::Rect;
 
 use crate::command::{Command, KEYS};
 use crate::diagnostics;
 use crate::dialogs::Dialog;
+use crate::find::Find;
 use crate::helpview::{self, Help};
 use crate::jobs::{Done, Jobs, Pick};
+use crate::progress::Watch;
+use crate::recent::Recent;
 use crate::redline::{BLUE, GREEN, RED, Redline, Signer};
 use crate::render_cache::RenderCache;
+use crate::search::Search;
 use crate::sheets::BatchForm;
 use crate::tab::Tab;
 use crate::theme::Theme;
 use crate::tools::{Tool, ToolState, View};
 use crate::updates::{self, Updates};
-use crate::{bars, canvas, dialogs, menu, organize, print, props, recovery, side};
-use crate::{pick, typing};
-
-const ZOOMS: [f32; 12] = [
-    0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0,
-];
-
-#[derive(Default)]
-pub struct Find {
-    pub query: String,
-    pub hits: Vec<(usize, Rect)>,
-    pub current: usize,
-    /// The words the hits belong to, and the tab and version searched.
-    pub searched: Option<(String, u64, u64)>,
-    pub focus: bool,
-}
+use crate::viewing::{self, PageBox};
+use crate::{bars, canvas, dialogs, menu, organize, print, props, recovery, search, side};
+use crate::{pick, start, typing};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum SideTab {
@@ -50,6 +40,7 @@ pub struct App {
     pub tabs: Vec<Tab>,
     pub active: usize,
     closed: Vec<PathBuf>,
+    pub recent: Recent,
     pub view: View,
     pub tools: ToolState,
     pub jobs: Jobs,
@@ -57,7 +48,13 @@ pub struct App {
     pub dialog: Option<Dialog>,
     /// What is going on, in words, for the status bar.
     pub message: String,
+    /// What was last written, with the message said about it.
+    pub written: Option<(String, PathBuf)>,
+    /// Long work under way.
+    pub work: Vec<Watch>,
     pub find: Find,
+    pub search: Option<Search>,
+    pub page_box: PageBox,
     pub side_tab: SideTab,
     pub side_open: bool,
     /// What is typed in each form field, by its object.
@@ -67,6 +64,8 @@ pub struct App {
     /// Files waiting for their password: the file and any recovered copy of it.
     pub locked: Vec<(PathBuf, Option<PathBuf>, bool)>,
     pub batch: BatchForm,
+    /// The pictures chosen to make a file from.
+    pub from_pictures: Vec<PathBuf>,
     pub signer: Signer,
     pub redline: Redline,
     pub help: Help,
@@ -93,13 +92,21 @@ impl App {
             tabs: Vec::new(),
             active: 0,
             closed: Vec::new(),
+            recent: Recent::read(
+                stored("recent-on").as_deref() != Some("off"),
+                stored("recent").as_deref(),
+            ),
             view: View::Read,
             tools: ToolState::default(),
             jobs: Jobs::new(ctx.clone()),
             pictures: RenderCache::new(ctx),
             dialog: dialogs::Dialog::recovery(recovery::left_over()),
             message: "Ready".to_string(),
+            written: None,
+            work: Vec::new(),
             find: Find::default(),
+            search: None,
+            page_box: PageBox::default(),
             side_tab: SideTab::Pages,
             side_open: stored("side").as_deref() != Some("closed"),
             typed: Default::default(),
@@ -107,6 +114,7 @@ impl App {
             quitting: false,
             locked: Vec::new(),
             batch: BatchForm::default(),
+            from_pictures: Vec::new(),
             signer: Signer {
                 name: stored("signer-name").unwrap_or_default(),
                 role: stored("signer-role").unwrap_or_default(),
@@ -134,8 +142,7 @@ impl App {
         if index != self.active && typing::commit(self) {
             self.active = index;
             self.tools.clear();
-            self.find.hits.clear();
-            self.find.searched = None;
+            self.find.forget();
         }
     }
 
@@ -168,8 +175,10 @@ impl App {
         self.message = "◐ Working…".to_string();
         let base = tab.history.current().clone();
         let password = tab.password.clone();
-        self.jobs
-            .change(tab.id, tab.path.clone(), base, edit, password);
+        let (id, path) = (tab.id, tab.path.clone());
+        let watch = matches!(edit, Edit::Recognise)
+            .then(|| self.watch(self.jobs.ctx(), "Recognising text", "page"));
+        self.jobs.change(id, path, base, edit, password, watch);
     }
 
     /// The pages a page command acts on: those chosen in the Pages view, else the one shown.
@@ -190,15 +199,19 @@ impl App {
             return false;
         }
         match command {
-            C::Open | C::Quit | C::Theme(_) | C::FollowLinks | C::Batch => true,
-            C::Help | C::Diagnostics | C::Updates | C::About => true,
+            C::Open | C::Quit | C::Theme(_) | C::FollowLinks | C::Batch | C::FromPictures => true,
+            C::RememberRecent | C::FullScreen => true,
+            C::Help | C::Diagnostics | C::Updates | C::About | C::Search | C::ShortcutList => true,
+            C::CloseOthers => self.tabs.len() > 1,
             C::ToggleSide | C::Show(_) | C::Use(_) => true,
             C::Copy => self.tools.selection.is_some(),
             C::ReopenTab => !self.closed.is_empty(),
             C::Undo => tab.is_some_and(|t| !t.busy && t.history.can_undo()),
             C::Redo => tab.is_some_and(|t| !t.busy && t.history.can_redo()),
             C::RotateLeft | C::RotateRight | C::InsertFile => self.can_change(),
-            C::Recognise | C::Reduce => self.can_change(),
+            C::Recognise | C::Reduce | C::PageNumbers | C::Watermark | C::Crop | C::PageSize => {
+                self.can_change()
+            }
             C::DeletePages => {
                 self.can_change()
                     && tab.is_some_and(|t| self.target_pages().len() < t.info.pages.len())
@@ -225,7 +238,7 @@ impl App {
         if command.waits_for_typing() && self.hold_for_typing() {
             return;
         }
-        if !self.enabled(command) {
+        if !self.enabled(command) || viewing::run(self, ctx, command) {
             return;
         }
         match command {
@@ -247,7 +260,6 @@ impl App {
             C::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             C::Undo => self.step_history(false),
             C::Redo => self.step_history(true),
-            C::Find => self.find.focus = true,
             C::Show(view) => self.show(view),
             C::Use(tool) => self.use_tool(tool),
             C::ToggleSide => self.side_open = !self.side_open,
@@ -264,6 +276,21 @@ impl App {
         }
     }
 
+    /// Closes every other tab that has nothing to lose.
+    fn close_others(&mut self) {
+        let Some(keep) = self.tab().map(|t| t.id) else {
+            return;
+        };
+        for index in (0..self.tabs.len()).rev() {
+            if self.tabs[index].id != keep && !self.tabs[index].history.is_unsaved() {
+                self.close(index);
+            }
+        }
+        if self.tabs.len() > 1 {
+            self.message = "Tabs with unsaved changes stay open".to_string();
+        }
+    }
+
     fn run_other(&mut self, ctx: &egui::Context, command: Command) {
         use Command as C;
         match command {
@@ -272,15 +299,28 @@ impl App {
                 ctx.set_theme(choice);
             }
             C::FollowLinks => self.follow_links = !self.follow_links,
+            C::RememberRecent => self.recent.switch(),
             C::Help => self.open_help(),
             C::Diagnostics | C::Updates => self.run_help(ctx, command),
             C::Copy => self.copy(ctx),
+            C::Find => self.find.focus = true,
             C::Publish => self.publish(),
-            C::ExportMarkups => self.export_markups(),
+            C::ExportMarkups | C::ExportPictures | C::ExportText | C::Details => {
+                self.run_export(command)
+            }
+            C::PageNumbers | C::Watermark | C::Crop | C::PageSize => self.run_marking(command),
+            C::ExtractPictures => self.take_pictures(),
+            C::FromPictures => self.pictures_dialog(),
             C::Recognise | C::Reduce | C::Password | C::Compare | C::Batch => {
                 self.run_extra(command)
             }
             C::About => self.dialog = Some(Dialog::About),
+            C::Search => self.search = Some(Search::default()),
+            C::ShortcutList => {
+                self.open_help();
+                self.help.show_keys();
+            }
+            C::CloseOthers => self.close_others(),
             _ => self.run_page_command(command),
         }
     }
@@ -301,23 +341,7 @@ impl App {
             return;
         };
         let page = tab.page;
-        if matches!(command, C::ZoomIn | C::ZoomOut | C::ZoomReset) {
-            tab.fit = false;
-        }
         match command {
-            C::ZoomIn => {
-                tab.zoom = ZOOMS
-                    .into_iter()
-                    .find(|&z| z > tab.zoom + 0.001)
-                    .unwrap_or(6.0)
-            }
-            C::ZoomOut => {
-                let smaller = ZOOMS.into_iter().rev().find(|&z| z < tab.zoom - 0.001);
-                tab.zoom = smaller.unwrap_or(0.25);
-            }
-            C::ZoomReset => tab.zoom = 1.0,
-            C::NextPage => tab.go_to(page + 1),
-            C::PreviousPage => tab.go_to(page.saturating_sub(1)),
             C::RotateLeft => self.apply(Edit::Rotate {
                 pages,
                 degrees: -90,
@@ -335,6 +359,7 @@ impl App {
                 self.apply(Edit::MovePage { from: page, to });
             }
             C::InsertFile => self.jobs.pick(Pick::InsertFile),
+            C::Split => self.split_dialog(),
             _ => {}
         }
     }
@@ -477,6 +502,7 @@ impl App {
             return;
         }
         let tab = self.tabs.remove(index);
+        self.recent.leave(&tab.path, tab.page, tab.info.pages.len());
         // Only this tab's own unsaved work is given up: a copy kept from an earlier run stays.
         if tab.history.is_unsaved() {
             recovery::drop_copy(&tab.path);
@@ -487,8 +513,7 @@ impl App {
             self.active = self.active.saturating_sub(1);
         }
         self.tools.clear();
-        self.find.hits.clear();
-        self.find.searched = None;
+        self.find.forget();
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
@@ -525,6 +550,7 @@ impl App {
             pick::delete(self);
         }
         if !typing && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            viewing::set_full_screen(ctx, false);
             self.tools.clear();
             self.find.hits.clear();
         }
@@ -562,7 +588,9 @@ impl App {
 
     /// The panels at the sides and the pages of the file.
     fn show_file(&mut self, ui: &mut egui::Ui) {
-        if self.view != View::Pages {
+        // Full screen is for the pages: the panels beside them stay away.
+        let full = viewing::is_full_screen(ui.ctx());
+        if self.view != View::Pages && !full {
             side::show(self, ui);
             props::show(self, ui);
         }
@@ -570,7 +598,7 @@ impl App {
         let fill = egui::Frame::new().fill(window);
         egui::CentralPanel::default().frame(fill).show(ui, |ui| {
             if self.tab().is_none() {
-                bars::start_page(self, ui);
+                start::show(self, ui);
             } else if self.view == View::Pages {
                 organize::show(self, ui);
             } else {
@@ -587,16 +615,18 @@ impl eframe::App for App {
             self.take_done(done);
         }
         self.window_events(&ctx);
-        if self.dialog.is_none() && self.updates.is_none() {
+        if self.dialog.is_none() && self.updates.is_none() && self.search.is_none() {
             self.keys(&ctx);
         }
-        menu::show(self, ui);
-        bars::views(self, ui);
-        // The view's own tools stand right under the views, above the open files.
-        if !self.help.shown {
-            bars::page_bar(self, ui);
+        if !viewing::is_full_screen(&ctx) {
+            menu::show(self, ui);
+            bars::views(self, ui);
+            // The view's own tools stand right under the views, above the open files.
+            if !self.help.shown {
+                bars::page_bar(self, ui);
+            }
+            bars::tabs(self, ui);
         }
-        bars::tabs(self, ui);
         bars::status(self, ui);
         if self.help.shown {
             helpview::show(self, ui);
@@ -606,6 +636,7 @@ impl eframe::App for App {
         self.ask_password();
         dialogs::show(self, &ctx);
         updates::show(self, &ctx);
+        search::show(self, &ctx);
         self.pictures.end_frame(&ctx);
     }
 
@@ -618,6 +649,12 @@ impl eframe::App for App {
         storage.set_string("theme", theme.to_string());
         let links = if self.follow_links { "on" } else { "off" };
         storage.set_string("links", links.to_string());
+        for tab in &self.tabs {
+            self.recent.leave(&tab.path, tab.page, tab.info.pages.len());
+        }
+        let on = if self.recent.on { "on" } else { "off" };
+        storage.set_string("recent-on", on.to_string());
+        storage.set_string("recent", self.recent.stored());
         let side = if self.side_open { "open" } else { "closed" };
         storage.set_string("side", side.to_string());
         storage.set_string("signer-name", self.signer.name.clone());

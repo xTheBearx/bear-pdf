@@ -6,8 +6,8 @@ use crate::app::App;
 use crate::command::{CMD, Command};
 use crate::theme::semibold;
 use crate::tools::View;
-use crate::widgets::{Look, bar_button, underlined};
-use crate::{icons, toolbar};
+use crate::widgets::underlined;
+use crate::{find, icons, menu, progress, toolbar, viewing};
 
 fn bar(id: &'static str, height: f32, fill: egui::Color32) -> egui::Panel {
     egui::Panel::top(id).exact_size(height).frame(
@@ -40,11 +40,10 @@ pub fn views(app: &mut App, ui: &mut Ui) {
     });
 }
 
-fn tab_label(app: &App, ui: &mut Ui, index: usize) -> (bool, bool) {
+fn tab_label(app: &App, ui: &mut Ui, index: usize) -> (egui::Response, bool) {
     let p = app.theme.palette(ui.ctx());
     let tab = &app.tabs[index];
     let on = index == app.active && !app.help.shown;
-    let mut chosen = false;
     let mut closed = false;
     let fill = if on { p.chrome } else { p.tab_bar };
     let shown = Frame::new()
@@ -62,7 +61,6 @@ fn tab_label(app: &App, ui: &mut Ui, index: usize) -> (bool, bool) {
                         .sense(Sense::click()),
                 );
                 let label = label.on_hover_text(tab.path.display().to_string());
-                chosen = label.clicked();
                 closed = label.middle_clicked()
                     || ui
                         .add(
@@ -72,14 +70,16 @@ fn tab_label(app: &App, ui: &mut Ui, index: usize) -> (bool, bool) {
                         )
                         .on_hover_text(format!("Close ({CMD}W)"))
                         .clicked();
+                label
             })
+            .inner
         });
     if on {
         let rect = shown.response.rect;
         let line = egui::Stroke::new(2.0, p.accent);
         ui.painter().hline(rect.x_range(), rect.top() + 1.0, line);
     }
-    (chosen, closed)
+    (shown.inner, closed)
 }
 
 /// The help tab, after the files. It is closed like them.
@@ -130,10 +130,17 @@ pub fn tabs(app: &mut App, ui: &mut Ui) {
                 ui.spacing_mut().item_spacing.x = 1.0;
                 let mut close = None;
                 for index in 0..app.tabs.len() {
-                    let (chosen, closed) = tab_label(app, ui, index);
-                    if chosen {
+                    let (label, closed) = tab_label(app, ui, index);
+                    // A right click brings the tab to the front, so its menu acts on it.
+                    if label.clicked() || label.secondary_clicked() {
                         app.choose_tab(index);
                     }
+                    label.context_menu(|ui| {
+                        for command in [Command::CloseTab, Command::CloseOthers, Command::ReopenTab]
+                        {
+                            menu::entry(app, ui, command);
+                        }
+                    });
                     if closed {
                         close = Some(index);
                     }
@@ -147,37 +154,6 @@ pub fn tabs(app: &mut App, ui: &mut Ui) {
             });
         });
     });
-}
-
-fn find_field(app: &mut App, ui: &mut Ui) {
-    let field = egui::TextEdit::singleline(&mut app.find.query)
-        .hint_text(format!("Find  ({CMD}F)"))
-        .desired_width(160.0);
-    let response = ui.add(field);
-    if std::mem::take(&mut app.find.focus) {
-        response.request_focus();
-    }
-    if response.changed() && app.find.query.is_empty() {
-        app.find.hits.clear();
-    }
-    if !(response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
-        return;
-    }
-    response.request_focus();
-    let Some(tab) = app.tabs.get_mut(app.active) else {
-        return;
-    };
-    let wanted = (app.find.query.clone(), tab.id, tab.version);
-    if app.find.searched.as_ref() == Some(&wanted) && !app.find.hits.is_empty() {
-        // Enter again goes to the next place.
-        app.find.current = (app.find.current + 1) % app.find.hits.len();
-        tab.go_to(app.find.hits[app.find.current].0);
-        app.message = format!("{} of {} found", app.find.current + 1, app.find.hits.len());
-    } else if !app.find.query.is_empty() {
-        app.message = "◐ Searching…".to_string();
-        app.jobs
-            .find(tab.id, tab.info.source.clone(), app.find.query.clone());
-    }
 }
 
 pub fn page_bar(app: &mut App, ui: &mut Ui) {
@@ -195,7 +171,7 @@ pub fn page_bar(app: &mut App, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             toolbar::view_commands(app, ui);
             ui.separator();
-            find_field(app, ui);
+            find::field(app, ui);
             if app.view != View::Pages {
                 toolbar::command(app, ui, Command::Extract);
             }
@@ -208,7 +184,7 @@ fn facts(app: &mut App, ui: &mut Ui) {
     let Some(tab) = app.tab() else {
         return;
     };
-    let (page, count, zoom) = (tab.page, tab.info.pages.len(), tab.zoom);
+    let page = tab.page;
     let size = tab.info.pages.get(page).map(|g| {
         let mm = |points: f32| points * 25.4 / 72.0;
         format!("{:.0} × {:.0} mm", mm(g.width), mm(g.height))
@@ -217,44 +193,7 @@ fn facts(app: &mut App, ui: &mut Ui) {
     let unsaved = tab.history.is_unsaved();
     let locked = tab.info.locked.clone();
     // Laid out from the right.
-    if ui
-        .button("+")
-        .on_hover_text(format!("Zoom in ({CMD}+)"))
-        .clicked()
-    {
-        app.run(ui.ctx(), Command::ZoomIn);
-    }
-    let percent = format!("{:.0} %", zoom * 100.0);
-    if ui
-        .button(percent)
-        .on_hover_text(format!("Actual size ({CMD}0)"))
-        .clicked()
-    {
-        app.run(ui.ctx(), Command::ZoomReset);
-    }
-    if ui
-        .button("−")
-        .on_hover_text(format!("Zoom out ({CMD}−)"))
-        .clicked()
-    {
-        app.run(ui.ctx(), Command::ZoomOut);
-    }
-    ui.separator();
-    if ui
-        .button("›")
-        .on_hover_text("Next page (Page Down)")
-        .clicked()
-    {
-        app.run(ui.ctx(), Command::NextPage);
-    }
-    ui.label(format!("Page {} of {count}", page + 1));
-    if ui
-        .button("‹")
-        .on_hover_text("Previous page (Page Up)")
-        .clicked()
-    {
-        app.run(ui.ctx(), Command::PreviousPage);
-    }
+    viewing::controls(app, ui);
     ui.separator();
     if let Some(size) = size {
         ui.label(size);
@@ -284,7 +223,7 @@ pub fn status(app: &mut App, ui: &mut Ui) {
         );
     panel.show(ui, |ui| {
         ui.horizontal_centered(|ui| {
-            ui.label(&app.message);
+            progress::status(app, ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // Right to left, so the version is in the corner, with or without a file.
                 let version = concat!("v", env!("CARGO_PKG_VERSION"));
@@ -295,18 +234,5 @@ pub fn status(app: &mut App, ui: &mut Ui) {
                 }
             });
         });
-    });
-}
-
-pub fn start_page(app: &mut App, ui: &mut Ui) {
-    let p = app.theme.palette(ui.ctx());
-    ui.vertical_centered(|ui| {
-        ui.add_space(ui.available_height() / 3.0);
-        ui.label(RichText::new("No file is open. Open one, or drop it here.").color(p.muted));
-        ui.add_space(8.0);
-        let words = Command::Open.words();
-        if bar_button(ui, &app.theme, words, Look::Main, true).clicked() {
-            app.run(ui.ctx(), Command::Open);
-        }
     });
 }

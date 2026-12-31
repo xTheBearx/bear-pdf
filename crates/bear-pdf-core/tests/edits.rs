@@ -39,7 +39,8 @@ fn reads_and_finds_words_where_they_are_drawn() {
     let bytes = file(&["Hello World", "Second page"]);
     assert_eq!(words(&bytes, 0), "Hello World");
     let lines = text::lines(text::letters(&source(&bytes), 0).unwrap());
-    let found = text::search(&lines, "world");
+    let found = text::search(&lines, "world", false);
+    assert!(text::search(&lines, "WoRlD", true).is_empty());
     assert_eq!(found.len(), 1);
     assert!((found[0].y1 - 145.6).abs() < 1.0, "{found:?}");
     assert!(has_ink(&bytes, 0, found[0]));
@@ -254,4 +255,21 @@ fn fills_in_a_form() {
     let after = read(&ticked);
     assert_eq!(after[0].value, "Ada");
     assert_eq!(after[1].value, "on");
+}
+
+#[test]
+fn several_pages_move_together() {
+    let five = file(&["a", "b", "c", "d", "e"]);
+    let moved = |pages: &[usize], from, to| {
+        let edit = Edit::MovePages {
+            pages: pages.to_vec(),
+            from,
+            to,
+        };
+        let out = changed(&five, edit);
+        (0..5).map(|page| words(&out, page)).collect::<String>()
+    };
+    assert_eq!(moved(&[0, 2], 0, 3), "bdace");
+    assert_eq!(moved(&[3, 4], 4, 1), "adebc");
+    assert_eq!(moved(&[1, 2], 1, 2), "abcde");
 }

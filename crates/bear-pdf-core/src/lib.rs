@@ -11,9 +11,11 @@ mod certificate;
 mod cms_build;
 pub mod compare;
 pub mod compress;
+pub mod details;
 pub mod edit;
 pub mod editable;
 mod error;
+pub mod export;
 pub mod fields;
 pub mod forms;
 pub mod geometry;
@@ -26,7 +28,9 @@ mod merge;
 mod ocr;
 pub mod outline;
 mod pages;
+mod paging;
 mod pdf;
+pub mod pictures;
 pub mod protect;
 pub mod publish;
 mod redact;
@@ -34,9 +38,14 @@ pub mod render;
 pub mod revisions;
 pub mod shape;
 mod sign;
+pub mod split;
+pub mod stamping;
 pub mod text;
 pub mod textedit;
 pub mod verify;
+
+/// Told how much of a long job is done; answering `false` stops it.
+pub type Step<'a> = &'a dyn Fn(usize, usize) -> bool;
 
 pub use error::{Error, Result};
 pub use lopdf::{Document, ObjectId};

@@ -11,6 +11,7 @@ use crate::app::App;
 use crate::diagnostics;
 use crate::dialogs::Dialog;
 use crate::doc::DocInfo;
+use crate::find::Searched;
 use crate::jobs::{Done, Pick};
 use crate::pick;
 use crate::recovery;
@@ -27,7 +28,11 @@ impl App {
                 recovered,
                 password,
             } => self.opened(path, result, recovered, password),
-            done @ (Done::Locked { .. } | Done::Compared { .. } | Done::Batched(_)) => {
+            done @ (Done::Locked { .. }
+            | Done::Compared { .. }
+            | Done::Batched(..)
+            | Done::Written(..)
+            | Done::Cancelled) => {
                 self.take_file_done(done);
             }
             Done::Changed {
@@ -64,9 +69,9 @@ impl App {
                 let password = self.tab().and_then(|t| t.password.clone());
                 self.jobs.export(bytes, pages, path, password);
             }
-            Done::Exported(result) => self.report(result, "✓ Done", "Not saved"),
+            Done::Exported(result) => self.exported(result),
             Done::Printed(result) => self.report(result, "✓ Sent to the printer", "Not printed"),
-            Done::Found { tab, query, hits } => self.found(tab, query, hits),
+            Done::Found { wanted, hits } => self.found(wanted, hits),
             Done::RunFound { tab, page, result } => match result {
                 Ok(run) if self.tab().is_some_and(|t| t.id == tab) => {
                     let text = run.text.clone();
@@ -83,11 +88,20 @@ impl App {
         match done {
             Done::Locked { path, from, wrong } => self.locked.push((path, from, wrong)),
             Done::Compared { tab, result } => self.compared(tab, result),
-            Done::Batched(report) => {
-                self.message = "✓ Done".to_string();
+            Done::Cancelled => self.message = "Ready".to_string(),
+            Done::Written(result, folder) => self.files_written(result, folder),
+            Done::Batched(report, folder) => {
+                self.wrote("✓ Done", folder);
                 self.dialog = Some(sheets::note("Finished", report));
             }
             _ => {}
+        }
+    }
+
+    fn exported(&mut self, result: Result<Option<PathBuf>, String>) {
+        match result {
+            Ok(Some(path)) => self.wrote("✓ Saved", path),
+            result => self.report(result.map(drop), "✓ Done", "Not saved"),
         }
     }
 
@@ -128,6 +142,12 @@ impl App {
                 if recovered {
                     tab.history.mark_unsaved();
                 }
+                // Read on from where the file was left.
+                let count = tab.info.pages.len();
+                if let Some(page) = self.recent.page_of(&tab.path) {
+                    tab.go_to(page);
+                }
+                self.recent.add(&tab.path, tab.page, count);
                 self.next_tab += 1;
                 self.tabs.push(tab);
                 self.choose_tab(self.tabs.len() - 1);
@@ -177,6 +197,8 @@ impl App {
                 self.message = "× Not changed".to_string();
                 self.dialog = Some(Dialog::OtherFont(letters, change));
             }
+            // Cancelled work shows nothing.
+            Err(Error::Cancelled) => self.message = "Ready".to_string(),
             Err(e) => {
                 self.message = "× Not changed".to_string();
                 self.dialog = Some(Dialog::Error(e.to_string()));
@@ -193,8 +215,10 @@ impl App {
             recovery::drop_copy(&tab.path);
             tab.path = path;
             tab.history.mark_saved(&bytes);
+            self.recent.add(&tab.path, tab.page, tab.info.pages.len());
+            let path = tab.path.clone();
+            self.wrote("✓ Saved", path);
         }
-        self.message = "✓ Saved".to_string();
     }
 
     fn picked(&mut self, what: Pick, paths: Vec<PathBuf>) {
@@ -205,7 +229,7 @@ impl App {
                 }
                 return;
             }
-            Pick::BatchFiles | Pick::Folder | Pick::Compare => {
+            Pick::BatchFiles | Pick::Folder | Pick::Compare | Pick::Pictures => {
                 return self.picked_extra(what, paths);
             }
             _ => {}
@@ -228,15 +252,16 @@ impl App {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 self.tools.certificate = Some((name.into_owned(), data));
             }
-            Pick::Open | Pick::Compare | Pick::BatchFiles | Pick::Folder => {}
+            Pick::Open | Pick::Compare | Pick::BatchFiles | Pick::Folder | Pick::Pictures => {}
         }
     }
 
-    fn found(&mut self, tab: u64, query: String, hits: Vec<(usize, Rect)>) {
+    fn found(&mut self, wanted: Searched, hits: Vec<(usize, Rect)>) {
         let Some(t) = self.tabs.get_mut(self.active) else {
             return;
         };
-        if t.id != tab || query != self.find.query {
+        let (query, match_case, tab, _) = &wanted;
+        if t.id != *tab || *query != self.find.query || *match_case != self.find.match_case {
             return;
         }
         self.message = match hits.len() {
@@ -248,6 +273,6 @@ impl App {
         }
         self.find.hits = hits;
         self.find.current = 0;
-        self.find.searched = Some((query, t.id, t.version));
+        self.find.searched = Some(wanted);
     }
 }

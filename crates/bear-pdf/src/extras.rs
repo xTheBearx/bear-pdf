@@ -10,6 +10,7 @@ use crate::app::{App, SideTab};
 use crate::command::Command;
 use crate::dialogs::Dialog;
 use crate::jobs::Pick;
+use crate::marking::What;
 use crate::recovery;
 use crate::sheets::{self, Sheet};
 
@@ -22,6 +23,24 @@ impl App {
             Command::Compare => self.jobs.pick(Pick::Compare),
             Command::Batch => self.dialog = Some(Dialog::Form(Sheet::Batch)),
             _ => {}
+        }
+    }
+
+    pub(crate) fn run_marking(&mut self, command: Command) {
+        self.mark_dialog(match command {
+            Command::PageNumbers => What::Numbers,
+            Command::Watermark => What::Watermark,
+            Command::Crop => What::Crop,
+            _ => What::Size,
+        });
+    }
+
+    pub(crate) fn run_export(&mut self, command: Command) {
+        match command {
+            Command::ExportMarkups => self.export_markups(),
+            Command::ExportPictures => self.export_pictures(),
+            Command::ExportText => self.export_text(),
+            _ => self.show_details(),
         }
     }
 
@@ -90,8 +109,10 @@ impl App {
             Pick::Compare => {
                 if let (Some(other), Some(tab)) = (paths.into_iter().next(), self.tab()) {
                     let current = tab.history.current().clone();
-                    self.jobs.compare(tab.id, other, current);
-                    self.message = "◐ Comparing…".to_string();
+                    let id = tab.id;
+                    let watch = self.watch(self.jobs.ctx(), "Comparing", "step");
+                    self.jobs.compare(id, other, current, watch);
+                    self.message = "Ready".to_string();
                 }
             }
             Pick::BatchFiles => {
@@ -99,6 +120,10 @@ impl App {
                     self.batch.files = paths;
                 }
                 self.dialog = Some(Dialog::Form(Sheet::Batch));
+            }
+            Pick::Pictures => {
+                self.from_pictures.extend(paths);
+                self.pictures_dialog();
             }
             Pick::Folder => {
                 if let Some(folder) = paths.into_iter().next() {

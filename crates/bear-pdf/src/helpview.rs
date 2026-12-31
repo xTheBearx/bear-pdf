@@ -17,6 +17,14 @@ pub struct Help {
     search: String,
 }
 
+impl Help {
+    /// Turns to the last topic, which lists every key.
+    pub fn show_keys(&mut self) {
+        self.search.clear();
+        self.topic = help::topics(help::TEXT).len().saturating_sub(1);
+    }
+}
+
 const BODY: f32 = 12.0;
 
 fn line(ui: &mut Ui, p: &Palette, text: &str) {

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::compress::{self, Level};
 use crate::edit::{self, Edit};
-use crate::{Result, protect};
+use crate::{Result, Step, protect};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
@@ -29,11 +29,11 @@ impl Action {
 }
 
 /// The new bytes of one file.
-pub fn run(bytes: Vec<u8>, action: &Action) -> Result<Vec<u8>> {
+pub fn run(bytes: Vec<u8>, action: &Action, step: Step) -> Result<Vec<u8>> {
     let bytes = Arc::new(bytes);
     match action {
         Action::Compress(level) => compress::compress(&bytes, *level),
-        Action::Recognise => edit::apply(&bytes, &Edit::Recognise),
+        Action::Recognise => edit::apply_watched(&bytes, &Edit::Recognise, step),
         Action::Protect(password) => protect::protect(&bytes, password),
         Action::Unprotect(password) => protect::unlock(&bytes, password),
         Action::Rotate(degrees) => {

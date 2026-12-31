@@ -135,6 +135,17 @@ pub fn option_group<T: PartialEq + Copy>(
     changed
 }
 
+/// Content of any length in a dialog: it scrolls once it would crowd the window.
+pub fn scrolled(ui: &mut Ui, name: &str, body: impl FnOnce(&mut Ui)) {
+    let most = (ui.ctx().content_rect().height() * 0.3).min(240.0);
+    let area = egui::ScrollArea::vertical()
+        .id_salt(name)
+        .max_height(most)
+        .min_scrolled_height(most)
+        .auto_shrink([false, true]);
+    area.show(ui, body);
+}
+
 /// The heading of a panel: small capitals, letters apart, on chrome.
 pub fn heading(ui: &mut Ui, p: &Palette, words: &str) {
     let text = RichText::new(words.to_uppercase())

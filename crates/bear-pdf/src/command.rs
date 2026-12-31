@@ -12,6 +12,7 @@ pub enum Command {
     Extract,
     Print,
     CloseTab,
+    CloseOthers,
     ReopenTab,
     Quit,
     Undo,
@@ -26,12 +27,19 @@ pub enum Command {
     ToggleSide,
     NextPage,
     PreviousPage,
+    FirstPage,
+    LastPage,
+    GoToPage,
+    FitWidth,
+    FitPage,
+    FullScreen,
     RotateLeft,
     RotateRight,
     DeletePages,
     MoveEarlier,
     MoveLater,
     InsertFile,
+    Split,
     Recognise,
     Reduce,
     Password,
@@ -39,9 +47,22 @@ pub enum Command {
     Batch,
     Publish,
     ExportMarkups,
+    ExportPictures,
+    ExportText,
+    Details,
+    PageNumbers,
+    Watermark,
+    Crop,
+    PageSize,
+    ExtractPictures,
+    FromPictures,
     Theme(egui::ThemePreference),
     /// Whether a click on a link in a file follows it.
     FollowLinks,
+    /// Whether the files opened lately are remembered.
+    RememberRecent,
+    Search,
+    ShortcutList,
     Help,
     Diagnostics,
     Updates,
@@ -65,7 +86,7 @@ const CTRL_SHIFT: Modifiers = Modifiers {
 };
 
 /// The commands that have keys. Those with Shift come first so that they are matched first.
-pub const KEYS: [(Command, Modifiers, Key); 26] = [
+pub const KEYS: [(Command, Modifiers, Key); 32] = [
     (Command::SaveAs, CTRL_SHIFT, Key::S),
     (Command::ReopenTab, CTRL_SHIFT, Key::T),
     (Command::Open, CTRL, Key::O),
@@ -90,9 +111,15 @@ pub const KEYS: [(Command, Modifiers, Key); 26] = [
     (Command::ZoomReset, CTRL, Key::Num0),
     (Command::NextPage, Modifiers::NONE, Key::PageDown),
     (Command::PreviousPage, Modifiers::NONE, Key::PageUp),
+    (Command::FirstPage, Modifiers::NONE, Key::Home),
+    (Command::LastPage, Modifiers::NONE, Key::End),
+    (Command::GoToPage, CTRL, Key::G),
+    (Command::FullScreen, Modifiers::NONE, Key::F11),
     (Command::RotateRight, CTRL, Key::R),
     (Command::RotateLeft, CTRL_SHIFT, Key::R),
     (Command::Help, Modifiers::NONE, Key::F1),
+    (Command::Search, CTRL, Key::K),
+    (Command::ShortcutList, Modifiers::NONE, Key::Questionmark),
 ];
 
 impl Command {
@@ -112,10 +139,44 @@ impl Command {
             Command::Find => "Find",
             Command::Show(view) => view.words(),
             Command::Use(tool) => tool.words(),
-            Command::Theme(_) | Command::FollowLinks => self.setting_words(),
+            Command::Theme(_) | Command::FollowLinks | Command::RememberRecent => {
+                self.setting_words()
+            }
             Command::Help | Command::Diagnostics | Command::Updates => self.help_words(),
             Command::About => "About Bear PDF",
+            Command::ZoomIn
+            | Command::ZoomOut
+            | Command::ZoomReset
+            | Command::ToggleSide
+            | Command::NextPage
+            | Command::PreviousPage
+            | Command::FirstPage
+            | Command::LastPage
+            | Command::GoToPage
+            | Command::FitWidth
+            | Command::FitPage
+            | Command::FullScreen
+            | Command::Search
+            | Command::ShortcutList => self.view_words(),
+            Command::PageNumbers
+            | Command::Watermark
+            | Command::Crop
+            | Command::PageSize
+            | Command::ExtractPictures
+            | Command::FromPictures => self.marking_words(),
             _ => self.page_words(),
+        }
+    }
+
+    /// The words of the commands that add to pages or deal in pictures.
+    fn marking_words(self) -> &'static str {
+        match self {
+            Command::PageNumbers => "Page numbers…",
+            Command::Watermark => "Watermark…",
+            Command::Crop => "Crop pages…",
+            Command::PageSize => "Page size…",
+            Command::ExtractPictures => "Extract pictures…",
+            _ => "Pictures to PDF…",
         }
     }
 
@@ -135,11 +196,13 @@ impl Command {
             Command::Theme(egui::ThemePreference::Dark) => "Dark theme",
             Command::Theme(egui::ThemePreference::Light) => "Light theme",
             Command::Theme(egui::ThemePreference::System) => "Follow system theme",
-            _ => "Clickable links",
+            Command::FollowLinks => "Clickable links",
+            _ => "Remember recent files",
         }
     }
 
-    fn page_words(self) -> &'static str {
+    /// The words of the commands about how the file is shown.
+    fn view_words(self) -> &'static str {
         match self {
             Command::ZoomIn => "Zoom in",
             Command::ZoomOut => "Zoom out",
@@ -147,12 +210,27 @@ impl Command {
             Command::ToggleSide => "Side panel",
             Command::NextPage => "Next page",
             Command::PreviousPage => "Previous page",
+            Command::FirstPage => "First page",
+            Command::LastPage => "Last page",
+            Command::GoToPage => "Go to page…",
+            Command::FitWidth => "Fit width",
+            Command::FitPage => "Fit page",
+            Command::Search => "Search commands…",
+            Command::ShortcutList => "Keyboard shortcuts",
+            _ => "Full screen",
+        }
+    }
+
+    fn page_words(self) -> &'static str {
+        match self {
+            Command::CloseOthers => "Close other tabs",
             Command::RotateLeft => "Rotate left",
             Command::RotateRight => "Rotate right",
             Command::DeletePages => "Delete pages…",
             Command::MoveEarlier => "Move page earlier",
             Command::MoveLater => "Move page later",
             Command::InsertFile => "Insert file…",
+            Command::Split => "Split file…",
             Command::Recognise => "Recognise text (OCR)",
             Command::Reduce => "Reduce file size…",
             Command::Password => "Password…",
@@ -160,6 +238,9 @@ impl Command {
             Command::Batch => "Do to many files…",
             Command::Publish => "Publish flattened copy…",
             Command::ExportMarkups => "Export markup list…",
+            Command::ExportPictures => "Export pages as pictures…",
+            Command::ExportText => "Export text…",
+            Command::Details => "Document details…",
             _ => "",
         }
     }
@@ -178,8 +259,17 @@ impl Command {
                 | Command::ToggleSide
                 | Command::NextPage
                 | Command::PreviousPage
+                | Command::FirstPage
+                | Command::LastPage
+                | Command::GoToPage
+                | Command::FitWidth
+                | Command::FitPage
+                | Command::FullScreen
                 | Command::Theme(_)
                 | Command::FollowLinks
+                | Command::RememberRecent
+                | Command::Search
+                | Command::ShortcutList
                 | Command::Help
                 | Command::Diagnostics
                 | Command::Updates
@@ -194,12 +284,17 @@ impl Command {
             Command::Open
                 | Command::Quit
                 | Command::Batch
+                | Command::FromPictures
                 | Command::CloseTab
                 | Command::ReopenTab
                 | Command::Show(_)
                 | Command::Use(_)
+                | Command::FullScreen
                 | Command::Theme(_)
                 | Command::FollowLinks
+                | Command::RememberRecent
+                | Command::Search
+                | Command::ShortcutList
                 | Command::Help
                 | Command::Diagnostics
                 | Command::Updates

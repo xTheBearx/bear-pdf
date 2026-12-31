@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 
-use crate::Result;
 use crate::geometry::Rect;
 use crate::render::Source;
 use crate::text;
+use crate::{Error, Result, Step};
 
 /// Words that stand in one file and not the other, or a page that looks different.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,9 +33,12 @@ struct Word {
     rect: Rect,
 }
 
-fn words(source: &Source) -> Result<Vec<Word>> {
+fn words(source: &Source, go_on: &dyn Fn(usize) -> bool) -> Result<Vec<Word>> {
     let mut out: Vec<Word> = Vec::new();
     for page in 0..source.page_count() {
+        if !go_on(page) {
+            return Err(Error::Cancelled);
+        }
         for line in text::lines(text::letters(source, page)?) {
             let mut open = false;
             for letter in line.letters {
@@ -104,11 +107,19 @@ fn look_differs(old: &Source, new: &Source, page: usize) -> Result<bool> {
 }
 
 /// What changed from the file `old` to the file `new`.
-pub fn compare(old: &Arc<Vec<u8>>, new: &Arc<Vec<u8>>) -> Result<Vec<Change>> {
+pub fn compare(old: &Arc<Vec<u8>>, new: &Arc<Vec<u8>>, step: Step) -> Result<Vec<Change>> {
     let (old, new) = (Source::new(old.clone())?, Source::new(new.clone())?);
-    let mut changes = word_changes(&words(&old)?, &words(&new)?);
+    // The pages of both files are read, then those of the new one are looked at.
+    let (first, second) = (old.page_count(), new.page_count());
+    let total = first + 2 * second;
+    let older = words(&old, &|page| step(page, total))?;
+    let newer = words(&new, &|page| step(first + page, total))?;
+    let mut changes = word_changes(&older, &newer);
     if old.page_count() == new.page_count() {
         for page in 0..new.page_count() {
+            if !step(first + second + page, total) {
+                return Err(Error::Cancelled);
+            }
             let has_words = changes.iter().any(|c| c.page == page);
             if !has_words && look_differs(&old, &new, page)? {
                 changes.push(Change {

@@ -25,6 +25,8 @@ pub struct DocInfo {
     pub signatures: Vec<Signature>,
     pub links: Vec<(usize, Link)>,
     pub version: String,
+    /// What the file says about itself, as names and values.
+    pub details: Vec<(&'static str, String)>,
     /// Why the file cannot be changed, if it cannot.
     pub locked: Option<String>,
     lines: RefCell<HashMap<usize, Arc<Vec<Line>>>>,
@@ -50,10 +52,12 @@ impl DocInfo {
         let mut signatures = Vec::new();
         let mut stamp_size = None;
         let mut found = Vec::new();
+        let mut details = Vec::new();
         let loaded = bear_pdf_core::load(bytes);
         if let Ok(doc) = &loaded {
             signatures = verify::signatures(doc, bytes);
             stamp_size = annotate::stamp_size(doc);
+            details = bear_pdf_core::details::read(doc);
             let numbers = links::page_numbers(doc);
             for (page, &g) in pages.iter().enumerate() {
                 let on_page = links::list(doc, g, page, &numbers);
@@ -73,6 +77,7 @@ impl DocInfo {
             fields,
             signatures,
             links: found,
+            details,
             lines: RefCell::default(),
         })
     }

@@ -14,7 +14,11 @@ use crate::geometry::{Point, Rect};
 use crate::pdf::{add_resource, draw_on_page, load, page_id, save};
 use crate::render::Source;
 use crate::revisions::{self, Row};
-use crate::{Error, Result, forms, images, markup, merge, ocr, pages, redact, sign, textedit};
+use crate::stamping::{Numbering, Watermark};
+use crate::{
+    Error, Result, Step, details, forms, images, markup, merge, ocr, pages, paging, redact, sign,
+    stamping, textedit,
+};
 
 #[derive(Debug, Clone)]
 pub enum Edit {
@@ -116,6 +120,27 @@ pub enum Edit {
         to: usize,
     },
     /// The bytes of another file, whose pages go before page `at`.
+    /// Moves `pages` together to where page `to` is, as they were dragged from page `from`.
+    MovePages {
+        pages: Vec<usize>,
+        from: usize,
+        to: usize,
+    },
+    /// Takes out the title, author, dates and other details.
+    RemoveDetails,
+    PageNumbers(Numbering),
+    Watermark(Watermark),
+    /// Hides margins of pages: left, top, right and bottom as seen, in points.
+    Crop {
+        pages: Vec<usize>,
+        margins: [f32; 4],
+    },
+    /// Puts pages on paper of another size, in points.
+    PageSize {
+        pages: Vec<usize>,
+        width: f32,
+        height: f32,
+    },
     Insert {
         data: Arc<Vec<u8>>,
         at: usize,
@@ -197,7 +222,7 @@ fn change_mark(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
     }
 }
 
-fn change(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
+fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Result<()> {
     match edit {
         Edit::Annotate { page, annotation } => {
             annotate::add(doc, source.geometry(*page)?, *page, annotation)
@@ -236,21 +261,48 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
             fields::add(doc, source.geometry(*page)?, *page, *area, field)
         }
         Edit::RemoveField { id } => fields::remove(doc, *id),
-        Edit::Recognise => ocr::recognise(doc, source),
+        Edit::Recognise => ocr::recognise(doc, source, step),
+        Edit::RemoveDetails => details::remove(doc),
+        Edit::PageNumbers(_)
+        | Edit::Watermark(_)
+        | Edit::Crop { .. }
+        | Edit::PageSize { .. }
+        // These two write the file their own way, in `apply`.
+        | Edit::Compress(_)
+        | Edit::Sign { .. } => lay_out(doc, source, edit),
         Edit::AddRevision { page, at, row } => revisions::add(doc, source, *page, *at, row),
-        // These write the file their own way, in `apply`.
-        Edit::Compress(_) | Edit::Sign { .. } => Ok(()),
         Edit::Rotate { pages, degrees } => pages
             .iter()
             .try_for_each(|&p| pages::rotate(doc, p, *degrees)),
         Edit::DeletePages { pages } => pages::delete(doc, pages),
         Edit::MovePage { from, to } => pages::move_page(doc, *from, *to),
+        Edit::MovePages { pages, from, to } => pages::move_pages(doc, pages, *from, *to),
         Edit::Insert { data, at } => merge::insert(doc, load(data)?, *at),
+    }
+}
+
+/// Numbers, watermarks, cropping and paper size.
+fn lay_out(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
+    match edit {
+        Edit::PageNumbers(what) => stamping::number(doc, source, what),
+        Edit::Watermark(what) => stamping::watermark(doc, source, what),
+        Edit::Crop { pages, margins } => paging::crop(doc, source, pages, *margins),
+        Edit::PageSize {
+            pages,
+            width,
+            height,
+        } => paging::resize(doc, source, pages, *width, *height),
+        _ => Ok(()),
     }
 }
 
 /// The file's bytes after `edit`. The input is left as it was.
 pub fn apply(bytes: &Arc<Vec<u8>>, edit: &Edit) -> Result<Vec<u8>> {
+    apply_watched(bytes, edit, &|_, _| true)
+}
+
+/// As [`apply`], telling `step` how far a long change has got and stopping when it says so.
+pub fn apply_watched(bytes: &Arc<Vec<u8>>, edit: &Edit, step: Step) -> Result<Vec<u8>> {
     match edit {
         Edit::Compress(level) => compress::compress(bytes, *level),
         Edit::Sign {
@@ -279,7 +331,7 @@ pub fn apply(bytes: &Arc<Vec<u8>>, edit: &Edit) -> Result<Vec<u8>> {
         _ => {
             let mut doc = load(bytes)?;
             let source = Source::new(bytes.clone())?;
-            change(&mut doc, &source, edit)?;
+            change(&mut doc, &source, edit, step)?;
             save(doc)
         }
     }

@@ -5,11 +5,15 @@ use std::path::PathBuf;
 use bear_pdf_core::batch::Action;
 use bear_pdf_core::compress::Level;
 use bear_pdf_core::edit::Edit;
-use egui::{TextEdit, Ui};
+use egui::{Button, TextEdit, Ui};
 
 use crate::app::App;
 use crate::dialogs::{Answer, Dialog};
+use crate::exporting::{self, PictureForm};
+use crate::imaging;
 use crate::jobs::Pick;
+use crate::marking::{self, MarkForm};
+use crate::splitting::{self, SplitForm};
 use crate::widgets::{Look, bar_button};
 
 pub enum Sheet {
@@ -27,6 +31,13 @@ pub enum Sheet {
     },
     Reduce,
     Batch,
+    Split(SplitForm),
+    Pictures(PictureForm),
+    /// Page numbers, a watermark, cropping or page size.
+    Mark(Box<MarkForm>),
+    FromPictures,
+    /// What the file says about itself, and whether it may be taken out.
+    Details(Vec<(&'static str, String)>, bool),
     Note(&'static str, String),
 }
 
@@ -130,6 +141,31 @@ impl Sheet {
                 "Do to many files",
                 "The results are new files. The originals are left as they are.".to_string(),
             ),
+            Sheet::Split(_) => (
+                "Split file",
+                "Each part becomes a new file. This one is left as it is.".to_string(),
+            ),
+            Sheet::Pictures(_) => (
+                "Export pages as pictures",
+                "Each page becomes a new picture file.".to_string(),
+            ),
+            Sheet::Details(details, _) => {
+                let words = if details.is_empty() {
+                    "This file says nothing about itself."
+                } else {
+                    "What this file says about itself. Removing it can be undone until the \
+                     file is closed."
+                };
+                ("Document details", words.to_string())
+            }
+            Sheet::Mark(form) => {
+                let (title, words) = form.title();
+                (title, words.to_string())
+            }
+            Sheet::FromPictures => (
+                "Pictures to PDF",
+                "Each picture becomes a page, in this order.".to_string(),
+            ),
             Sheet::Note(title, text) => (title, text.clone()),
         }
     }
@@ -145,7 +181,19 @@ impl Sheet {
             ],
             Sheet::Reduce => &[(Yes, "Keep quality"), (No, "Smallest"), (Cancel, "Cancel")],
             Sheet::Batch => &[(Yes, "Start"), (Cancel, "Cancel")],
-            Sheet::Note(..) => &[(Cancel, "Close")],
+            Sheet::Split(_) => &[(Yes, "Choose folder and split"), (Cancel, "Cancel")],
+            Sheet::Pictures(_) => &[(Yes, "Choose folder and export"), (Cancel, "Cancel")],
+            Sheet::Details(details, true) if !details.is_empty() => {
+                &[(Yes, "Remove details"), (Cancel, "Close")]
+            }
+            Sheet::Details(..) | Sheet::Note(..) => &[(Cancel, "Close")],
+            Sheet::Mark(form) => match form.button() {
+                "Add numbers" => &[(Yes, "Add numbers"), (Cancel, "Cancel")],
+                "Add watermark" => &[(Yes, "Add watermark"), (Cancel, "Cancel")],
+                "Crop" => &[(Yes, "Crop"), (Cancel, "Cancel")],
+                _ => &[(Yes, "Change size"), (Cancel, "Cancel")],
+            },
+            Sheet::FromPictures => &[(Yes, "Make PDF"), (Cancel, "Cancel")],
         }
     }
 }
@@ -159,6 +207,46 @@ fn secret(ui: &mut Ui, label: &str, typed: &mut String) {
     }
 }
 
+/// The chosen files, each of which can be left out; for joining, in an order that can be
+/// changed. The list scrolls when there are many.
+pub(crate) fn file_list(ui: &mut Ui, files: &mut Vec<PathBuf>, ordered: bool) {
+    let count = files.len();
+    let (mut swap, mut remove) = (None, None);
+    crate::widgets::scrolled(ui, "files", |ui| {
+        for (i, file) in files.iter().enumerate() {
+            ui.horizontal(|ui| {
+                if ordered {
+                    let up = ui.add_enabled(i > 0, Button::new("↑"));
+                    if up.on_hover_text("Earlier").clicked() {
+                        swap = Some((i - 1, i));
+                    }
+                    let down = ui.add_enabled(i + 1 < count, Button::new("↓"));
+                    if down.on_hover_text("Later").clicked() {
+                        swap = Some((i, i + 1));
+                    }
+                }
+                if ui.button("×").on_hover_text("Leave out").clicked() {
+                    remove = Some(i);
+                }
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                let number = if ordered {
+                    format!("{}. ", i + 1)
+                } else {
+                    String::new()
+                };
+                let label = egui::Label::new(format!("{number}{name}")).truncate();
+                ui.add(label).on_hover_text(file.display().to_string());
+            });
+        }
+    });
+    if let Some((a, b)) = swap {
+        files.swap(a, b);
+    }
+    if let Some(i) = remove {
+        files.remove(i);
+    }
+}
+
 fn batch_body(app: &mut App, ui: &mut Ui) {
     for (task, words) in TASKS {
         ui.radio_value(&mut app.batch.task, task, words);
@@ -167,6 +255,8 @@ fn batch_body(app: &mut App, ui: &mut Ui) {
         secret(ui, "Password", &mut app.batch.password);
     }
     ui.add_space(8.0);
+    let ordered = app.batch.task == Task::Join;
+    file_list(ui, &mut app.batch.files, ordered);
     let count = app.batch.files.len();
     let folder = app.batch.folder.as_ref().map(|f| f.display().to_string());
     let mut pick = None;
@@ -196,6 +286,11 @@ pub fn body(app: &mut App, ui: &mut Ui, sheet: &mut Sheet) {
             secret(ui, "Type it again", again);
         }
         Sheet::Batch => batch_body(app, ui),
+        Sheet::Split(form) => splitting::body(ui, form),
+        Sheet::Pictures(form) => exporting::body(ui, form),
+        Sheet::Mark(form) => marking::body(app, ui, form),
+        Sheet::FromPictures => imaging::body(app, ui),
+        Sheet::Details(details, _) => exporting::details_body(ui, details),
         Sheet::Reduce | Sheet::Note(..) => {}
     }
 }
@@ -223,6 +318,11 @@ pub fn answer(app: &mut App, sheet: Sheet, answer: Answer) {
             app.apply(Edit::Compress(level));
         }
         Sheet::Batch => start_batch(app),
+        Sheet::Split(form) => splitting::start(app, form),
+        Sheet::Pictures(form) => exporting::start(app, form),
+        Sheet::Mark(form) => app.apply(form.edit()),
+        Sheet::FromPictures => imaging::start(app),
+        Sheet::Details(..) => app.apply(Edit::RemoveDetails),
         Sheet::Note(..) => {}
     }
 }
@@ -231,10 +331,10 @@ fn start_batch(app: &mut App) {
     let form = &app.batch;
     match &form.folder {
         Some(folder) if form.ready() => {
-            app.jobs
-                .batch(form.files.clone(), folder.clone(), form.action());
+            let (files, folder, action) = (form.files.clone(), folder.clone(), form.action());
+            let watch = app.watch(app.jobs.ctx(), "Working on the files", "file");
+            app.jobs.batch(files, folder, action, watch);
             app.batch.password.clear();
-            app.message = "◐ Working on the files…".to_string();
         }
         _ => {
             let why = "Choose the files and a folder, and type a password if one is needed.";

@@ -5,7 +5,7 @@ use bear_pdf_core::edit::Edit;
 use egui::{ScrollArea, Ui};
 
 use crate::app::App;
-use crate::side::thumbnail;
+use crate::side::{page_menu, thumbnail};
 
 const WIDTH: f32 = 140.0;
 
@@ -31,6 +31,25 @@ fn choose(app: &mut App, ui: &Ui, page: usize) {
     tab.page = page;
 }
 
+/// A dragged page takes the rest of the choice with it, if it is part of one.
+fn drop_pages(app: &mut App, chosen: &[usize], from: usize, to: usize) {
+    if chosen.len() < 2 || !chosen.contains(&from) {
+        return app.apply(Edit::MovePage { from, to });
+    }
+    if chosen.contains(&to) {
+        return;
+    }
+    // The pages moved are no longer at the numbers that were chosen.
+    if let Some(tab) = app.tab_mut() {
+        tab.chosen_pages.clear();
+    }
+    app.apply(Edit::MovePages {
+        pages: chosen.to_vec(),
+        from,
+        to,
+    });
+}
+
 pub fn show(app: &mut App, ui: &mut Ui) {
     let Some(tab) = app.tab() else {
         return;
@@ -47,9 +66,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 ui.vertical(|ui| {
                     let on = chosen.contains(&page);
                     let response = thumbnail(app, ui, page, WIDTH, on);
-                    if response.clicked() {
+                    // A right click on a page outside the choice chooses it alone.
+                    if response.clicked() || response.secondary_clicked() && !on {
                         choose(app, ui, page);
                     }
+                    page_menu(app, &response);
                     response.dnd_set_drag_payload(page);
                     if let Some(from) = response.dnd_release_payload::<usize>() {
                         moved = Some((*from, page));
@@ -61,6 +82,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     if let Some((from, to)) = moved
         && from != to
     {
-        app.apply(Edit::MovePage { from, to });
+        drop_pages(app, &chosen, from, to);
     }
 }

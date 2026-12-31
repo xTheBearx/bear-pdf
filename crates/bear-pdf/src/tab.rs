@@ -7,6 +7,17 @@ use bear_pdf_core::history::{Bytes, History};
 
 use crate::doc::DocInfo;
 
+/// How the size of the pages follows the window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Fit {
+    /// The person has chosen a zoom.
+    No,
+    /// As a file opens: whole across, never larger than it is.
+    Opening,
+    Width,
+    Page,
+}
+
 pub struct Tab {
     /// Tells tabs apart however they are moved or closed.
     pub id: u64,
@@ -20,8 +31,7 @@ pub struct Tab {
     pub zoom: f32,
     pub page: usize,
     pub scroll_to: Option<usize>,
-    /// Keep the page fitted to the width, until the person zooms.
-    pub fit: bool,
+    pub fit: Fit,
     /// The pages chosen in the Pages view.
     pub chosen_pages: Vec<usize>,
     /// The password the file is protected with when saved.
@@ -46,7 +56,7 @@ impl Tab {
             zoom: 1.0,
             page: 0,
             scroll_to: None,
-            fit: true,
+            fit: Fit::Opening,
             chosen_pages: Vec::new(),
             password: None,
             changes: None,

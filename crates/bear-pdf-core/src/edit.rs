@@ -13,19 +13,56 @@ use crate::{Error, Result, forms, images, merge, pages, redact, textedit};
 
 #[derive(Debug, Clone)]
 pub enum Edit {
-    Annotate { page: usize, annotation: Annotation },
-    RemoveAnnotation { page: usize, index: usize },
-    AddText { page: usize, at: Point, text: String, size: f32, color: Color },
+    Annotate {
+        page: usize,
+        annotation: Annotation,
+    },
+    RemoveAnnotation {
+        page: usize,
+        index: usize,
+    },
+    AddText {
+        page: usize,
+        at: Point,
+        text: String,
+        size: f32,
+        color: Color,
+    },
     /// A picture file's bytes, drawn into `area`.
-    AddImage { page: usize, area: Rect, data: Arc<Vec<u8>> },
-    ReplaceText { page: usize, glyph: usize, text: String, standard_font: bool },
-    Redact { page: usize, areas: Vec<Rect> },
-    FillField { id: ObjectId, value: String },
-    Rotate { page: usize, degrees: i64 },
-    DeletePage { page: usize },
-    MovePage { from: usize, to: usize },
+    AddImage {
+        page: usize,
+        area: Rect,
+        data: Arc<Vec<u8>>,
+    },
+    ReplaceText {
+        page: usize,
+        glyph: usize,
+        text: String,
+        standard_font: bool,
+    },
+    Redact {
+        areas: Vec<(usize, Rect)>,
+    },
+    FillField {
+        id: ObjectId,
+        value: String,
+    },
+    Rotate {
+        pages: Vec<usize>,
+        degrees: i64,
+    },
+    DeletePages {
+        pages: Vec<usize>,
+    },
+    MovePage {
+        from: usize,
+        to: usize,
+    },
     /// The bytes of another file, whose pages go before page `at`.
-    Insert { data: Arc<Vec<u8>>, at: usize },
+    Insert {
+        data: Arc<Vec<u8>>,
+        at: usize,
+    },
 }
 
 /// The view-to-file mapping as a `cm` command, so that drawing can be done as seen.
@@ -58,11 +95,7 @@ fn add_text(doc: &mut Document, source: &Source, new: NewText) -> Result<()> {
         return Err(Error::Refused("Type the text to add first."));
     }
     let id = page_id(doc, new.page)?;
-    let lines = new
-        .text
-        .lines()
-        .map(win_ansi)
-        .collect::<Result<Vec<_>>>()?;
+    let lines = new.text.lines().map(win_ansi).collect::<Result<Vec<_>>>()?;
     let font = helvetica(doc);
     let name = add_resource(doc, id, "Font", font.into())?;
     let mut commands = as_seen(source, new.page)? + &fill(new.color);
@@ -104,18 +137,35 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
             annotate::add(doc, source.geometry(*page)?, *page, annotation)
         }
         Edit::RemoveAnnotation { page, index } => annotate::remove(doc, *page, *index),
-        Edit::AddText { page, at, text, size, color } => {
-            let new = NewText { page: *page, at: *at, text, size: *size, color: *color };
+        Edit::AddText {
+            page,
+            at,
+            text,
+            size,
+            color,
+        } => {
+            let new = NewText {
+                page: *page,
+                at: *at,
+                text,
+                size: *size,
+                color: *color,
+            };
             add_text(doc, source, new)
         }
         Edit::AddImage { page, area, data } => add_image(doc, source, *page, *area, data),
-        Edit::ReplaceText { page, glyph, text, standard_font } => {
-            textedit::replace(doc, source, *page, *glyph, text, *standard_font)
-        }
-        Edit::Redact { page, areas } => redact::redact(doc, source, *page, areas),
+        Edit::ReplaceText {
+            page,
+            glyph,
+            text,
+            standard_font,
+        } => textedit::replace(doc, source, *page, *glyph, text, *standard_font),
+        Edit::Redact { areas } => redact::redact(doc, source, areas),
         Edit::FillField { id, value } => forms::set(doc, *id, value),
-        Edit::Rotate { page, degrees } => pages::rotate(doc, *page, *degrees),
-        Edit::DeletePage { page } => pages::delete(doc, *page),
+        Edit::Rotate { pages, degrees } => pages
+            .iter()
+            .try_for_each(|&p| pages::rotate(doc, p, *degrees)),
+        Edit::DeletePages { pages } => pages::delete(doc, pages),
         Edit::MovePage { from, to } => pages::move_page(doc, *from, *to),
         Edit::Insert { data, at } => merge::insert(doc, load(data)?, *at),
     }

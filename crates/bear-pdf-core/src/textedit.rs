@@ -149,7 +149,9 @@ fn code_width(doc: &Document, fonts: &Dictionary, name: &[u8]) -> Result<usize> 
     }
     match font.get(b"Encoding").and_then(Object::as_name) {
         Ok(b"Identity-H" | b"Identity-V") => Ok(2),
-        _ => Err(Error::NotEditable("this page uses a kind of font not yet supported")),
+        _ => Err(Error::NotEditable(
+            "this page uses a kind of font not yet supported",
+        )),
     }
 }
 
@@ -176,7 +178,9 @@ fn parse<'a>(doc: &'a Document, source: &Source, page: usize) -> Result<Parsed<'
     walk.run(&content.operations, &resources, 0)?;
     let letters = text::letters(source, page)?;
     if walk.letters != letters.len() {
-        return Err(Error::NotEditable("its letters cannot be matched to the file"));
+        return Err(Error::NotEditable(
+            "its letters cannot be matched to the file",
+        ));
     }
     Ok(Parsed {
         content,
@@ -228,7 +232,9 @@ impl Parsed<'_> {
         self.shows
             .iter()
             .find(|s| (s.first..s.first + s.count).contains(&glyph))
-            .ok_or(Error::NotEditable("it is part of a drawing that is used as a whole"))
+            .ok_or(Error::NotEditable(
+                "it is part of a drawing that is used as a whole",
+            ))
     }
 
     /// The new text in the font's own codes, if the file's copy of the font can show it.

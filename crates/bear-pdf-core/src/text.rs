@@ -173,7 +173,12 @@ pub fn search(lines: &[Line], query: &str) -> Vec<Rect> {
             .letters
             .iter()
             .enumerate()
-            .flat_map(|(i, l)| l.text.chars().flat_map(char::to_lowercase).map(move |c| (c, i)))
+            .flat_map(|(i, l)| {
+                l.text
+                    .chars()
+                    .flat_map(char::to_lowercase)
+                    .map(move |c| (c, i))
+            })
             .collect();
         for window in hay.windows(needle.len()) {
             if window.iter().map(|w| w.0).eq(needle.iter().copied()) {

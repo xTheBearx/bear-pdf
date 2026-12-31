@@ -15,11 +15,17 @@ const NOTE_SIDE: f32 = 20.0;
 pub enum Shape {
     /// Boxes over words, one per line.
     Highlight(Vec<Rect>),
-    Note { at: Point, text: String },
+    Note {
+        at: Point,
+        text: String,
+    },
     Ink(Vec<Point>),
     Rectangle(Rect),
     Ellipse(Rect),
-    Arrow { from: Point, to: Point },
+    Arrow {
+        from: Point,
+        to: Point,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -95,7 +101,13 @@ fn note(g: PageGeometry, at: Point, text: &str, color: Color) -> Parts {
     let mut commands = appearance::fill(color) + "0 0 0 RG 1 w\n";
     commands += &format!("{:.2} {:.2} 18 18 re B\n", x + 1.0, y + 1.0);
     for line in [14.0, 10.0, 6.0] {
-        commands += &format!("{:.2} {:.2} m {:.2} {:.2} l S\n", x + 5.0, y + line, x + 15.0, y + line);
+        commands += &format!(
+            "{:.2} {:.2} m {:.2} {:.2} l S\n",
+            x + 5.0,
+            y + line,
+            x + 15.0,
+            y + line
+        );
     }
     Parts {
         subtype: "Text",
@@ -110,7 +122,8 @@ fn note(g: PageGeometry, at: Point, text: &str, color: Color) -> Parts {
 
 fn ink(g: PageGeometry, points: &[Point], color: Color, width: f32) -> Parts {
     let file: Vec<_> = points.iter().map(|&p| g.to_file(p)).collect();
-    let commands = appearance::stroke(color) + &format!("{width} w 1 J 1 j\n") + &path(&file) + "S\n";
+    let commands =
+        appearance::stroke(color) + &format!("{width} w 1 J 1 j\n") + &path(&file) + "S\n";
     let flat: Vec<f32> = file.iter().flat_map(|p| [p.0, p.1]).collect();
     Parts {
         subtype: "Ink",
@@ -123,7 +136,13 @@ fn ink(g: PageGeometry, points: &[Point], color: Color, width: f32) -> Parts {
 fn rectangle(g: PageGeometry, r: Rect, color: Color, width: f32) -> Parts {
     let b = g.rect_to_file(r);
     let commands = appearance::stroke(color)
-        + &format!("{width} w\n{} {} {} {} re S\n", b[0], b[1], b[2] - b[0], b[3] - b[1]);
+        + &format!(
+            "{width} w\n{} {} {} {} re S\n",
+            b[0],
+            b[1],
+            b[2] - b[0],
+            b[3] - b[1]
+        );
     Parts {
         subtype: "Square",
         bounds: bounds_of(&[(b[0], b[1]), (b[2], b[3])], width / 2.0),
@@ -140,10 +159,38 @@ fn ellipse(g: PageGeometry, r: Rect, color: Color, width: f32) -> Parts {
     let (kx, ky) = (rx * 0.5523, ry * 0.5523);
     let commands = appearance::stroke(color)
         + &format!("{width} w\n{} {cy} m\n", cx + rx)
-        + &format!("{} {} {} {} {cx} {} c\n", cx + rx, cy + ky, cx + kx, cy + ry, cy + ry)
-        + &format!("{} {} {} {} {} {cy} c\n", cx - kx, cy + ry, cx - rx, cy + ky, cx - rx)
-        + &format!("{} {} {} {} {cx} {} c\n", cx - rx, cy - ky, cx - kx, cy - ry, cy - ry)
-        + &format!("{} {} {} {} {} {cy} c S\n", cx + kx, cy - ry, cx + rx, cy - ky, cx + rx);
+        + &format!(
+            "{} {} {} {} {cx} {} c\n",
+            cx + rx,
+            cy + ky,
+            cx + kx,
+            cy + ry,
+            cy + ry
+        )
+        + &format!(
+            "{} {} {} {} {} {cy} c\n",
+            cx - kx,
+            cy + ry,
+            cx - rx,
+            cy + ky,
+            cx - rx
+        )
+        + &format!(
+            "{} {} {} {} {cx} {} c\n",
+            cx - rx,
+            cy - ky,
+            cx - kx,
+            cy - ry,
+            cy - ry
+        )
+        + &format!(
+            "{} {} {} {} {} {cy} c S\n",
+            cx + kx,
+            cy - ry,
+            cx + rx,
+            cy - ky,
+            cx + rx
+        );
     Parts {
         subtype: "Circle",
         bounds: bounds_of(&[(b[0], b[1]), (b[2], b[3])], width / 2.0),
@@ -260,7 +307,13 @@ pub fn list(doc: &Document, g: PageGeometry, page: usize) -> Vec<Listed> {
         .enumerate()
         .filter_map(|(index, object)| {
             let (kind, text, rect) = listed(doc, g, object)?;
-            Some(Listed { page, index, kind, text, rect })
+            Some(Listed {
+                page,
+                index,
+                kind,
+                text,
+                rect,
+            })
         })
         .collect()
 }

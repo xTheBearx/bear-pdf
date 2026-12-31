@@ -38,13 +38,15 @@ fn all(doc: &Document) -> Vec<ObjectId> {
     doc.get_pages().into_values().collect()
 }
 
-pub fn delete(doc: &mut Document, page: usize) -> Result<()> {
-    page_id(doc, page)?;
-    if all(doc).len() < 2 {
+pub fn delete(doc: &mut Document, pages: &[usize]) -> Result<()> {
+    for &page in pages {
+        page_id(doc, page)?;
+    }
+    let kept: Vec<usize> = (0..all(doc).len()).filter(|p| !pages.contains(p)).collect();
+    if kept.is_empty() {
         return Err(Error::LastPage);
     }
-    doc.delete_pages(&[page as u32 + 1]);
-    Ok(())
+    keep(doc, &kept)
 }
 
 /// Moves page `from` so that it becomes page `to`.

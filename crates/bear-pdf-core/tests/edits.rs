@@ -20,7 +20,11 @@ fn has_ink(bytes: &Bytes, page: usize, area: Rect) -> bool {
     (area.y0 as usize..area.y1 as usize).any(|y| {
         (area.x0 as usize..area.x1 as usize).any(|x| {
             let at = (y * image.width + x) * 4;
-            image.rgba[at..at + 3].iter().map(|&v| v as u32).sum::<u32>() < 384
+            image.rgba[at..at + 3]
+                .iter()
+                .map(|&v| v as u32)
+                .sum::<u32>()
+                < 384
         })
     })
 }
@@ -44,12 +48,18 @@ fn reads_and_finds_words_where_they_are_drawn() {
 #[test]
 fn rotates_moves_deletes_and_extracts_pages() {
     let bytes = file(&["one", "two", "three"]);
-    let turned = changed(&bytes, Edit::Rotate { page: 0, degrees: 90 });
+    let turned = changed(
+        &bytes,
+        Edit::Rotate {
+            pages: vec![0],
+            degrees: 90,
+        },
+    );
     assert_eq!(source(&turned).geometry(0).unwrap().width, 842.0);
     let moved = changed(&bytes, Edit::MovePage { from: 2, to: 0 });
     assert_eq!(words(&moved, 0), "three");
     assert_eq!(words(&moved, 1), "one");
-    let fewer = changed(&bytes, Edit::DeletePage { page: 1 });
+    let fewer = changed(&bytes, Edit::DeletePages { pages: vec![1] });
     assert_eq!(source(&fewer).page_count(), 2);
     assert!(!holds(&fewer, "(two)"));
     let part = Arc::new(extract(&bytes, &[2, 1]).unwrap());
@@ -60,7 +70,7 @@ fn rotates_moves_deletes_and_extracts_pages() {
 #[test]
 fn keeps_at_least_one_page() {
     let bytes = file(&["only"]);
-    let refused = apply(&bytes, &Edit::DeletePage { page: 0 });
+    let refused = apply(&bytes, &Edit::DeletePages { pages: vec![0] });
     assert!(matches!(refused, Err(Error::LastPage)));
 }
 
@@ -77,11 +87,20 @@ fn merges_another_file_where_asked() {
 fn adds_lists_and_removes_annotations() {
     let bytes = file(&["Hello"]);
     let note = Annotation {
-        shape: Shape::Note { at: Point::new(300.0, 300.0), text: "Check".into() },
+        shape: Shape::Note {
+            at: Point::new(300.0, 300.0),
+            text: "Check".into(),
+        },
         color: [255, 230, 100],
         width: 1.0,
     };
-    let noted = changed(&bytes, Edit::Annotate { page: 0, annotation: note });
+    let noted = changed(
+        &bytes,
+        Edit::Annotate {
+            page: 0,
+            annotation: note,
+        },
+    );
     let g = source(&noted).geometry(0).unwrap();
     let doc = lopdf::Document::load_mem(&noted).unwrap();
     let listed = annotate::list(&doc, g, 0);
@@ -97,12 +116,33 @@ fn adds_lists_and_removes_annotations() {
 #[test]
 fn draws_added_text_where_asked_also_on_a_turned_page() {
     let bytes = file(&["x"]);
-    let turned = changed(&bytes, Edit::Rotate { page: 0, degrees: 90 });
+    let turned = changed(
+        &bytes,
+        Edit::Rotate {
+            pages: vec![0],
+            degrees: 90,
+        },
+    );
     for start in [bytes, turned] {
         let at = Point::new(100.0, 300.0);
-        let edit = Edit::AddText { page: 0, at, text: "New".into(), size: 20.0, color: [0, 0, 0] };
+        let edit = Edit::AddText {
+            page: 0,
+            at,
+            text: "New".into(),
+            size: 20.0,
+            color: [0, 0, 0],
+        };
         let added = changed(&start, edit);
-        assert!(has_ink(&added, 0, Rect { x0: 100.0, y0: 300.0, x1: 140.0, y1: 325.0 }));
+        assert!(has_ink(
+            &added,
+            0,
+            Rect {
+                x0: 100.0,
+                y0: 300.0,
+                x1: 140.0,
+                y1: 325.0
+            }
+        ));
     }
 }
 
@@ -112,9 +152,21 @@ fn adds_a_picture() {
     image::RgbaImage::from_pixel(4, 2, image::Rgba([0, 0, 0, 255]))
         .write_to(&mut png, image::ImageFormat::Png)
         .unwrap();
-    let area = Rect { x0: 100.0, y0: 400.0, x1: 200.0, y1: 450.0 };
+    let area = Rect {
+        x0: 100.0,
+        y0: 400.0,
+        x1: 200.0,
+        y1: 450.0,
+    };
     let data = Arc::new(png.into_inner());
-    let added = changed(&file(&["x"]), Edit::AddImage { page: 0, area, data });
+    let added = changed(
+        &file(&["x"]),
+        Edit::AddImage {
+            page: 0,
+            area,
+            data,
+        },
+    );
     assert!(has_ink(&added, 0, area));
 }
 
@@ -152,15 +204,26 @@ fn redaction_leaves_no_trace_of_the_words_or_field_values() {
     let doc = lopdf::Document::load_mem(&bytes).unwrap();
     let g = source(&bytes).geometry(0).unwrap();
     let field = forms::list(&doc, g, 0)[0].id;
-    let filled = changed(&bytes, Edit::FillField { id: field, value: "HIDDENVALUE".into() });
+    let filled = changed(
+        &bytes,
+        Edit::FillField {
+            id: field,
+            value: "HIDDENVALUE".into(),
+        },
+    );
     assert!(holds(&filled, "TOPSECRET") && holds(&filled, "HIDDENVALUE"));
-    let areas = vec![title_area(&filled)];
-    let redacted = changed(&filled, Edit::Redact { page: 0, areas: areas.clone() });
+    let area = title_area(&filled);
+    let redacted = changed(
+        &filled,
+        Edit::Redact {
+            areas: vec![(0, area)],
+        },
+    );
     assert!(!holds(&redacted, "TOPSECRET"));
     assert!(!holds(&redacted, "HIDDENVALUE"));
     assert_eq!(words(&redacted, 0), "");
     assert_eq!(words(&redacted, 1), "kept");
-    assert!(has_ink(&redacted, 0, areas[0]));
+    assert!(has_ink(&redacted, 0, area));
 }
 
 #[test]
@@ -171,9 +234,21 @@ fn fills_in_a_form() {
         forms::list(&doc, source(bytes).geometry(0).unwrap(), 0)
     };
     let fields = read(&bytes);
-    let text = changed(&bytes, Edit::FillField { id: fields[0].id, value: "Ada".into() });
+    let text = changed(
+        &bytes,
+        Edit::FillField {
+            id: fields[0].id,
+            value: "Ada".into(),
+        },
+    );
     assert!(has_ink(&text, 0, fields[0].rect));
-    let ticked = changed(&text, Edit::FillField { id: fields[1].id, value: "on".into() });
+    let ticked = changed(
+        &text,
+        Edit::FillField {
+            id: fields[1].id,
+            value: "on".into(),
+        },
+    );
     let after = read(&ticked);
     assert_eq!(after[0].value, "Ada");
     assert_eq!(after[1].value, "on");

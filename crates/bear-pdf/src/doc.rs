@@ -1,0 +1,74 @@
+//! What the window needs to know about one version of a file, read in the background.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use bear_pdf_core::annotate::{self, Listed};
+use bear_pdf_core::forms::{self, Field};
+use bear_pdf_core::geometry::PageGeometry;
+use bear_pdf_core::history::Bytes;
+use bear_pdf_core::outline::{self, Heading};
+use bear_pdf_core::render::Source;
+use bear_pdf_core::text::{self, Line};
+
+pub struct DocInfo {
+    pub source: Arc<Source>,
+    pub pages: Vec<PageGeometry>,
+    pub headings: Vec<Heading>,
+    pub notes: Vec<Listed>,
+    pub fields: Vec<(usize, Field)>,
+    pub version: String,
+    /// Why the file cannot be changed, if it cannot.
+    pub locked: Option<String>,
+    lines: RefCell<HashMap<usize, Arc<Vec<Line>>>>,
+}
+
+/// The version written in the file's first line.
+fn pdf_version(bytes: &[u8]) -> String {
+    bytes
+        .windows(5)
+        .take(1024)
+        .position(|w| w == b"%PDF-")
+        .and_then(|at| bytes.get(at + 5..at + 8))
+        .map(|v| String::from_utf8_lossy(v).into_owned())
+        .unwrap_or_default()
+}
+
+impl DocInfo {
+    pub fn read(bytes: &Bytes) -> bear_pdf_core::Result<Self> {
+        let source = Arc::new(Source::new(bytes.clone())?);
+        let pages = source.geometries();
+        let mut notes = Vec::new();
+        let mut fields = Vec::new();
+        let loaded = bear_pdf_core::load(bytes);
+        if let Ok(doc) = &loaded {
+            for (page, &g) in pages.iter().enumerate() {
+                notes.extend(annotate::list(doc, g, page));
+                fields.extend(forms::list(doc, g, page).into_iter().map(|f| (page, f)));
+            }
+        }
+        Ok(Self {
+            headings: outline::read(bytes),
+            locked: loaded.err().map(|e| e.to_string()),
+            version: pdf_version(bytes),
+            source,
+            pages,
+            notes,
+            fields,
+            lines: RefCell::default(),
+        })
+    }
+
+    /// The lines of text of a page, found once.
+    pub fn lines(&self, page: usize) -> Arc<Vec<Line>> {
+        self.lines
+            .borrow_mut()
+            .entry(page)
+            .or_insert_with(|| {
+                let letters = text::letters(&self.source, page).unwrap_or_default();
+                Arc::new(text::lines(letters))
+            })
+            .clone()
+    }
+}

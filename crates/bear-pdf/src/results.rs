@@ -1,0 +1,204 @@
+//! Takes in what the background jobs finished: files read, changes made, things saved.
+
+use std::path::PathBuf;
+
+use bear_pdf_core::Error;
+use bear_pdf_core::edit::Edit;
+use bear_pdf_core::geometry::Rect;
+use bear_pdf_core::history::Bytes;
+
+use crate::app::App;
+use crate::dialogs::Dialog;
+use crate::doc::DocInfo;
+use crate::jobs::{Done, Pick};
+use crate::recovery;
+use crate::tab::Tab;
+use crate::tools::Editing;
+
+impl App {
+    pub(crate) fn take_done(&mut self, done: Done) {
+        match done {
+            Done::Read {
+                path,
+                result,
+                recovered,
+            } => self.opened(path, result, recovered),
+            Done::Changed {
+                tab,
+                base,
+                change,
+                result,
+            } => self.changed(tab, &base, change, result),
+            Done::Reread { tab, bytes, result } => {
+                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == tab)
+                    && std::sync::Arc::ptr_eq(t.history.current(), &bytes)
+                {
+                    t.busy = false;
+                    match result {
+                        Ok(info) => t.refresh(info),
+                        Err(e) => self.dialog = Some(Dialog::Error(e)),
+                    }
+                }
+            }
+            Done::Saved {
+                tab,
+                path,
+                bytes,
+                result,
+            } => self.saved(tab, path, bytes, result),
+            Done::Picked { what, paths } => self.picked(what, paths),
+            Done::SaveAs { tab, path } => {
+                if let (Some(path), Some(t)) = (path, self.tabs.iter().find(|t| t.id == tab)) {
+                    self.jobs.save(tab, path, t.history.current().clone());
+                }
+            }
+            Done::ExportTo { bytes, pages, path } => self.jobs.export(bytes, pages, path),
+            Done::Exported(result) => self.report(result, "✓ Done", "Not saved"),
+            Done::Printed(result) => self.report(result, "✓ Sent to the printer", "Not printed"),
+            Done::Found { tab, query, hits } => self.found(tab, query, hits),
+            Done::RunFound { tab, page, result } => match result {
+                Ok(run) if self.tab().is_some_and(|t| t.id == tab) => {
+                    let text = run.text.clone();
+                    self.tools.editing = Some(Editing { page, run, text });
+                }
+                Ok(_) => {}
+                Err(e) => self.message = format!("× {e}"),
+            },
+        }
+    }
+
+    fn report(&mut self, result: Result<(), String>, good: &str, bad: &str) {
+        match result {
+            Ok(()) => self.message = good.to_string(),
+            Err(e) => {
+                self.message = format!("× {bad}");
+                self.dialog = Some(Dialog::Error(e));
+            }
+        }
+    }
+
+    fn opened(&mut self, path: PathBuf, result: Result<(Bytes, DocInfo), String>, recovered: bool) {
+        match result {
+            Ok((bytes, info)) => {
+                if let Some(index) = self.tabs.iter().position(|t| t.path == path) {
+                    // The file is open already. Recovered work takes the place of a tab
+                    // with nothing to lose; otherwise the open tab is shown.
+                    if !recovered || self.tabs[index].history.is_unsaved() {
+                        return self.choose_tab(index);
+                    }
+                    self.pictures.forget(self.tabs.remove(index).id);
+                    self.active = self.active.min(self.tabs.len().saturating_sub(1));
+                }
+                let mut tab = Tab::new(self.next_tab, path, bytes, info);
+                if recovered {
+                    tab.history.mark_unsaved();
+                }
+                self.next_tab += 1;
+                self.tabs.push(tab);
+                self.choose_tab(self.tabs.len() - 1);
+                self.message = "Ready".to_string();
+            }
+            Err(e) => {
+                let text = format!("{} could not be opened.\n{e}", path.display());
+                self.dialog = Some(Dialog::Error(text));
+            }
+        }
+    }
+
+    fn changed(
+        &mut self,
+        id: u64,
+        base: &Bytes,
+        change: Edit,
+        result: Result<(Vec<u8>, DocInfo), Error>,
+    ) {
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) else {
+            return;
+        };
+        if !std::sync::Arc::ptr_eq(tab.history.current(), base) {
+            return;
+        }
+        tab.busy = false;
+        match result {
+            Ok((bytes, info)) => {
+                tab.history.push(bytes);
+                tab.refresh(info);
+                self.tools.clear();
+                self.message = "✓ Done".to_string();
+            }
+            Err(Error::Letters(letters))
+                if matches!(
+                    change,
+                    Edit::ReplaceText {
+                        standard_font: false,
+                        ..
+                    }
+                ) =>
+            {
+                self.message = "× Not changed".to_string();
+                self.dialog = Some(Dialog::OtherFont(letters, change));
+            }
+            Err(e) => {
+                self.message = "× Not changed".to_string();
+                self.dialog = Some(Dialog::Error(e.to_string()));
+            }
+        }
+    }
+
+    fn saved(&mut self, id: u64, path: PathBuf, bytes: Bytes, result: Result<(), String>) {
+        if let Err(e) = result {
+            self.quitting = false;
+            return self.report(Err(e), "", "Not saved");
+        }
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) {
+            recovery::drop_copy(&tab.path);
+            tab.path = path;
+            tab.history.mark_saved(&bytes);
+        }
+        self.message = "✓ Saved".to_string();
+    }
+
+    fn picked(&mut self, what: Pick, paths: Vec<PathBuf>) {
+        if what == Pick::Open {
+            for path in paths {
+                self.jobs.read(path, None);
+            }
+            return;
+        }
+        let Some(path) = paths.first() else {
+            return;
+        };
+        let data = match std::fs::read(path) {
+            Ok(data) => std::sync::Arc::new(data),
+            Err(e) => return self.dialog = Some(Dialog::Error(e.to_string())),
+        };
+        match what {
+            Pick::Picture => self.tools.picture = Some(data),
+            Pick::Signature => self.tools.signature = Some(data),
+            Pick::InsertFile => {
+                let at = self.tab().map_or(0, |t| t.page + 1);
+                self.apply(Edit::Insert { data, at });
+            }
+            Pick::Open => {}
+        }
+    }
+
+    fn found(&mut self, tab: u64, query: String, hits: Vec<(usize, Rect)>) {
+        let Some(t) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if t.id != tab || query != self.find.query {
+            return;
+        }
+        self.message = match hits.len() {
+            0 => format!("“{query}” was not found"),
+            n => format!("1 of {n} found"),
+        };
+        if let Some(&(page, _)) = hits.first() {
+            t.go_to(page);
+        }
+        self.find.hits = hits;
+        self.find.current = 0;
+        self.find.searched = Some((query, t.id, t.version));
+    }
+}

@@ -21,3 +21,5 @@ pub mod text;
 pub mod textedit;
 
 pub use error::{Error, Result};
+pub use lopdf::{Document, ObjectId};
+pub use pdf::load;

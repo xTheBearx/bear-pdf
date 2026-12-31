@@ -76,7 +76,9 @@ fn options(doc: &Document, dict: &Dictionary) -> Vec<String> {
 }
 
 fn kind_of(doc: &Document, dict: &Dictionary) -> Option<Kind> {
-    let flags = up(doc, dict, b"Ff").and_then(|o| o.as_i64().ok()).unwrap_or(0);
+    let flags = up(doc, dict, b"Ff")
+        .and_then(|o| o.as_i64().ok())
+        .unwrap_or(0);
     if flags & READ_ONLY != 0 {
         return None;
     }
@@ -107,7 +109,11 @@ fn field_at(doc: &Document, g: PageGeometry, id: ObjectId) -> Option<Field> {
     let value = match kind {
         Kind::CheckBox | Kind::Radio => {
             let state = dict.get(b"AS").and_then(Object::as_name).unwrap_or(b"Off");
-            if state == b"Off" { String::new() } else { "on".to_string() }
+            if state == b"Off" {
+                String::new()
+            } else {
+                "on".to_string()
+            }
         }
         _ => text_of(doc, dict, b"V"),
     };
@@ -180,7 +186,11 @@ fn set_button(doc: &mut Document, widget: ObjectId, on: bool) -> Result<()> {
         .collect();
     for kid in kids.into_iter().filter(|&k| k != widget) {
         let same = on_state(doc, doc.get_dictionary(kid)?) == state;
-        let look = if on && same { state.clone() } else { b"Off".to_vec() };
+        let look = if on && same {
+            state.clone()
+        } else {
+            b"Off".to_vec()
+        };
         doc.get_dictionary_mut(kid)?.set("AS", Object::Name(look));
     }
     doc.get_dictionary_mut(widget)?

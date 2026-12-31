@@ -78,6 +78,14 @@ fn by_rsa(key: rsa::PublicKey, hash: Hash, message: &[u8], signature: &[u8]) -> 
     })
 }
 
+/// The Ed25519 key in a public key's DER, if that is what it holds.
+pub(crate) fn ed25519_key(der: &[u8]) -> Option<ed25519_dalek::VerifyingKey> {
+    // The form is fixed: this head, then the 32 bytes of the key.
+    const HEAD: [u8; 12] = [0x30, 42, 0x30, 5, 0x06, 3, 0x2b, 0x65, 0x70, 0x03, 33, 0];
+    let key = der.strip_prefix(&HEAD)?.try_into().ok()?;
+    ed25519_dalek::VerifyingKey::from_bytes(key).ok()
+}
+
 /// Whether `signature` over `message` was made with the certificate's key; none if that
 /// kind of key or signature cannot be checked here.
 pub fn made_by(
@@ -88,6 +96,11 @@ pub fn made_by(
 ) -> Option<bool> {
     let key = certificate.tbs_certificate().subject_public_key_info();
     let key = key.to_der().ok()?;
+    if let Some(key) = ed25519_key(&key) {
+        // Ed25519 hashes the message itself.
+        let signature = ed25519_dalek::Signature::from_slice(signature).ok()?;
+        return Some(key.verify_strict(message, &signature).is_ok());
+    }
     if let Ok(key) = rsa::PublicKey::from_public_key_der(&key) {
         return by_rsa(key, hash, message, signature);
     }
@@ -132,7 +145,7 @@ pub enum Trust {
     Untrusted(&'static str),
 }
 
-fn current(certificate: &Certificate, at: u64) -> bool {
+pub(crate) fn current(certificate: &Certificate, at: u64) -> bool {
     let validity = certificate.tbs_certificate().validity();
     let from = validity.not_before.to_unix_duration().as_secs();
     let to = validity.not_after.to_unix_duration().as_secs();
@@ -149,7 +162,7 @@ fn understood(certificate: &Certificate) -> bool {
 }
 
 /// Whether the certificate was made out for this use.
-fn fit_for(certificate: &Certificate, purpose: Purpose) -> bool {
+pub(crate) fn fit_for(certificate: &Certificate, purpose: Purpose) -> bool {
     let tbs = certificate.tbs_certificate();
     let allowed: &[&str] = match purpose {
         Purpose::Document => &DOCUMENT,
@@ -188,7 +201,7 @@ fn may_issue(issuer: &Certificate, below: usize) -> bool {
 }
 
 /// Whether `issuer` signed `certificate`.
-fn issued(issuer: &Certificate, certificate: &Certificate) -> bool {
+pub(crate) fn issued(issuer: &Certificate, certificate: &Certificate) -> bool {
     let tbs = certificate.tbs_certificate();
     if issuer.tbs_certificate().subject() != tbs.issuer() {
         return false;
@@ -196,7 +209,7 @@ fn issued(issuer: &Certificate, certificate: &Certificate) -> bool {
     let hash = match certificate.signature_algorithm().oid.to_string().as_str() {
         "1.2.840.113549.1.1.11" | "1.2.840.10045.4.3.2" => Hash::Sha256,
         "1.2.840.113549.1.1.12" | "1.2.840.10045.4.3.3" => Hash::Sha384,
-        "1.2.840.113549.1.1.13" | "1.2.840.10045.4.3.4" => Hash::Sha512,
+        "1.2.840.113549.1.1.13" | "1.2.840.10045.4.3.4" | "1.3.101.112" => Hash::Sha512,
         _ => return false,
     };
     let (Ok(message), Some(signature)) = (tbs.to_der(), certificate.signature().as_bytes()) else {

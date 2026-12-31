@@ -45,6 +45,7 @@
 | `crates/bear-pdf/src/icons.rs` | The line icons of the views bar, on the design's 16 by 16 grid. |
 | `crates/bear-pdf/src/imaging.rs` | Making a file from pictures, and taking the pictures out of the open one. |
 | `crates/bear-pdf/src/jobs.rs` | Runs slow work, file dialogs included, away from the window's thread. |
+| `crates/bear-pdf/src/keys.rs` | What to sign with: a certificate file, a key or card found on this computer, or a new |
 | `crates/bear-pdf/src/links.rs` | Following a link clicked on the page, if the person has turned that on. Another page is |
 | `crates/bear-pdf/src/macos.rs` | Receives the files that Finder asks the running program to open. |
 | `crates/bear-pdf/src/main.rs` | Starts Bear PDF: opens the window and the files named on the command line. |
@@ -88,7 +89,7 @@
 | `crates/bear-pdf-core/src/annotate.rs` | Adds, lists and removes annotations: highlights, notes, drawings and shapes. |
 | `crates/bear-pdf-core/src/appearance.rs` | Writes PDF drawing commands: colours, the standard font and self-contained drawings. |
 | `crates/bear-pdf-core/src/batch.rs` | One action done to many files, and many files joined into one. |
-| `crates/bear-pdf-core/src/certificate.rs` | A signing certificate with its private key, read from a `.p12` or `.pfx` file. |
+| `crates/bear-pdf-core/src/certificate.rs` | A signing certificate with the means to sign with its private key. The key is read from a |
 | `crates/bear-pdf-core/src/cms_build.rs` | The detached CMS signature that goes inside a PDF. |
 | `crates/bear-pdf-core/src/compare.rs` | Finds what differs between two files: the words added and removed, and pages whose |
 | `crates/bear-pdf-core/src/compress.rs` | Makes a file smaller: pictures are sampled down and packed harder, and so is the rest. |
@@ -136,4 +137,13 @@
 | `crates/bear-pdf-core/tests/marks.rs` | Marks can be moved, reshaped and retyped after they are placed. |
 | `crates/bear-pdf-core/tests/redline.rs` | Redline marks, their authors, the revision table, flattening and the markup list. |
 | `crates/bear-pdf-core/tests/select.rs` | Selecting text by dragging, double and triple clicking. |
+| `crates/bear-pdf-keys/src/create.rs` | Makes a signing identity for someone who has none: a new key and a certificate it signs |
+| `crates/bear-pdf-keys/src/der.rs` | The little DER writing that certificates and public keys made here need. |
+| `crates/bear-pdf-keys/src/git.rs` | The person's git identity: their name, address and signing key as git is set up, and the |
+| `crates/bear-pdf-keys/src/lib.rs` | Finds the keys a person can sign with that are not in a certificate file: their git |
+| `crates/bear-pdf-keys/src/ssh.rs` | SSH keys: what a public key is, the agent that signs with them, key files, and the |
+| `crates/bear-pdf-keys/src/store_macos.rs` | The identities in the macOS Keychain, smart cards included. macOS signs, and asks for |
+| `crates/bear-pdf-keys/src/store_windows.rs` | The certificates Windows holds for the person, smart cards included. Windows signs, and |
+| `crates/bear-pdf-keys/src/token.rs` | Smart cards and tokens, through their PKCS #11 drivers: a library the card's maker or |
+| `crates/bear-pdf-keys/tests/signing.rs` | Signing with a made identity and with SSH keys, checked as the window would check it. |
 | `tools/code_map.py` | Writes the file list of docs/CODE-MAP.md from each source file's own first sentence. |

@@ -10,6 +10,7 @@ use crate::dialogs::Dialog;
 use crate::find::Find;
 use crate::helpview::{self, Help};
 use crate::jobs::{Done, Jobs, Pick};
+use crate::keys::Keys;
 use crate::progress::Watch;
 use crate::recent::Recent;
 use crate::redline::{BLUE, GREEN, RED, Redline, Signer};
@@ -71,6 +72,8 @@ pub struct App {
     pub signer: Signer,
     /// The address that stamps certificate signatures with the time; empty for none.
     pub time_server: String,
+    /// The keys found to sign with, and where to look.
+    pub keys: Keys,
     pub redline: Redline,
     pub help: Help,
     pub updates: Option<Updates>,
@@ -121,6 +124,7 @@ impl App {
             batch: BatchForm::default(),
             from_pictures: Vec::new(),
             time_server: stored("time-server").unwrap_or_default(),
+            keys: Keys::new(stored("card-driver").unwrap_or_default()),
             signer: Signer {
                 name: stored("signer-name").unwrap_or_default(),
                 role: stored("signer-role").unwrap_or_default(),
@@ -667,6 +671,7 @@ impl eframe::App for App {
         storage.set_string("two-up", two_up.to_string());
         storage.set_string("side", side.to_string());
         storage.set_string("time-server", self.time_server.clone());
+        storage.set_string("card-driver", self.keys.places.driver.clone());
         storage.set_string("signer-name", self.signer.name.clone());
         storage.set_string("signer-role", self.signer.role.clone());
     }

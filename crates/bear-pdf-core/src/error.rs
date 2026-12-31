@@ -15,6 +15,8 @@ pub enum Error {
     Letters(String),
     #[error("The time server did not stamp the signature: {0}.")]
     TimeServer(String),
+    #[error("Signing failed: {0}.")]
+    Key(String),
     #[error("This text cannot be changed: {0}.")]
     NotEditable(&'static str),
     #[error("{0}")]

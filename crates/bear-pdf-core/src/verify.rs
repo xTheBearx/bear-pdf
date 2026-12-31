@@ -37,6 +37,8 @@ pub struct Signature {
     /// Whether the signer is to be believed; none where the signature cannot be checked.
     pub trust: Option<Trust>,
     pub stamp: Option<TimeStamp>,
+    /// The signer's public key, as the certificate holds it; empty if it is not known.
+    pub key: Vec<u8>,
 }
 
 /// The first DER value of `bytes`, without the padding after it.
@@ -59,6 +61,7 @@ struct Checked {
     holds: bool,
     trust: Trust,
     stamp: Option<TimeStamp>,
+    key: Vec<u8>,
 }
 
 /// The time stamp on a signature, if it has one that holds.
@@ -103,6 +106,7 @@ fn check(container: &[u8], content: &[u8], roots: &[Certificate]) -> Option<Chec
             holds: false,
             trust: Trust::Untrusted("The signature does not hold"),
             stamp: None,
+            key: Vec::new(),
         });
     };
     let stamp = stamp_of(signer, roots);
@@ -114,7 +118,13 @@ fn check(container: &[u8], content: &[u8], roots: &[Certificate]) -> Option<Chec
         holds: same,
         trust: trust::judge(certificate, &all, roots, at, Purpose::Document),
         stamp,
+        key: public_key(certificate),
     })
+}
+
+fn public_key(certificate: &Certificate) -> Vec<u8> {
+    let key = certificate.tbs_certificate().subject_public_key_info();
+    key.to_der().unwrap_or_default()
 }
 
 /// Whether the unsigned gap holds the signature and nothing else. Anything more in it could
@@ -169,17 +179,23 @@ fn read(doc: &Document, sig: &Dictionary, file: &[u8], roots: &[Certificate]) ->
         let container = sig.get(b"Contents").and_then(Object::as_str).ok()?;
         Some((check(container, &content, roots)?, whole))
     });
-    let (signer, state, trust, stamp) = match checked {
+    let (signer, state, trust, stamp, key) = match checked {
         Some((found, whole)) => {
             let state = match (found.holds, whole) {
                 (false, _) => State::Broken,
                 (true, true) => State::Intact,
                 (true, false) => State::AddedTo,
             };
-            (found.signer, state, Some(found.trust), found.stamp)
+            (
+                found.signer,
+                state,
+                Some(found.trust),
+                found.stamp,
+                found.key,
+            )
         }
-        None if misplaced => (text(b"Name"), State::Broken, None, None),
-        None => (text(b"Name"), State::Unknown, None, None),
+        None if misplaced => (text(b"Name"), State::Broken, None, None, Vec::new()),
+        None => (text(b"Name"), State::Unknown, None, None, Vec::new()),
     };
     Signature {
         signer,
@@ -188,6 +204,11 @@ fn read(doc: &Document, sig: &Dictionary, file: &[u8], roots: &[Certificate]) ->
         // A broken signature vouches for nothing, whoever's certificate it carries.
         trust: trust.filter(|_| state != State::Broken),
         stamp: stamp.filter(|_| state != State::Broken),
+        key: if state == State::Broken {
+            Vec::new()
+        } else {
+            key
+        },
     }
 }
 

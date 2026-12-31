@@ -21,6 +21,38 @@ use crate::{
     paging, redact, scale, sign, stamping, textedit,
 };
 
+/// What a certificate signature is made with.
+#[derive(Debug, Clone)]
+pub enum Signing {
+    /// A `.p12` or `.pfx` file's bytes and its password.
+    File {
+        certificate: Arc<Vec<u8>>,
+        password: String,
+    },
+    /// A key that stays where it is kept, opened when the signing is done: opening one can
+    /// wait on a card, an agent or a question from the system.
+    Held(Opener),
+}
+
+/// Opens an identity.
+pub type Open = dyn Fn() -> std::result::Result<Identity, String> + Send + Sync;
+
+#[derive(Clone)]
+pub struct Opener(pub Arc<Open>);
+
+impl std::fmt::Debug for Opener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Opener")
+    }
+}
+
+impl Signing {
+    /// Signs with an identity that is open already.
+    pub fn with(identity: Identity) -> Self {
+        Signing::Held(Opener(Arc::new(move || Ok(identity.clone()))))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Edit {
     Annotate {
@@ -106,12 +138,11 @@ pub enum Edit {
     /// Lays the words of pictured pages under them.
     Recognise,
     Compress(Level),
-    /// Signs with the certificate file's bytes and its password.
+    /// Signs, with a certificate file or a key held elsewhere.
     Sign {
         page: usize,
         area: Rect,
-        certificate: Arc<Vec<u8>>,
-        password: String,
+        signer: Signing,
         reason: String,
         role: String,
         time: String,
@@ -343,8 +374,7 @@ pub fn apply_watched(bytes: &Arc<Vec<u8>>, edit: &Edit, step: Step) -> Result<Ve
         Edit::Sign {
             page,
             area,
-            certificate,
-            password,
+            signer,
             reason,
             role,
             time,
@@ -352,7 +382,13 @@ pub fn apply_watched(bytes: &Arc<Vec<u8>>, edit: &Edit, step: Step) -> Result<Ve
             size,
             stamper,
         } => {
-            let identity = Identity::open(certificate, password)?;
+            let identity = match signer {
+                Signing::File {
+                    certificate,
+                    password,
+                } => Identity::open(certificate, password)?,
+                Signing::Held(opener) => (opener.0)().map_err(Error::Key)?,
+            };
             let place = sign::Place {
                 page: *page,
                 area: *area,

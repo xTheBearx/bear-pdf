@@ -4,6 +4,8 @@ use bear_pdf_core::annotate::Shape;
 use bear_pdf_core::shape::Part;
 use std::sync::Arc;
 
+use bear_pdf_keys::Found;
+
 use bear_pdf_core::geometry::{Point, Rect};
 use bear_pdf_core::textedit::Run;
 
@@ -165,7 +167,9 @@ impl Tool {
                 "Name the field, then drag out its box."
             }
             Tool::RadioButton => "Buttons with the same name form one group.",
-            Tool::Certify => "Choose a certificate, then click or drag where the signature shows.",
+            Tool::Certify => {
+                "Choose what to sign with, then click or drag where the signature shows."
+            }
             _ => self.redline_hint(),
         }
     }
@@ -235,6 +239,15 @@ pub struct Selection {
     pub text: String,
 }
 
+/// What a certificate signature will be made with.
+#[derive(Clone)]
+pub enum Chosen {
+    /// A certificate file's name and bytes.
+    File(String, Arc<Vec<u8>>),
+    /// A key in the system, on a card, or of the git identity.
+    Key(Arc<Found>),
+}
+
 pub struct ToolState {
     pub tool: Tool,
     pub color: [u8; 3],
@@ -255,8 +268,8 @@ pub struct ToolState {
     /// What a new form field is to be called, and its list entries or button value.
     pub field_name: String,
     pub field_entries: String,
-    /// The certificate file to sign with, its name, password and the reason for signing.
-    pub certificate: Option<(String, Arc<Vec<u8>>)>,
+    /// What to sign with, its password or PIN, and the reason for signing.
+    pub certificate: Option<Chosen>,
     pub certificate_password: String,
     pub reason: String,
 }

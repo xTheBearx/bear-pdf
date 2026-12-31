@@ -8,7 +8,7 @@ mod appearance;
 pub use appearance::win_ansi;
 pub use lettering::writable;
 pub mod batch;
-mod certificate;
+pub mod certificate;
 mod cms_build;
 pub mod compare;
 pub mod compress;

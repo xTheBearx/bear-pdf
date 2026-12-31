@@ -10,12 +10,12 @@ use egui::{RichText, TextEdit, Ui};
 
 use crate::app::App;
 use crate::clock;
-use crate::jobs::Pick;
+use crate::keys;
 use crate::redline;
 use crate::theme::Palette;
 use crate::timeserver;
 use crate::tools::Tool;
-use crate::widgets::{Look, bar_button, heading};
+use crate::widgets::heading;
 
 pub fn new_field(app: &mut App, ui: &mut Ui, p: &Palette) {
     heading(ui, p, app.tools.tool.words());
@@ -59,14 +59,7 @@ pub fn place_field(app: &mut App, page: usize, area: Rect) {
 pub fn certificate(app: &mut App, ui: &mut Ui, p: &Palette) {
     heading(ui, p, "Certificate signature");
     ui.label(Tool::Certify.hint());
-    let chosen = app.tools.certificate.as_ref().map(|c| c.0.clone());
-    ui.label(chosen.map_or("No certificate chosen".to_string(), |n| format!("✓ {n}")));
-    if bar_button(ui, &app.theme, "Choose certificate…", Look::Plain, true).clicked() {
-        app.jobs.pick(Pick::Certificate);
-    }
-    ui.label("Its password");
-    let password = TextEdit::singleline(&mut app.tools.certificate_password).password(true);
-    ui.add(password.desired_width(f32::INFINITY));
+    keys::chosen(app, ui);
     ui.label("Reason (optional)");
     ui.add(TextEdit::singleline(&mut app.tools.reason).desired_width(f32::INFINITY));
     redline::size_choice(app, ui);
@@ -81,8 +74,8 @@ pub fn certificate(app: &mut App, ui: &mut Ui, p: &Palette) {
 }
 
 pub fn place_signature(app: &mut App, page: usize, area: Rect, size: Option<f32>) {
-    let Some((_, certificate)) = app.tools.certificate.clone() else {
-        return app.jobs.pick(Pick::Certificate);
+    let Some(chosen) = app.tools.certificate.clone() else {
+        return app.look_for_keys();
     };
     if app.tab().is_some_and(|t| t.password.is_some()) {
         app.message = "× Remove the file's password before signing".to_string();
@@ -91,8 +84,7 @@ pub fn place_signature(app: &mut App, page: usize, area: Rect, size: Option<f32>
     app.apply(Edit::Sign {
         page,
         area,
-        certificate,
-        password: app.tools.certificate_password.clone(),
+        signer: keys::signing(chosen, app.tools.certificate_password.clone()),
         reason: app.tools.reason.clone(),
         role: app.signer.role.trim().to_string(),
         time: clock::shown(clock::now()),
@@ -128,7 +120,7 @@ fn believed(ui: &mut Ui, p: &Palette, signature: &Signature) {
 
 /// The signatures the file carries and whether each still holds.
 pub fn signatures(app: &mut App, ui: &mut Ui, p: &Palette) {
-    let Some(tab) = app.tab() else {
+    let Some(tab) = app.tabs.get(app.active) else {
         return;
     };
     if tab.info.signatures.is_empty() {
@@ -145,6 +137,9 @@ pub fn signatures(app: &mut App, ui: &mut Ui, p: &Palette) {
         ui.label(&signature.signer);
         ui.label(RichText::new(words).color(color));
         believed(ui, p, signature);
+        if let Some(who) = app.keys.believed_by_git(signature) {
+            ui.label(format!("✓ Key in git's allowed signers as {who}"));
+        }
     }
     ui.weak("Whether a certificate has since been withdrawn is not checked.");
     ui.add_space(12.0);

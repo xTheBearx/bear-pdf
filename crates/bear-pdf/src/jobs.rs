@@ -15,6 +15,7 @@ use bear_pdf_core::publish;
 use bear_pdf_core::render::Source;
 use bear_pdf_core::text;
 use bear_pdf_core::textedit::{self, Run};
+use bear_pdf_keys::{Places, Search, create};
 
 use crate::doc::DocInfo;
 use crate::find::Searched;
@@ -64,6 +65,10 @@ pub enum Done {
     Written(Result<usize, String>, PathBuf),
     /// Long work was stopped by the person.
     Cancelled,
+    /// The keys that can be signed with.
+    Keys(Search),
+    /// A new identity's file and password; nothing if the person chose no place for it.
+    IdentityMade(Result<Option<(PathBuf, String)>, String>),
     Changed {
         tab: u64,
         base: Bytes,
@@ -274,6 +279,26 @@ impl Jobs {
                 what,
                 paths: paths.unwrap_or_default(),
             }
+        });
+    }
+
+    /// Looks for keys, which can take a while: cards are read and programs are asked.
+    pub fn find_keys(&self, places: Places) {
+        self.spawn(move || Done::Keys(bear_pdf_keys::search(&places)));
+    }
+
+    /// Asks where to keep a new identity and writes it there.
+    pub fn make_identity(&self, name: String, email: String, password: String) {
+        self.spawn(move || {
+            let chosen = rfd::FileDialog::new()
+                .add_filter("Certificates", &["p12"])
+                .set_file_name("signing-identity.p12")
+                .save_file();
+            Done::IdentityMade(match chosen {
+                Some(path) => create::identity(&path, &name, &email, &password)
+                    .map(|()| Some((path, password))),
+                None => Ok(None),
+            })
         });
     }
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bear_pdf_core::batch::{self, Action};
 use bear_pdf_core::compare::{self, Kind};
 use bear_pdf_core::compress::Level;
-use bear_pdf_core::edit::{self, Edit};
+use bear_pdf_core::edit::{self, Edit, Signing};
 use bear_pdf_core::fields::{NewField, NewKind};
 use bear_pdf_core::forms;
 use bear_pdf_core::geometry::{Point, Rect};
@@ -153,8 +153,10 @@ fn signed(bytes: &Bytes, certificate: &[u8]) -> Bytes {
         page: 0,
         area: AREA,
         stamper: None,
-        certificate: Arc::new(certificate.to_vec()),
-        password: "test-only".into(),
+        signer: Signing::File {
+            certificate: Arc::new(certificate.to_vec()),
+            password: "test-only".into(),
+        },
         reason: "Approved".into(),
         role: String::new(),
         time: String::new(),
@@ -192,8 +194,10 @@ fn signatures_hold_until_the_file_is_changed() {
         page: 0,
         area: AREA,
         stamper: None,
-        certificate: Arc::new(include_bytes!("data/rsa.p12").to_vec()),
-        password: "no".into(),
+        signer: Signing::File {
+            certificate: Arc::new(include_bytes!("data/rsa.p12").to_vec()),
+            password: "no".into(),
+        },
         reason: String::new(),
         role: String::new(),
         time: String::new(),

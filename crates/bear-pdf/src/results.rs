@@ -18,6 +18,7 @@ use crate::pick;
 use crate::recovery;
 use crate::sheets;
 use crate::tab::Tab;
+use crate::tools::Chosen;
 use crate::tools::Editing;
 
 impl App {
@@ -33,6 +34,8 @@ impl App {
             | Done::Compared { .. }
             | Done::Batched(..)
             | Done::Written(..)
+            | Done::Keys(_)
+            | Done::IdentityMade(_)
             | Done::Cancelled) => {
                 self.take_file_done(done);
             }
@@ -89,6 +92,8 @@ impl App {
         match done {
             Done::Locked { path, from, wrong } => self.locked.push((path, from, wrong)),
             Done::Compared { tab, result } => self.compared(tab, result),
+            Done::Keys(search) => self.keys.finished(search),
+            Done::IdentityMade(made) => self.identity_made(made),
             Done::Cancelled => self.message = "Ready".to_string(),
             Done::Written(result, folder) => self.files_written(result, folder),
             Done::Batched(report, folder) => {
@@ -251,7 +256,7 @@ impl App {
             }
             Pick::Certificate => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
-                self.tools.certificate = Some((name.into_owned(), data));
+                self.tools.certificate = Some(Chosen::File(name.into_owned(), data));
             }
             Pick::Open | Pick::Compare | Pick::BatchFiles | Pick::Folder | Pick::Pictures => {}
         }

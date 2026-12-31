@@ -15,6 +15,7 @@ use crate::dialogs::{Answer, Dialog};
 use crate::exporting::{self, PictureForm};
 use crate::imaging;
 use crate::jobs::Pick;
+use crate::keys::{self, IdentityForm};
 use crate::marking::{self, MarkForm};
 use crate::protecting::{self, ProtectForm};
 use crate::revising;
@@ -30,6 +31,9 @@ pub enum Sheet {
         typed: String,
     },
     Protect(ProtectForm),
+    /// The keys and cards that can be signed with.
+    Keys,
+    NewIdentity(IdentityForm),
     Reduce,
     Batch,
     Split(SplitForm),
@@ -137,6 +141,16 @@ impl Sheet {
                 "Pictures lose some quality. Undo brings them back until the file is closed."
                     .to_string(),
             ),
+            Sheet::Keys => (
+                "Keys and cards",
+                "The private key stays where it is kept; it is only asked to sign.".to_string(),
+            ),
+            Sheet::NewIdentity(_) => (
+                "Create a signing identity",
+                "A new key and a certificate for it, in a file only its password opens. Keep \
+                 both safe. No authority vouches for it, so others see it as unknown."
+                    .to_string(),
+            ),
             Sheet::Batch => (
                 "Do to many files",
                 "The results are new files. The originals are left as they are.".to_string(),
@@ -188,6 +202,12 @@ impl Sheet {
                 (Cancel, "Cancel"),
             ],
             Sheet::Reduce => &[(Yes, "Keep quality"), (No, "Smallest"), (Cancel, "Cancel")],
+            Sheet::Keys => &[
+                (Cancel, "Done"),
+                (Yes, "Create an identity…"),
+                (No, "Look again"),
+            ],
+            Sheet::NewIdentity(_) => &[(Yes, "Choose where to save it"), (Cancel, "Cancel")],
             Sheet::Batch => &[(Yes, "Start"), (Cancel, "Cancel")],
             Sheet::Split(_) => &[(Yes, "Choose folder and split"), (Cancel, "Cancel")],
             Sheet::Pictures(_) => &[(Yes, "Choose folder and export"), (Cancel, "Cancel")],
@@ -295,6 +315,8 @@ pub fn body(app: &mut App, ui: &mut Ui, sheet: &mut Sheet) {
     match sheet {
         Sheet::Unlock { typed, .. } => secret(ui, "Password", typed),
         Sheet::Protect(form) => protecting::body(ui, form),
+        Sheet::Keys => keys::body(app, ui),
+        Sheet::NewIdentity(form) => keys::new_identity_body(ui, form),
         Sheet::Batch => batch_body(app, ui),
         Sheet::Split(form) => splitting::body(ui, form),
         Sheet::Pictures(form) => exporting::body(ui, form),
@@ -325,6 +347,8 @@ pub fn answer(app: &mut App, sheet: Sheet, answer: Answer) {
             let level = if yes { Level::Light } else { Level::Strong };
             app.apply(Edit::Compress(level));
         }
+        Sheet::Keys => keys::answer(app, yes),
+        Sheet::NewIdentity(form) => keys::create(app, form),
         Sheet::Batch => start_batch(app),
         Sheet::Split(form) => splitting::start(app, form),
         Sheet::Pictures(form) => exporting::start(app, form),

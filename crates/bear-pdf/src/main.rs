@@ -20,6 +20,7 @@ mod helpview;
 mod icons;
 mod imaging;
 mod jobs;
+mod keys;
 mod links;
 #[cfg(target_os = "macos")]
 mod macos;

@@ -15,8 +15,9 @@ A PDF viewer and editor for Linux, Windows and macOS.
 - **Pages:** reorder, rotate, delete, insert another PDF, extract and split; add page numbers
   or a watermark, crop and change the paper size.
 - **Forms:** fill in fields, and make text fields, tick boxes, round buttons and lists.
-- **Sign:** place a picture of your signature, or sign with a certificate (`.p12` or `.pfx`)
-  and see whether a file's signatures still hold. Stamp your name, role and the time, with
+- **Sign:** place a picture of your signature, or sign with a certificate: a `.p12` or `.pfx`
+  file, one Windows or the macOS Keychain holds, a smart card or token, or your git identity's
+  SSH key. With none of these, Bear PDF can create one. See whether a file's signatures still hold. Stamp your name, role and the time, with
   an approval status if you like. A click uses a standard size, or by default the size already used in the
   file, so that signers match each other; dragging sets your own.
 - **Redline:** revision clouds, strike-outs, comments, callouts, revision marks, a revision
@@ -87,7 +88,14 @@ See [DEVELOPMENT.md](DEVELOPMENT.md).
   one does. If you opened a limited file without its second password, saving it keeps the limits
   under a new one that nobody has. A file that opens without a password but limits changes is
   read only until you give its owner password under **Document → Password**.
-- Certificate signatures are made with RSA or P-256 keys. A signer is trusted only through an
+- A key in Windows, the Keychain, a card or the SSH agent stays there; it is only asked to sign.
+  Cards need their PKCS #11 driver (OpenSC and Yubico's are found by themselves).
+- A git identity is your git name and address with an SSH key: git's signing key if
+  `gpg.format` is `ssh`, else the keys in the SSH agent. A GPG key cannot sign a PDF. Ed25519
+  signatures are standard, but some PDF readers cannot check them yet.
+- A git identity and a created identity vouch for themselves. Readers show them as unknown
+  unless told to trust them. Bear PDF also says when the key is in git's allowed signers file.
+- Certificate signatures are made with RSA, P-256, P-384 or Ed25519 keys. A signer is trusted only through an
   authority your computer trusts; whether a certificate has since been withdrawn is not
   checked. Authorities that only some PDF readers list are not known here, and Windows adds
   some of its own only once another program has needed them.

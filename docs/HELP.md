@@ -97,6 +97,12 @@ the file is not searched for the same words.
 
 - **Forms** view: fill in fields in the panel, or add new ones by dragging out their boxes.
 - **Sign** view: place a picture of your signature, or sign with a certificate.
+- Under **Certificate signature**, choose **Certificate file**, or **Keys and cards** for the
+  certificates your computer or smart card holds and your git identity's SSH keys. A card asks
+  for its PIN; Windows and macOS ask in their own windows. PINs and passwords are not saved.
+- With nothing to sign with, choose **Create an identity**. It makes a password-protected `.p12`
+  file. Keep the file and its password; others see the signature as from an unknown signer.
+- A GPG key cannot sign a PDF. With git set to use one, keys in the SSH agent are offered.
 - A stamp says who signed; only a certificate signature can show it. Stamp before you sign with a
   certificate. Changing a signed file makes its signatures invalid, and Bear PDF asks first.
 - The Sign view says whether each signer's certificate comes from an authority your computer

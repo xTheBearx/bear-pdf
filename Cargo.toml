@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/bear-pdf-core", "crates/bear-pdf"]
+members = ["crates/bear-pdf-core", "crates/bear-pdf-keys", "crates/bear-pdf"]
 
 [workspace.package]
 version = "0.1.4"

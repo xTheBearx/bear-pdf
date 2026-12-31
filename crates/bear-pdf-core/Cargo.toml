@@ -1,0 +1,10 @@
+[package]
+name = "bear-pdf-core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+flate2 = "1.2.0"
+lopdf = "0.48"
+thiserror = "2.0.28"
+ttf-parser = "0.25.1"

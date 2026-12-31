@@ -28,6 +28,8 @@ The things people do most.
 - Drag to select text. A double click takes a word, a triple click a line.
 - **Highlight** marks the words you drag over. **Add note** puts a sticky note where you click.
 - The panel at the left shows the pages, the contents list, the markups and the changes.
+- A file is tried before it opens. One that would take too much memory or time, or break the
+  reader, is refused. Large files take a few seconds to try.
 
 ## Editing text and pictures
 

@@ -19,6 +19,7 @@ pub mod forms;
 pub mod geometry;
 pub mod history;
 mod images;
+pub mod inspect;
 mod markup;
 mod merge;
 mod ocr;

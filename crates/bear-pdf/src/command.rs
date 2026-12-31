@@ -36,6 +36,8 @@ pub enum Command {
     Password,
     Compare,
     Batch,
+    Publish,
+    ExportMarkups,
     Theme(egui::ThemePreference),
     Keys,
     About,
@@ -58,7 +60,7 @@ const CTRL_SHIFT: Modifiers = Modifiers {
 };
 
 /// The commands that have keys. Those with Shift come first so that they are matched first.
-pub const KEYS: [(Command, Modifiers, Key); 24] = [
+pub const KEYS: [(Command, Modifiers, Key); 25] = [
     (Command::SaveAs, CTRL_SHIFT, Key::S),
     (Command::ReopenTab, CTRL_SHIFT, Key::T),
     (Command::Open, CTRL, Key::O),
@@ -74,6 +76,7 @@ pub const KEYS: [(Command, Modifiers, Key); 24] = [
     (Command::Show(View::Pages), CTRL, Key::Num3),
     (Command::Show(View::Forms), CTRL, Key::Num4),
     (Command::Show(View::Sign), CTRL, Key::Num5),
+    (Command::Show(View::Redline), CTRL, Key::Num6),
     (Command::ZoomIn, CTRL, Key::Plus),
     (Command::ZoomIn, CTRL, Key::Equals),
     (Command::ZoomOut, CTRL, Key::Minus),
@@ -130,6 +133,8 @@ impl Command {
             Command::Password => "Password…",
             Command::Compare => "Compare with…",
             Command::Batch => "Do to many files…",
+            Command::Publish => "Publish flattened copy…",
+            Command::ExportMarkups => "Export markup list…",
             _ => "",
         }
     }

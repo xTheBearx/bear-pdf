@@ -1,6 +1,6 @@
 //! The panel at the right: what belongs to the tool in hand, the form or the signature.
 
-use bear_pdf_core::annotate::{Annotation, Shape};
+use bear_pdf_core::annotate::Shape;
 use bear_pdf_core::edit::Edit;
 use bear_pdf_core::forms::{Field, Kind};
 use egui::{Frame, RichText, ScrollArea, Ui};
@@ -9,6 +9,7 @@ use crate::app::App;
 use crate::canvas::NOTE_COLOR;
 use crate::jobs::Pick;
 use crate::panels;
+use crate::redline::{self, mark};
 use crate::theme::Palette;
 use crate::tools::{Tool, View};
 use crate::widgets::{Look, bar_button, heading, option_group};
@@ -53,25 +54,18 @@ fn draft(app: &mut App, ui: &mut Ui, p: &Palette) {
     let (page, at, text) = (draft.page, draft.at, draft.text.clone());
     let words = if note { "Add note" } else { "Add text" };
     if bar_button(ui, &app.theme, words, Look::Main, ready).clicked() {
-        let edit = if note {
-            let shape = Shape::Note { at, text };
-            let annotation = Annotation {
-                shape,
-                color: NOTE_COLOR,
-                width: 1.0,
-            };
-            Edit::Annotate { page, annotation }
+        if note {
+            mark(app, page, Shape::Note { at, text }, NOTE_COLOR);
         } else {
             let (size, color) = (app.tools.text_size, app.tools.color);
-            Edit::AddText {
+            app.apply(Edit::AddText {
                 page,
                 at,
                 text,
                 size,
                 color,
-            }
-        };
-        app.apply(edit);
+            });
+        }
     }
 }
 
@@ -219,6 +213,11 @@ fn sign_view(app: &mut App, ui: &mut Ui, p: &Palette) {
     if app.tools.tool == Tool::Certify {
         return panels::certificate(app, ui, p);
     }
+    if app.tools.tool == Tool::Stamp {
+        redline::who(app, ui, p);
+        ui.add_space(12.0);
+        return redline::stamp_panel(app, ui, p);
+    }
     panels::signatures(app, ui, p);
     heading(ui, p, "Signature");
     ui.label(Tool::Signature.hint());
@@ -240,7 +239,11 @@ fn sign_view(app: &mut App, ui: &mut Ui, p: &Palette) {
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let note = app.view == View::Read && app.tools.tool == Tool::Note;
-    let shown = note || matches!(app.view, View::Edit | View::Forms | View::Sign);
+    let shown = note
+        || matches!(
+            app.view,
+            View::Edit | View::Forms | View::Sign | View::Redline
+        );
     if app.tab().is_none() || !shown {
         return;
     }
@@ -256,6 +259,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 View::Edit => edit_view(app, ui, &p),
                 View::Forms => form_view(app, ui, &p),
                 View::Sign => sign_view(app, ui, &p),
+                View::Redline => redline::panel(app, ui, &p),
                 View::Pages => {}
             });
     });

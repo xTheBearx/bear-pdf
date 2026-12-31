@@ -30,6 +30,8 @@ pub struct Tab {
     pub changes: Option<Vec<Change>>,
     /// The person has agreed to changes that end the signatures' validity.
     pub may_break: bool,
+    /// Points on the page to a unit of the drawing, and the unit, for measuring.
+    pub scale: Option<(f32, String)>,
 }
 
 impl Tab {
@@ -49,6 +51,7 @@ impl Tab {
             password: None,
             changes: None,
             may_break: false,
+            scale: None,
         }
     }
 

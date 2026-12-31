@@ -144,6 +144,10 @@ fn signed(bytes: &Bytes, certificate: &[u8]) -> Bytes {
         certificate: Arc::new(certificate.to_vec()),
         password: "test-only".into(),
         reason: "Approved".into(),
+        role: String::new(),
+        time: String::new(),
+        picture: None,
+        size: None,
     };
     done(bytes, edit)
 }
@@ -178,6 +182,10 @@ fn signatures_hold_until_the_file_is_changed() {
         certificate: Arc::new(include_bytes!("data/rsa.p12").to_vec()),
         password: "no".into(),
         reason: String::new(),
+        role: String::new(),
+        time: String::new(),
+        picture: None,
+        size: None,
     };
     assert!(edit::apply(&plain, &wrong).is_err());
 }

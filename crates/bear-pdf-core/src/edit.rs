@@ -12,7 +12,8 @@ use crate::fields::{self, NewField};
 use crate::geometry::{Point, Rect};
 use crate::pdf::{add_resource, draw_on_page, load, page_id, save};
 use crate::render::Source;
-use crate::{Error, Result, forms, images, merge, ocr, pages, redact, sign, textedit};
+use crate::revisions::{self, Row};
+use crate::{Error, Result, forms, images, markup, merge, ocr, pages, redact, sign, textedit};
 
 #[derive(Debug, Clone)]
 pub enum Edit {
@@ -58,6 +59,12 @@ pub enum Edit {
     RemoveField {
         id: ObjectId,
     },
+    /// Adds a row to the file's revision table, making the table at `at` if it has none.
+    AddRevision {
+        page: usize,
+        at: Point,
+        row: Row,
+    },
     /// Lays the words of pictured pages under them.
     Recognise,
     Compress(Level),
@@ -68,6 +75,10 @@ pub enum Edit {
         certificate: Arc<Vec<u8>>,
         password: String,
         reason: String,
+        role: String,
+        time: String,
+        picture: Option<Arc<Vec<u8>>>,
+        size: Option<f32>,
     },
     Rotate {
         pages: Vec<usize>,
@@ -89,19 +100,7 @@ pub enum Edit {
 
 /// The view-to-file mapping as a `cm` command, so that drawing can be done as seen.
 pub(crate) fn as_seen(source: &Source, page: usize) -> Result<String> {
-    let g = source.geometry(page)?;
-    let origin = g.to_file(Point::new(0.0, 0.0));
-    let right = g.to_file(Point::new(1.0, 0.0));
-    let down = g.to_file(Point::new(0.0, 1.0));
-    Ok(format!(
-        "{} {} {} {} {} {} cm\n",
-        right.0 - origin.0,
-        right.1 - origin.1,
-        down.0 - origin.0,
-        down.1 - origin.1,
-        origin.0,
-        origin.1,
-    ))
+    Ok(markup::as_seen(source.geometry(page)?))
 }
 
 struct NewText<'a> {
@@ -189,6 +188,7 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
         }
         Edit::RemoveField { id } => fields::remove(doc, *id),
         Edit::Recognise => ocr::recognise(doc, source),
+        Edit::AddRevision { page, at, row } => revisions::add(doc, source, *page, *at, row),
         // These write the file their own way, in `apply`.
         Edit::Compress(_) | Edit::Sign { .. } => Ok(()),
         Edit::Rotate { pages, degrees } => pages
@@ -210,12 +210,20 @@ pub fn apply(bytes: &Arc<Vec<u8>>, edit: &Edit) -> Result<Vec<u8>> {
             certificate,
             password,
             reason,
+            role,
+            time,
+            picture,
+            size,
         } => {
             let identity = Identity::open(certificate, password)?;
             let place = sign::Place {
                 page: *page,
                 area: *area,
                 reason: reason.clone(),
+                role: role.clone(),
+                time: time.clone(),
+                picture: picture.clone(),
+                size: *size,
             };
             sign::sign(bytes, &identity, &place)
         }

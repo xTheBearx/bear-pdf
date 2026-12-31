@@ -18,6 +18,8 @@ pub struct DocInfo {
     pub pages: Vec<PageGeometry>,
     pub headings: Vec<Heading>,
     pub notes: Vec<Listed>,
+    /// The lettering size the file's stamps and signatures use, if it has any.
+    pub stamp_size: Option<f32>,
     pub fields: Vec<(usize, Field)>,
     pub signatures: Vec<Signature>,
     pub version: String,
@@ -44,9 +46,11 @@ impl DocInfo {
         let mut notes = Vec::new();
         let mut fields = Vec::new();
         let mut signatures = Vec::new();
+        let mut stamp_size = None;
         let loaded = bear_pdf_core::load(bytes);
         if let Ok(doc) = &loaded {
             signatures = verify::signatures(doc, bytes);
+            stamp_size = annotate::stamp_size(doc);
             for (page, &g) in pages.iter().enumerate() {
                 notes.extend(annotate::list(doc, g, page));
                 fields.extend(forms::list(doc, g, page).into_iter().map(|f| (page, f)));
@@ -59,6 +63,7 @@ impl DocInfo {
             source,
             pages,
             notes,
+            stamp_size,
             fields,
             signatures,
             lines: RefCell::default(),

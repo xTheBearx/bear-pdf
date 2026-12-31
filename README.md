@@ -9,7 +9,12 @@ A PDF viewer and editor for Linux, Windows and macOS.
 - **Pages:** reorder, rotate, delete, insert another PDF and extract pages.
 - **Forms:** fill in fields, and make text fields, tick boxes, round buttons and lists.
 - **Sign:** place a picture of your signature, or sign with a certificate (`.p12` or `.pfx`)
-  and see whether a file's signatures still hold.
+  and see whether a file's signatures still hold. Stamp your name, role and the time, with
+  an approval status if you like. A click uses a standard size, or by default the size already used in the
+  file, so that signers match each other; dragging sets your own.
+- **Redline:** revision clouds, strike-outs, comments, callouts, revision marks, a revision
+  table and measuring to scale. Each mark records who made it and when.
+- **Review:** filter the list of markups, export it as CSV, and publish a flattened copy.
 - **Scans:** recognise the text of pictured pages, so that it can be found and copied.
 - **Whole files:** compare two versions, reduce the size, set or remove a password, and do
   these to many files at once.
@@ -60,6 +65,11 @@ See [DEVELOPMENT.md](DEVELOPMENT.md).
   signer's certificate is to be trusted, and adds no timestamp from a time server.
 - Text recognition reads printed English and other Latin-alphabet text, with some mistakes,
   most often in small or faint print. Pages that already have text are left as they are.
+- A stamp records who says they signed; only a certificate signature can show it. A placed
+  stamp or markup cannot be moved or resized: remove it and place it again.
+- The scale for measuring is set for each open file and is not saved in it. The revision
+  table gains rows but its rows are not edited, except with Undo.
+- Stamps, comments and the revision table cover Western European letters only.
 - Comparing finds changed words, and pages that look different. It does not say what changed
   in a picture or drawing.
 - Pages are drawn by a young library; some unusual files may look different than elsewhere.

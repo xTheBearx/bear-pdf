@@ -39,7 +39,8 @@ fn reads_and_finds_words_where_they_are_drawn() {
     let bytes = file(&["Hello World", "Second page"]);
     assert_eq!(words(&bytes, 0), "Hello World");
     let lines = text::lines(text::letters(&source(&bytes), 0).unwrap());
-    let found = text::search(&lines, "world");
+    let found = text::search(&lines, "world", false);
+    assert!(text::search(&lines, "WoRlD", true).is_empty());
     assert_eq!(found.len(), 1);
     assert!((found[0].y1 - 145.6).abs() < 1.0, "{found:?}");
     assert!(has_ink(&bytes, 0, found[0]));

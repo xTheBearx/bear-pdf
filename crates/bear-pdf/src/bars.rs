@@ -7,7 +7,7 @@ use crate::command::{CMD, Command};
 use crate::theme::semibold;
 use crate::tools::View;
 use crate::widgets::underlined;
-use crate::{icons, toolbar, viewing};
+use crate::{find, icons, toolbar, viewing};
 
 fn bar(id: &'static str, height: f32, fill: egui::Color32) -> egui::Panel {
     egui::Panel::top(id).exact_size(height).frame(
@@ -149,37 +149,6 @@ pub fn tabs(app: &mut App, ui: &mut Ui) {
     });
 }
 
-fn find_field(app: &mut App, ui: &mut Ui) {
-    let field = egui::TextEdit::singleline(&mut app.find.query)
-        .hint_text(format!("Find  ({CMD}F)"))
-        .desired_width(160.0);
-    let response = ui.add(field);
-    if std::mem::take(&mut app.find.focus) {
-        response.request_focus();
-    }
-    if response.changed() && app.find.query.is_empty() {
-        app.find.hits.clear();
-    }
-    if !(response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
-        return;
-    }
-    response.request_focus();
-    let Some(tab) = app.tabs.get_mut(app.active) else {
-        return;
-    };
-    let wanted = (app.find.query.clone(), tab.id, tab.version);
-    if app.find.searched.as_ref() == Some(&wanted) && !app.find.hits.is_empty() {
-        // Enter again goes to the next place.
-        app.find.current = (app.find.current + 1) % app.find.hits.len();
-        tab.go_to(app.find.hits[app.find.current].0);
-        app.message = format!("{} of {} found", app.find.current + 1, app.find.hits.len());
-    } else if !app.find.query.is_empty() {
-        app.message = "◐ Searching…".to_string();
-        app.jobs
-            .find(tab.id, tab.info.source.clone(), app.find.query.clone());
-    }
-}
-
 pub fn page_bar(app: &mut App, ui: &mut Ui) {
     if app.tab().is_none() {
         return;
@@ -195,7 +164,7 @@ pub fn page_bar(app: &mut App, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             toolbar::view_commands(app, ui);
             ui.separator();
-            find_field(app, ui);
+            find::field(app, ui);
             if app.view != View::Pages {
                 toolbar::command(app, ui, Command::Extract);
             }

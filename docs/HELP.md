@@ -10,7 +10,7 @@ The things people do most.
 |---|---|
 | Open a file | `Ctrl+O`, or drop it on the window |
 | Save | `Ctrl+S` |
-| Find text | `Ctrl+F`, then Enter for the next place |
+| Find text | `Ctrl+F`, then Enter for the next place, `Shift+Enter` for the one before |
 | Select and copy | drag over the words, then `Ctrl+C` or right click |
 | Zoom | `Ctrl` and the mouse wheel |
 | Drag the page about | hold the middle mouse button |
@@ -26,6 +26,7 @@ The things people do most.
 ## Reading
 
 - Drag to select text. A double click takes a word, a triple click a line.
+- **Aa** beside the find field tells capitals apart.
 - To go to a page, type its number in the status bar. **Fit width** and **Fit page** beside it size
   the pages to the window.
 - `F11` shows the pages full screen. `Esc` comes back.

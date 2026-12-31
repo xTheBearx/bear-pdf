@@ -160,25 +160,27 @@ fn space_between(line: &Line, next: &Letter) -> Option<Letter> {
     })
 }
 
-/// The boxes of every place `query` stands on the page, ignoring case.
-pub fn search(lines: &[Line], query: &str) -> Vec<Rect> {
-    let needle: Vec<char> = query.chars().flat_map(char::to_lowercase).collect();
+/// The boxes of every place `query` stands on the page; `match_case` tells capitals apart.
+pub fn search(lines: &[Line], query: &str, match_case: bool) -> Vec<Rect> {
+    let fold = |c: char| -> Vec<char> {
+        if match_case {
+            vec![c]
+        } else {
+            c.to_lowercase().collect()
+        }
+    };
+    let needle: Vec<char> = query.chars().flat_map(fold).collect();
     if needle.is_empty() {
         return Vec::new();
     }
     let mut found = Vec::new();
     for line in lines {
-        // Each lowercase character with the letter it came from.
+        // Each character, folded as the words are, with the letter it came from.
         let hay: Vec<(char, usize)> = line
             .letters
             .iter()
             .enumerate()
-            .flat_map(|(i, l)| {
-                l.text
-                    .chars()
-                    .flat_map(char::to_lowercase)
-                    .map(move |c| (c, i))
-            })
+            .flat_map(|(i, l)| l.text.chars().flat_map(fold).map(move |c| (c, i)))
             .collect();
         for window in hay.windows(needle.len()) {
             if window.iter().map(|w| w.0).eq(needle.iter().copied()) {

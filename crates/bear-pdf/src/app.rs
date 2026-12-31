@@ -3,11 +3,11 @@
 use std::path::PathBuf;
 
 use bear_pdf_core::edit::Edit;
-use bear_pdf_core::geometry::Rect;
 
 use crate::command::{Command, KEYS};
 use crate::diagnostics;
 use crate::dialogs::Dialog;
+use crate::find::Find;
 use crate::helpview::{self, Help};
 use crate::jobs::{Done, Jobs, Pick};
 use crate::recent::Recent;
@@ -21,16 +21,6 @@ use crate::updates::{self, Updates};
 use crate::viewing::{self, PageBox};
 use crate::{bars, canvas, dialogs, menu, organize, print, props, recovery, side};
 use crate::{pick, start, typing};
-
-#[derive(Default)]
-pub struct Find {
-    pub query: String,
-    pub hits: Vec<(usize, Rect)>,
-    pub current: usize,
-    /// The words the hits belong to, and the tab and version searched.
-    pub searched: Option<(String, u64, u64)>,
-    pub focus: bool,
-}
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum SideTab {
@@ -139,8 +129,7 @@ impl App {
         if index != self.active && typing::commit(self) {
             self.active = index;
             self.tools.clear();
-            self.find.hits.clear();
-            self.find.searched = None;
+            self.find.forget();
         }
     }
 
@@ -480,8 +469,7 @@ impl App {
             self.active = self.active.saturating_sub(1);
         }
         self.tools.clear();
-        self.find.hits.clear();
-        self.find.searched = None;
+        self.find.forget();
     }
 
     fn keys(&mut self, ctx: &egui::Context) {

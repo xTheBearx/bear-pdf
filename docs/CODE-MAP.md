@@ -36,6 +36,7 @@
 | `crates/bear-pdf/src/dialogs.rs` | The questions and messages that stop the window until they are answered. |
 | `crates/bear-pdf/src/doc.rs` | What the window needs to know about one version of a file, read in the background. |
 | `crates/bear-pdf/src/extras.rs` | Commands for whole files: recognition, size, passwords, comparison and batches. |
+| `crates/bear-pdf/src/find.rs` | The find field: the words looked for, the places found and moving between them. |
 | `crates/bear-pdf/src/guard.rs` | Keeps a harmful file out of the window. Before a file is read here, a second copy of the |
 | `crates/bear-pdf/src/help.rs` | The help text, read from `docs/HELP.md`: a list of topics, each a few kinds of block. |
 | `crates/bear-pdf/src/helpview.rs` | The help tab: its contents and search at the left, the chosen topic beside them. |

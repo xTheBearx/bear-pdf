@@ -11,6 +11,7 @@ use crate::app::App;
 use crate::diagnostics;
 use crate::dialogs::Dialog;
 use crate::doc::DocInfo;
+use crate::find::Searched;
 use crate::jobs::{Done, Pick};
 use crate::pick;
 use crate::recovery;
@@ -66,7 +67,7 @@ impl App {
             }
             Done::Exported(result) => self.report(result, "✓ Done", "Not saved"),
             Done::Printed(result) => self.report(result, "✓ Sent to the printer", "Not printed"),
-            Done::Found { tab, query, hits } => self.found(tab, query, hits),
+            Done::Found { wanted, hits } => self.found(wanted, hits),
             Done::RunFound { tab, page, result } => match result {
                 Ok(run) if self.tab().is_some_and(|t| t.id == tab) => {
                     let text = run.text.clone();
@@ -239,11 +240,12 @@ impl App {
         }
     }
 
-    fn found(&mut self, tab: u64, query: String, hits: Vec<(usize, Rect)>) {
+    fn found(&mut self, wanted: Searched, hits: Vec<(usize, Rect)>) {
         let Some(t) = self.tabs.get_mut(self.active) else {
             return;
         };
-        if t.id != tab || query != self.find.query {
+        let (query, match_case, tab, _) = &wanted;
+        if t.id != *tab || *query != self.find.query || *match_case != self.find.match_case {
             return;
         }
         self.message = match hits.len() {
@@ -255,6 +257,6 @@ impl App {
         }
         self.find.hits = hits;
         self.find.current = 0;
-        self.find.searched = Some((query, t.id, t.version));
+        self.find.searched = Some(wanted);
     }
 }

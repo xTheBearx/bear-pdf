@@ -16,6 +16,7 @@ use bear_pdf_core::text;
 use bear_pdf_core::textedit::{self, Run};
 
 use crate::doc::DocInfo;
+use crate::find::Searched;
 use crate::guard;
 use crate::recovery;
 
@@ -86,8 +87,7 @@ pub enum Done {
         path: PathBuf,
     },
     Found {
-        tab: u64,
-        query: String,
+        wanted: Searched,
         hits: Vec<(usize, bear_pdf_core::geometry::Rect)>,
     },
     RunFound {
@@ -194,14 +194,15 @@ impl Jobs {
         });
     }
 
-    pub fn find(&self, tab: u64, source: Arc<Source>, query: String) {
+    pub fn find(&self, source: Arc<Source>, wanted: Searched) {
         self.spawn(move || {
             let mut hits = Vec::new();
             for page in 0..source.page_count() {
                 let lines = text::lines(text::letters(&source, page).unwrap_or_default());
-                hits.extend(text::search(&lines, &query).into_iter().map(|r| (page, r)));
+                let found = text::search(&lines, &wanted.0, wanted.1);
+                hits.extend(found.into_iter().map(|r| (page, r)));
             }
-            Done::Found { tab, query, hits }
+            Done::Found { wanted, hits }
         });
     }
 

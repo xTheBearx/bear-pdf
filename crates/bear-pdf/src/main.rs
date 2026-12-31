@@ -11,6 +11,7 @@ mod diagnostics;
 mod dialogs;
 mod doc;
 mod extras;
+mod find;
 mod guard;
 mod help;
 mod helpview;

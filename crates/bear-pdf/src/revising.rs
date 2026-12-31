@@ -17,7 +17,7 @@ pub fn body(ui: &mut Ui, rows: &mut Vec<Row>) {
         for (i, row) in rows.iter_mut().enumerate() {
             ui.horizontal(|ui| {
                 cell(ui, &mut row.revision, 34.0, "Rev");
-                cell(ui, &mut row.date, 76.0, "Date");
+                cell(ui, &mut row.date, 90.0, "Date");
                 cell(ui, &mut row.by, 40.0, "By");
                 cell(ui, &mut row.description, 170.0, "What changed");
                 if ui.button("×").on_hover_text("Remove this row").clicked() {

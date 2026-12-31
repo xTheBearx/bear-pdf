@@ -66,7 +66,8 @@ revision marks, a revision table and measuring.
 - Click or drag a mark to move it. Drag its squares to change its size or ends.
 - Press `Delete` to remove the chosen mark.
 - While typing on the page, click elsewhere or press `Ctrl+Enter` to keep the words; Esc drops them.
-- To measure, set the scale of the drawing first.
+- To measure, set the scale of the drawing first. The scale is saved with the file.
+- **Edit the table…**, beside the revision table tool, changes or removes rows.
 
 ## Pages
 

@@ -88,8 +88,8 @@ See [DEVELOPMENT.md](DEVELOPMENT.md).
 - Text recognition reads printed English and other Latin-alphabet text, with some mistakes,
   most often in small or faint print. Pages that already have text are left as they are.
 - A stamp records who says they signed; only a certificate signature can show it.
-- The scale for measuring is set for each open file and is not saved in it. The revision
-  table gains rows but its rows are not edited, except with Undo.
+- The scale for measuring is saved in the file, and Bear PDF reads it back; other programs
+  do not. In a signed or read-only file it lasts until the file is closed.
 - Stamps, comments and the revision table cover Western European letters only.
 - Comparing finds changed words, and pages that look different. It does not say what changed
   in a picture or drawing.

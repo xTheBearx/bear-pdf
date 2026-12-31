@@ -106,13 +106,17 @@ fn contents(help: &mut Help, ui: &mut Ui, topics: &[Topic]) {
     if !found.contains(&help.topic) {
         help.topic = found[0];
     }
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        for i in found {
-            let on = i == help.topic;
-            if ui.selectable_label(on, &topics[i].title).clicked() {
-                help.topic = i;
+    let list = egui::ScrollArea::vertical().auto_shrink(false);
+    list.show(ui, |ui| {
+        // Each row is as wide as the list, to click and to light up.
+        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+            for i in found {
+                let on = i == help.topic;
+                if ui.selectable_label(on, &topics[i].title).clicked() {
+                    help.topic = i;
+                }
             }
-        }
+        });
     });
 }
 

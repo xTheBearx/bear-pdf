@@ -15,6 +15,8 @@ pub struct Help {
     pub shown: bool,
     topic: usize,
     search: String,
+    /// How much larger than usual the text is, as a part more or less: 0 is as usual.
+    larger: f32,
 }
 
 impl Help {
@@ -27,14 +29,14 @@ impl Help {
 
 const BODY: f32 = 12.0;
 
-fn line(ui: &mut Ui, p: &Palette, text: &str) {
+fn line(ui: &mut Ui, p: &Palette, size: f32, text: &str) {
     let mut job = LayoutJob::default();
     job.wrap.max_width = ui.available_width();
     for (style, words) in help::pieces(text) {
         let (font, color, background) = match style {
-            Style::Plain => (FontId::proportional(BODY), p.text, Color32::TRANSPARENT),
-            Style::Bold => (semibold(BODY), p.text, Color32::TRANSPARENT),
-            Style::Key => (FontId::monospace(BODY), p.text, p.chrome),
+            Style::Plain => (FontId::proportional(size), p.text, Color32::TRANSPARENT),
+            Style::Bold => (semibold(size), p.text, Color32::TRANSPARENT),
+            Style::Key => (FontId::monospace(size), p.text, p.chrome),
         };
         let format = TextFormat {
             font_id: font,
@@ -51,7 +53,7 @@ fn line(ui: &mut Ui, p: &Palette, text: &str) {
     ui.label(job);
 }
 
-fn table(ui: &mut Ui, p: &Palette, name: usize, rows: &[Vec<String>]) {
+fn table(ui: &mut Ui, p: &Palette, size: f32, name: usize, rows: &[Vec<String>]) {
     let left = ui.available_width() * 0.35;
     egui::Grid::new(("help table", name))
         .striped(true)
@@ -61,32 +63,43 @@ fn table(ui: &mut Ui, p: &Palette, name: usize, rows: &[Vec<String>]) {
             // The column names say nothing that the rows do not.
             for row in rows.iter().skip(1) {
                 for cell in row {
-                    line(ui, p, cell);
+                    line(ui, p, size, cell);
                 }
                 ui.end_row();
             }
         });
 }
 
-fn topic_page(ui: &mut Ui, p: &Palette, topic: &Topic) {
-    ui.label(RichText::new(&topic.title).font(semibold(20.0)));
+fn topic_page(ui: &mut Ui, p: &Palette, zoom: f32, topic: &Topic) {
+    let size = BODY * zoom;
+    ui.label(RichText::new(&topic.title).font(semibold(20.0 * zoom)));
     for (i, block) in topic.blocks.iter().enumerate() {
         ui.add_space(6.0);
         match block {
             Block::Heading(title) => {
                 ui.add_space(8.0);
-                ui.label(RichText::new(title).font(semibold(BODY)));
+                ui.label(RichText::new(title).font(semibold(size)));
             }
-            Block::Words(words) => line(ui, p, words),
+            Block::Words(words) => line(ui, p, size, words),
             Block::Item(mark, words) => {
                 ui.horizontal_top(|ui| {
-                    ui.add_sized(vec2(18.0, 18.0), egui::Label::new(mark));
-                    ui.vertical(|ui| line(ui, p, words));
+                    let mark = egui::Label::new(RichText::new(mark).size(size));
+                    ui.add_sized(vec2(18.0, 18.0) * zoom, mark);
+                    ui.vertical(|ui| line(ui, p, size, words));
                 });
             }
-            Block::Table(rows) => table(ui, p, i, rows),
+            Block::Table(rows) => table(ui, p, size, i, rows),
         }
     }
+}
+
+/// Ctrl and the wheel over the text make it larger or smaller, as they do the pages.
+fn wheel(help: &mut Help, ui: &Ui) -> f32 {
+    let delta = ui.input(|i| i.zoom_delta());
+    if delta != 1.0 && ui.rect_contains_pointer(ui.max_rect()) {
+        help.larger = ((1.0 + help.larger) * delta).clamp(0.75, 3.0) - 1.0;
+    }
+    1.0 + help.larger
 }
 
 /// The search field and the topics that hold what is typed in it.
@@ -106,13 +119,17 @@ fn contents(help: &mut Help, ui: &mut Ui, topics: &[Topic]) {
     if !found.contains(&help.topic) {
         help.topic = found[0];
     }
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        for i in found {
-            let on = i == help.topic;
-            if ui.selectable_label(on, &topics[i].title).clicked() {
-                help.topic = i;
+    let list = egui::ScrollArea::vertical().auto_shrink(false);
+    list.show(ui, |ui| {
+        // Each row is as wide as the list, to click and to light up.
+        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+            for i in found {
+                let on = i == help.topic;
+                if ui.selectable_label(on, &topics[i].title).clicked() {
+                    help.topic = i;
+                }
             }
-        }
+        });
     });
 }
 
@@ -129,12 +146,14 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         .fill(p.window)
         .inner_margin(Margin::symmetric(48, 24));
     egui::CentralPanel::default().frame(fill).show(ui, |ui| {
+        let zoom = wheel(&mut app.help, ui);
         // Each topic starts at its top.
         let page = egui::ScrollArea::vertical().id_salt(app.help.topic);
         page.auto_shrink(false).show(ui, |ui| {
-            ui.set_max_width(760.0);
+            // Never wider than the window, so that large text wraps inside it.
+            ui.set_max_width(ui.available_width().min(760.0 * zoom));
             if let Some(topic) = topics.get(app.help.topic) {
-                topic_page(ui, &p, topic);
+                topic_page(ui, &p, zoom, topic);
             }
         });
     });

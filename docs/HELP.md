@@ -12,7 +12,7 @@ The things people do most.
 | Save | `Ctrl+S` |
 | Find text | `Ctrl+F`, then Enter for the next place, `Shift+Enter` for the one before |
 | Select and copy | drag over the words, then `Ctrl+C` or right click |
-| Zoom | `Ctrl` and the mouse wheel |
+| Zoom the pages, or the help text | `Ctrl` and the mouse wheel |
 | Drag the page about | hold the middle mouse button |
 | Undo | `Ctrl+Z` |
 

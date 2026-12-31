@@ -89,6 +89,8 @@ pub fn start(app: &mut App, form: SplitForm) {
     let bytes = tab.history.current().clone();
     let password = tab.password.clone();
     let watch = app.watch(app.jobs.ctx(), "Splitting", "file");
+    watch.starts_after_asking();
+    app.message = "◐ Choose a folder for the new files…".to_string();
     app.jobs.spawn(move || {
         let running = Running(watch);
         let Some(folder) = rfd::FileDialog::new().pick_folder() else {

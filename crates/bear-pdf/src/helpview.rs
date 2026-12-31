@@ -17,7 +17,7 @@ pub struct Help {
     search: String,
 }
 
-const BODY: f32 = 14.0;
+const BODY: f32 = 12.0;
 
 fn line(ui: &mut Ui, p: &Palette, text: &str) {
     let mut job = LayoutJob::default();
@@ -26,7 +26,7 @@ fn line(ui: &mut Ui, p: &Palette, text: &str) {
         let (font, color, background) = match style {
             Style::Plain => (FontId::proportional(BODY), p.text, Color32::TRANSPARENT),
             Style::Bold => (semibold(BODY), p.text, Color32::TRANSPARENT),
-            Style::Key => (FontId::monospace(BODY - 1.0), p.text, p.chrome),
+            Style::Key => (FontId::monospace(BODY), p.text, p.chrome),
         };
         let format = TextFormat {
             font_id: font,
@@ -61,13 +61,13 @@ fn table(ui: &mut Ui, p: &Palette, name: usize, rows: &[Vec<String>]) {
 }
 
 fn topic_page(ui: &mut Ui, p: &Palette, topic: &Topic) {
-    ui.label(RichText::new(&topic.title).font(semibold(22.0)));
+    ui.label(RichText::new(&topic.title).font(semibold(20.0)));
     for (i, block) in topic.blocks.iter().enumerate() {
         ui.add_space(6.0);
         match block {
             Block::Heading(title) => {
                 ui.add_space(8.0);
-                ui.label(RichText::new(title).font(semibold(15.0)));
+                ui.label(RichText::new(title).font(semibold(BODY)));
             }
             Block::Words(words) => line(ui, p, words),
             Block::Item(mark, words) => {

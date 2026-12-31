@@ -64,6 +64,7 @@
 | `crates/bear-pdf/src/redline.rs` | The redline tools: who is marking up, stamps, revisions and measuring. |
 | `crates/bear-pdf/src/render_cache.rs` | Draws pages on a thread of its own and keeps the pictures on the graphics card. |
 | `crates/bear-pdf/src/results.rs` | Takes in what the background jobs finished: files read, changes made, things saved. |
+| `crates/bear-pdf/src/revising.rs` | The dialog that changes the rows of the revision table. |
 | `crates/bear-pdf/src/search.rs` | Command search (Ctrl+K): every command of the menus, found by its words. |
 | `crates/bear-pdf/src/select.rs` | Selecting text by dragging over it, for copying, highlighting and striking out. |
 | `crates/bear-pdf/src/sheets.rs` | The dialogs with things to fill in: passwords, file size and batches. |
@@ -116,6 +117,7 @@
 | `crates/bear-pdf-core/src/redact.rs` | Removes what lies under marked areas, for good. |
 | `crates/bear-pdf-core/src/render.rs` | Draws pages into pixels with `hayro`. |
 | `crates/bear-pdf-core/src/revisions.rs` | The revision table: one on the drawing, gaining a row for each revision. |
+| `crates/bear-pdf-core/src/scale.rs` | The measuring scale, kept in the file so that lengths read the same the next time. |
 | `crates/bear-pdf-core/src/shape.rs` | The geometry of a mark: what it covers, where it can be taken hold of, and how it changes |
 | `crates/bear-pdf-core/src/sign.rs` | Signs a file with a certificate. The signature is added after the file's own bytes, so |
 | `crates/bear-pdf-core/src/split.rs` | Which pages go into each part when one file is split into several. |

@@ -109,32 +109,39 @@ fn drawing(at: Point, rows: &[Row]) -> Result<(Rect, String)> {
     Ok((area, out))
 }
 
-/// Appends a row to the file's table, or starts the table with its top left at `at`.
-pub fn add(doc: &mut Document, source: &Source, page: usize, at: Point, row: &Row) -> Result<()> {
+fn whole(row: &Row) -> Result<()> {
     if row.revision.trim().is_empty() || row.description.trim().is_empty() {
         return Err(Error::Refused(
             "Give the revision a number and a description.",
         ));
     }
-    let existing = find(doc);
-    let (page, at, mut rows) = match existing {
-        Some((page, id)) => {
-            let table = doc.get_dictionary(id)?;
-            let values: Vec<f32> = array_at(doc, table, b"Rect")
-                .iter()
-                .filter_map(|o| o.as_float().ok())
-                .collect();
-            let values: [f32; 4] = values
-                .try_into()
-                .map_err(|_| Error::Refused("The revision table has no place on its page."))?;
-            let place = source.geometry(page)?.rect_to_view(values);
-            (page, Point::new(place.x0, place.y0), rows_of(doc, table))
-        }
-        None => (page, at, Vec::new()),
-    };
-    rows.push(row.clone());
+    Ok(())
+}
+
+/// Where the top left of the table is on its page.
+fn place(doc: &Document, source: &Source, page: usize, id: ObjectId) -> Result<Point> {
+    let table = doc.get_dictionary(id)?;
+    let values: Vec<f32> = array_at(doc, table, b"Rect")
+        .iter()
+        .filter_map(|o| o.as_float().ok())
+        .collect();
+    let values: [f32; 4] = values
+        .try_into()
+        .map_err(|_| Error::Refused("The revision table has no place on its page."))?;
+    let place = source.geometry(page)?.rect_to_view(values);
+    Ok(Point::new(place.x0, place.y0))
+}
+
+/// The table's annotation, drawn with `rows` with its top left at `at`.
+fn drawn(
+    doc: &mut Document,
+    source: &Source,
+    page: usize,
+    at: Point,
+    rows: &[Row],
+) -> Result<Dictionary> {
     let g = source.geometry(page)?;
-    let (area, commands) = drawing(at, &rows)?;
+    let (area, commands) = drawing(at, rows)?;
     let bounds = g.rect_to_file(area);
     let resources = dictionary! { "Font" => dictionary! { "Helv" => helvetica(doc) } };
     let look = appearance::form(doc, bounds, resources, as_seen(g) + &commands);
@@ -143,21 +150,55 @@ pub fn add(doc: &mut Document, source: &Source, page: usize, at: Point, row: &Ro
         .map(|r| r.cells().map(lopdf::text_string).to_vec().into())
         .collect();
     let contents: Vec<String> = rows.iter().map(|r| r.cells().join(" · ")).collect();
-    let target = page_id(doc, page)?;
+    let by = rows.last().map(|r| r.by.as_str()).unwrap_or_default();
     let mut table = dictionary! {
-        "Type" => "Annot", "Subtype" => "Stamp", "F" => 4, "P" => target,
+        "Type" => "Annot", "Subtype" => "Stamp", "F" => 4, "P" => page_id(doc, page)?,
         "Subj" => lopdf::text_string("Revision table"),
-        "T" => lopdf::text_string(&row.by),
+        "T" => lopdf::text_string(by),
         "Contents" => lopdf::text_string(&contents.join("\n")),
         "Rect" => numbers(&bounds),
         "AP" => dictionary! { "N" => look },
     };
     table.set("BearRows", kept);
+    Ok(table)
+}
+
+/// Appends a row to the file's table, or starts the table with its top left at `at`.
+pub fn add(doc: &mut Document, source: &Source, page: usize, at: Point, row: &Row) -> Result<()> {
+    whole(row)?;
+    let existing = find(doc);
+    let (page, at, mut rows) = match existing {
+        Some((page, id)) => {
+            let rows = rows_of(doc, doc.get_dictionary(id)?);
+            (page, place(doc, source, page, id)?, rows)
+        }
+        None => (page, at, Vec::new()),
+    };
+    rows.push(row.clone());
+    let table = drawn(doc, source, page, at, &rows)?;
     match existing {
         Some((_, id)) => {
             *doc.get_dictionary_mut(id)? = table;
             Ok(())
         }
-        None => annotate::attach(doc, target, table),
+        None => annotate::attach(doc, page_id(doc, page)?, table),
     }
+}
+
+/// Puts `rows` in the table in place of those it has; with none, the table is taken away.
+pub fn set(doc: &mut Document, source: &Source, rows: &[Row]) -> Result<()> {
+    rows.iter().try_for_each(whole)?;
+    let (page, id) = find(doc).ok_or(Error::Refused("This file has no revision table."))?;
+    if rows.is_empty() {
+        let target = page_id(doc, page)?;
+        let mut annots = array_at(doc, doc.get_dictionary(target)?, b"Annots");
+        annots.retain(|a| a.as_reference().ok() != Some(id));
+        doc.get_dictionary_mut(target)?.set("Annots", annots);
+        doc.delete_object(id);
+        return Ok(());
+    }
+    let at = place(doc, source, page, id)?;
+    let table = drawn(doc, source, page, at, rows)?;
+    *doc.get_dictionary_mut(id)? = table;
+    Ok(())
 }

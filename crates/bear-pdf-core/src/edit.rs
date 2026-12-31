@@ -17,7 +17,7 @@ use crate::revisions::{self, Row};
 use crate::stamping::{Numbering, Watermark};
 use crate::{
     Error, Result, Step, details, forms, images, markup, merge, ocr, outline, pages, paging,
-    redact, sign, stamping, textedit,
+    redact, scale, sign, stamping, textedit,
 };
 
 #[derive(Debug, Clone)]
@@ -88,6 +88,15 @@ pub enum Edit {
         id: ObjectId,
     },
     /// Adds a row to the file's revision table, making the table at `at` if it has none.
+    /// The revision table's rows, in place of those it has. None takes the table away.
+    SetRevisions {
+        rows: Vec<Row>,
+    },
+    /// The measuring scale the file keeps.
+    SetScale {
+        per_unit: f32,
+        unit: String,
+    },
     AddRevision {
         page: usize,
         at: Point,
@@ -279,6 +288,8 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Resul
         Edit::AddBookmark { .. }
         | Edit::RenameBookmark { .. }
         | Edit::RemoveBookmark { .. }
+        | Edit::SetRevisions { .. }
+        | Edit::SetScale { .. }
         | Edit::PageNumbers(_)
         | Edit::Watermark(_)
         | Edit::Crop { .. }
@@ -311,6 +322,8 @@ fn lay_out(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
             width,
             height,
         } => paging::resize(doc, source, pages, *width, *height),
+        Edit::SetRevisions { rows } => revisions::set(doc, source, rows),
+        Edit::SetScale { per_unit, unit } => scale::set(doc, *per_unit, unit),
         _ => Ok(()),
     }
 }

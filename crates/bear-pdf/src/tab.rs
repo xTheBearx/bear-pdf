@@ -43,11 +43,17 @@ pub struct Tab {
     pub changes: Option<Vec<Change>>,
     /// The person has agreed to changes that end the signatures' validity.
     pub may_break: bool,
-    /// Points on the page to a unit of the drawing, and the unit, for measuring.
+    /// Points on the page to a unit of the drawing, and the unit, for measuring. Set here
+    /// only where the file cannot keep it.
     pub scale: Option<(f32, String)>,
 }
 
 impl Tab {
+    /// The measuring scale in use.
+    pub fn measure(&self) -> Option<&(f32, String)> {
+        self.scale.as_ref().or(self.info.scale.as_ref())
+    }
+
     pub fn new(id: u64, path: PathBuf, bytes: Bytes, info: DocInfo) -> Self {
         Self {
             id,

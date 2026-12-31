@@ -10,12 +10,14 @@ use bear_pdf_core::compress::Level;
 use bear_pdf_core::edit::{self, Edit};
 use bear_pdf_core::fields::{NewField, NewKind};
 use bear_pdf_core::forms;
-use bear_pdf_core::geometry::Rect;
+use bear_pdf_core::geometry::{Point, Rect};
 use bear_pdf_core::protect::{self, Protection, Right};
+use bear_pdf_core::revisions::Row;
 use bear_pdf_core::stamping::{self, Numbering, Watermark};
 use bear_pdf_core::verify::{self, State};
 use bear_pdf_core::{Error, load};
 use bear_pdf_core::{details, export, outline, pictures, publish};
+use bear_pdf_core::{revisions, scale};
 use common::{Bytes, file, holds, source, words};
 
 fn done(bytes: &Bytes, edit: Edit) -> Bytes {
@@ -432,4 +434,36 @@ fn a_password_keeps_its_limits() {
     assert_eq!(lifted.owner.as_deref(), Some("lift"));
     let again = protect::protect(&protect::unlock(&locked, "open").unwrap(), &found).unwrap();
     assert!(!protect::opened(&again, "open").allows(Right::Copy));
+}
+
+#[test]
+fn the_scale_and_revision_rows_can_be_changed() {
+    let row = |revision: &str| Row {
+        revision: revision.to_string(),
+        date: "2026-01-02".to_string(),
+        by: "AB".to_string(),
+        description: "Moved the hole".to_string(),
+    };
+    let scaled = done(
+        &file(&["one"]),
+        Edit::SetScale {
+            per_unit: 2.5,
+            unit: "mm".to_string(),
+        },
+    );
+    let kept = scale::read(&load(&scaled).unwrap());
+    assert_eq!(kept, Some((2.5, "mm".to_string())));
+    let started = done(
+        &scaled,
+        Edit::AddRevision {
+            page: 0,
+            at: Point::new(20.0, 20.0),
+            row: row("A"),
+        },
+    );
+    let both = vec![row("A"), row("B")];
+    let changed = done(&started, Edit::SetRevisions { rows: both.clone() });
+    assert_eq!(revisions::rows(&load(&changed).unwrap()), both);
+    let gone = done(&changed, Edit::SetRevisions { rows: Vec::new() });
+    assert!(revisions::rows(&load(&gone).unwrap()).is_empty());
 }

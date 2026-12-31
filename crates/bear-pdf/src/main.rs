@@ -38,6 +38,7 @@ mod recovery;
 mod redline;
 mod render_cache;
 mod results;
+mod revising;
 mod search;
 mod select;
 mod sheets;

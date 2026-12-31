@@ -36,6 +36,7 @@ pub mod publish;
 mod redact;
 pub mod render;
 pub mod revisions;
+pub mod scale;
 pub mod shape;
 mod sign;
 pub mod split;

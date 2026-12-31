@@ -6,6 +6,7 @@ use bear_pdf_core::batch::Action;
 use bear_pdf_core::compress::Level;
 use bear_pdf_core::edit::Edit;
 use bear_pdf_core::protect::Protection;
+use bear_pdf_core::revisions::Row;
 use egui::{Button, TextEdit, Ui};
 
 use crate::app::App;
@@ -16,6 +17,7 @@ use crate::imaging;
 use crate::jobs::Pick;
 use crate::marking::{self, MarkForm};
 use crate::protecting::{self, ProtectForm};
+use crate::revising;
 use crate::splitting::{self, SplitForm};
 use crate::widgets::{Look, bar_button};
 
@@ -36,6 +38,7 @@ pub enum Sheet {
     Mark(Box<MarkForm>),
     FromPictures,
     Bookmark(BookmarkForm),
+    Revisions(Vec<Row>),
     /// What the file says about itself, and whether it may be taken out.
     Details(Vec<(&'static str, String)>, bool),
     Note(&'static str, String),
@@ -167,6 +170,10 @@ impl Sheet {
                 Some(_) => ("Rename bookmark", "The new name:".to_string()),
                 None => ("Add bookmark", format!("To page {}.", form.page + 1)),
             },
+            Sheet::Revisions(_) => (
+                "Revision table",
+                "Each revision has a number, a date, who made it and what changed.".to_string(),
+            ),
             Sheet::Note(title, text) => (title, text.clone()),
         }
     }
@@ -199,6 +206,7 @@ impl Sheet {
                 &[(Yes, "Rename"), (Cancel, "Cancel")]
             }
             Sheet::Bookmark(_) => &[(Yes, "Add"), (Cancel, "Cancel")],
+            Sheet::Revisions(_) => &[(Yes, "Save table"), (Cancel, "Cancel")],
         }
     }
 }
@@ -293,6 +301,7 @@ pub fn body(app: &mut App, ui: &mut Ui, sheet: &mut Sheet) {
         Sheet::Mark(form) => marking::body(app, ui, form),
         Sheet::FromPictures => imaging::body(app, ui),
         Sheet::Bookmark(form) => bookmarks::body(ui, form),
+        Sheet::Revisions(rows) => revising::body(ui, rows),
         Sheet::Details(details, _) => exporting::details_body(ui, details),
         Sheet::Reduce | Sheet::Note(..) => {}
     }
@@ -322,6 +331,7 @@ pub fn answer(app: &mut App, sheet: Sheet, answer: Answer) {
         Sheet::Mark(form) => app.apply(form.edit()),
         Sheet::FromPictures => imaging::start(app),
         Sheet::Bookmark(form) => app.apply(form.edit()),
+        Sheet::Revisions(rows) => app.apply(Edit::SetRevisions { rows }),
         Sheet::Details(..) => app.apply(Edit::RemoveDetails),
         Sheet::Note(..) => {}
     }

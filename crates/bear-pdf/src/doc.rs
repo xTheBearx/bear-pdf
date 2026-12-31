@@ -11,6 +11,7 @@ use bear_pdf_core::history::Bytes;
 use bear_pdf_core::links::{self, Link};
 use bear_pdf_core::outline::{self, Heading};
 use bear_pdf_core::render::Source;
+use bear_pdf_core::revisions::Row;
 use bear_pdf_core::text::{self, Line};
 use bear_pdf_core::verify::{self, Signature};
 
@@ -21,6 +22,10 @@ pub struct DocInfo {
     pub notes: Vec<Listed>,
     /// The lettering size the file's stamps and signatures use, if it has any.
     pub stamp_size: Option<f32>,
+    /// The measuring scale the file keeps.
+    pub scale: Option<(f32, String)>,
+    /// The rows of the file's revision table.
+    pub revisions: Vec<Row>,
     pub fields: Vec<(usize, Field)>,
     pub signatures: Vec<Signature>,
     pub links: Vec<(usize, Link)>,
@@ -53,11 +58,14 @@ impl DocInfo {
         let mut stamp_size = None;
         let mut found = Vec::new();
         let mut details = Vec::new();
+        let (mut scale, mut revisions) = (None, Vec::new());
         let loaded = bear_pdf_core::load(bytes);
         if let Ok(doc) = &loaded {
             signatures = verify::signatures(doc, bytes);
             stamp_size = annotate::stamp_size(doc);
             details = bear_pdf_core::details::read(doc);
+            scale = bear_pdf_core::scale::read(doc);
+            revisions = bear_pdf_core::revisions::rows(doc);
             let numbers = links::page_numbers(doc);
             for (page, &g) in pages.iter().enumerate() {
                 let on_page = links::list(doc, g, page, &numbers);
@@ -74,6 +82,8 @@ impl DocInfo {
             pages,
             notes,
             stamp_size,
+            scale,
+            revisions,
             fields,
             signatures,
             links: found,

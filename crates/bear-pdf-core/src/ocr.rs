@@ -8,7 +8,7 @@ use lopdf::Document;
 use crate::appearance::{helvetica, hex, text_width, win_ansi};
 use crate::pdf::{add_resource, draw_on_page, page_id};
 use crate::render::Source;
-use crate::{Error, Result, edit, text};
+use crate::{Error, Result, Step, edit, text};
 
 const DETECTION: &[u8] = include_bytes!("../../../assets/ocr/text-detection.onnx");
 const RECOGNITION: &[u8] = include_bytes!("../../../assets/ocr/text-recognition.onnx");
@@ -98,10 +98,14 @@ fn write(doc: &mut Document, source: &Source, page: usize, words: &[Word]) -> Re
 }
 
 /// Adds the words of every page that has none. Refused if no page gained any.
-pub fn recognise(doc: &mut Document, source: &Source) -> Result<()> {
+pub fn recognise(doc: &mut Document, source: &Source, step: Step) -> Result<()> {
     let engine = engine()?;
     let mut added = false;
-    for page in 0..source.page_count() {
+    let count = source.page_count();
+    for page in 0..count {
+        if !step(page, count) {
+            return Err(Error::Cancelled);
+        }
         if !text::letters(source, page)?.is_empty() {
             continue;
         }

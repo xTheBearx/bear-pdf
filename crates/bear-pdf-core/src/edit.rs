@@ -14,7 +14,9 @@ use crate::geometry::{Point, Rect};
 use crate::pdf::{add_resource, draw_on_page, load, page_id, save};
 use crate::render::Source;
 use crate::revisions::{self, Row};
-use crate::{Error, Result, forms, images, markup, merge, ocr, pages, redact, sign, textedit};
+use crate::{
+    Error, Result, Step, forms, images, markup, merge, ocr, pages, redact, sign, textedit,
+};
 
 #[derive(Debug, Clone)]
 pub enum Edit {
@@ -197,7 +199,7 @@ fn change_mark(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
     }
 }
 
-fn change(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
+fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Result<()> {
     match edit {
         Edit::Annotate { page, annotation } => {
             annotate::add(doc, source.geometry(*page)?, *page, annotation)
@@ -236,7 +238,7 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
             fields::add(doc, source.geometry(*page)?, *page, *area, field)
         }
         Edit::RemoveField { id } => fields::remove(doc, *id),
-        Edit::Recognise => ocr::recognise(doc, source),
+        Edit::Recognise => ocr::recognise(doc, source, step),
         Edit::AddRevision { page, at, row } => revisions::add(doc, source, *page, *at, row),
         // These write the file their own way, in `apply`.
         Edit::Compress(_) | Edit::Sign { .. } => Ok(()),
@@ -251,6 +253,11 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
 
 /// The file's bytes after `edit`. The input is left as it was.
 pub fn apply(bytes: &Arc<Vec<u8>>, edit: &Edit) -> Result<Vec<u8>> {
+    apply_watched(bytes, edit, &|_, _| true)
+}
+
+/// As [`apply`], telling `step` how far a long change has got and stopping when it says so.
+pub fn apply_watched(bytes: &Arc<Vec<u8>>, edit: &Edit, step: Step) -> Result<Vec<u8>> {
     match edit {
         Edit::Compress(level) => compress::compress(bytes, *level),
         Edit::Sign {
@@ -279,7 +286,7 @@ pub fn apply(bytes: &Arc<Vec<u8>>, edit: &Edit) -> Result<Vec<u8>> {
         _ => {
             let mut doc = load(bytes)?;
             let source = Source::new(bytes.clone())?;
-            change(&mut doc, &source, edit)?;
+            change(&mut doc, &source, edit, step)?;
             save(doc)
         }
     }

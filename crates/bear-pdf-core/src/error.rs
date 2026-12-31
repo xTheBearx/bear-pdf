@@ -17,6 +17,8 @@ pub enum Error {
     NotEditable(&'static str),
     #[error("{0}")]
     Refused(&'static str),
+    #[error("Cancelled.")]
+    Cancelled,
     #[error("The picture could not be read: {0}")]
     Image(#[from] image::ImageError),
     #[error("The PDF could not be changed: {0}")]

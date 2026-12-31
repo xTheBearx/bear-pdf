@@ -26,6 +26,7 @@ mod organize;
 mod panels;
 mod pick;
 mod print;
+mod progress;
 mod props;
 mod recent;
 mod recovery;

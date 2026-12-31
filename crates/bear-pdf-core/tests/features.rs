@@ -131,10 +131,14 @@ fn fields_are_made_filled_and_removed() {
 fn comparison_names_the_words_that_changed() {
     let old = file(&["The price is ten pounds", "Same page"]);
     let new = file(&["The price is twelve pounds", "Same page"]);
-    let changes = compare::compare(&old, &new).unwrap();
+    let changes = compare::compare(&old, &new, &|_, _| true).unwrap();
     let found: Vec<_> = changes.iter().map(|c| (c.kind, c.words.as_str())).collect();
     assert_eq!(found, [(Kind::Removed, "ten"), (Kind::Added, "twelve")]);
-    assert!(compare::compare(&old, &old).unwrap().is_empty());
+    assert!(
+        compare::compare(&old, &old, &|_, _| true)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 fn signed(bytes: &Bytes, certificate: &[u8]) -> Bytes {
@@ -235,13 +239,17 @@ fn recognition_finds_the_words_of_a_picture() {
         "{text:?}"
     );
     assert!(edit::apply(&read, &Edit::Recognise).is_err());
+
+    // A person's Cancel stops the reading.
+    let stopped = edit::apply_watched(&scan, &Edit::Recognise, &|_, _| false);
+    assert!(matches!(stopped, Err(bear_pdf_core::Error::Cancelled)));
 }
 
 #[test]
 fn batches_act_and_join() {
     let one = file(&["One"]);
-    let locked = batch::run(one.to_vec(), &Action::Protect("pw".into())).unwrap();
-    let open = batch::run(locked, &Action::Unprotect("pw".into())).unwrap();
+    let locked = batch::run(one.to_vec(), &Action::Protect("pw".into()), &|_, _| true).unwrap();
+    let open = batch::run(locked, &Action::Unprotect("pw".into()), &|_, _| true).unwrap();
     assert_eq!(words(&Arc::new(open), 0), "One");
     let joined = batch::join(vec![one.to_vec(), file(&["Two"]).to_vec()]).unwrap();
     assert_eq!(words(&Arc::new(joined), 1), "Two");

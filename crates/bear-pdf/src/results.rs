@@ -28,7 +28,10 @@ impl App {
                 recovered,
                 password,
             } => self.opened(path, result, recovered, password),
-            done @ (Done::Locked { .. } | Done::Compared { .. } | Done::Batched(_)) => {
+            done @ (Done::Locked { .. }
+            | Done::Compared { .. }
+            | Done::Batched(..)
+            | Done::Cancelled) => {
                 self.take_file_done(done);
             }
             Done::Changed {
@@ -65,7 +68,7 @@ impl App {
                 let password = self.tab().and_then(|t| t.password.clone());
                 self.jobs.export(bytes, pages, path, password);
             }
-            Done::Exported(result) => self.report(result, "✓ Done", "Not saved"),
+            Done::Exported(result) => self.exported(result),
             Done::Printed(result) => self.report(result, "✓ Sent to the printer", "Not printed"),
             Done::Found { wanted, hits } => self.found(wanted, hits),
             Done::RunFound { tab, page, result } => match result {
@@ -84,11 +87,19 @@ impl App {
         match done {
             Done::Locked { path, from, wrong } => self.locked.push((path, from, wrong)),
             Done::Compared { tab, result } => self.compared(tab, result),
-            Done::Batched(report) => {
-                self.message = "✓ Done".to_string();
+            Done::Cancelled => self.message = "Ready".to_string(),
+            Done::Batched(report, folder) => {
+                self.wrote("✓ Done", folder);
                 self.dialog = Some(sheets::note("Finished", report));
             }
             _ => {}
+        }
+    }
+
+    fn exported(&mut self, result: Result<Option<PathBuf>, String>) {
+        match result {
+            Ok(Some(path)) => self.wrote("✓ Saved", path),
+            result => self.report(result.map(drop), "✓ Done", "Not saved"),
         }
     }
 
@@ -184,6 +195,8 @@ impl App {
                 self.message = "× Not changed".to_string();
                 self.dialog = Some(Dialog::OtherFont(letters, change));
             }
+            // Cancelled work shows nothing.
+            Err(Error::Cancelled) => self.message = "Ready".to_string(),
             Err(e) => {
                 self.message = "× Not changed".to_string();
                 self.dialog = Some(Dialog::Error(e.to_string()));
@@ -201,8 +214,9 @@ impl App {
             tab.path = path;
             tab.history.mark_saved(&bytes);
             self.recent.add(&tab.path, tab.page, tab.info.pages.len());
+            let path = tab.path.clone();
+            self.wrote("✓ Saved", path);
         }
-        self.message = "✓ Saved".to_string();
     }
 
     fn picked(&mut self, what: Pick, paths: Vec<PathBuf>) {

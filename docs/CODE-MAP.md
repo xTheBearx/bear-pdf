@@ -52,6 +52,7 @@
 | `crates/bear-pdf/src/pick.rs` | Taking hold of a mark on the page: choosing it, moving it and stretching it. |
 | `crates/bear-pdf/src/print/windows.rs` | Prints on Windows: asks for the printer, then sends each page as a picture. |
 | `crates/bear-pdf/src/print.rs` | Sends a file to a printer. |
+| `crates/bear-pdf/src/progress.rs` | Long work: how far it has got, the person's Cancel, and what there is to open after it. |
 | `crates/bear-pdf/src/props.rs` | The panel at the right: what belongs to the tool in hand, the form or the signature. |
 | `crates/bear-pdf/src/recent.rs` | The files opened lately, with the page each was left at. Only their places on this |
 | `crates/bear-pdf/src/recovery.rs` | Keeps a copy of unsaved work, to be offered back after a crash. |

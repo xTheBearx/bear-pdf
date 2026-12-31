@@ -7,7 +7,7 @@ use crate::command::{CMD, Command};
 use crate::theme::semibold;
 use crate::tools::View;
 use crate::widgets::underlined;
-use crate::{find, icons, toolbar, viewing};
+use crate::{find, icons, progress, toolbar, viewing};
 
 fn bar(id: &'static str, height: f32, fill: egui::Color32) -> egui::Panel {
     egui::Panel::top(id).exact_size(height).frame(
@@ -216,7 +216,7 @@ pub fn status(app: &mut App, ui: &mut Ui) {
         );
     panel.show(ui, |ui| {
         ui.horizontal_centered(|ui| {
-            ui.label(&app.message);
+            progress::status(app, ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // Right to left, so the version is in the corner, with or without a file.
                 let version = concat!("v", env!("CARGO_PKG_VERSION"));

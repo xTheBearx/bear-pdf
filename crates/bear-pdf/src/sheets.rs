@@ -231,10 +231,10 @@ fn start_batch(app: &mut App) {
     let form = &app.batch;
     match &form.folder {
         Some(folder) if form.ready() => {
-            app.jobs
-                .batch(form.files.clone(), folder.clone(), form.action());
+            let (files, folder, action) = (form.files.clone(), folder.clone(), form.action());
+            let watch = app.watch(app.jobs.ctx(), "Working on the files", "file");
+            app.jobs.batch(files, folder, action, watch);
             app.batch.password.clear();
-            app.message = "◐ Working on the files…".to_string();
         }
         _ => {
             let why = "Choose the files and a folder, and type a password if one is needed.";

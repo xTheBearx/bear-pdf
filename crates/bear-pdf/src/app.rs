@@ -10,6 +10,7 @@ use crate::dialogs::Dialog;
 use crate::find::Find;
 use crate::helpview::{self, Help};
 use crate::jobs::{Done, Jobs, Pick};
+use crate::progress::Watch;
 use crate::recent::Recent;
 use crate::redline::{BLUE, GREEN, RED, Redline, Signer};
 use crate::render_cache::RenderCache;
@@ -46,6 +47,10 @@ pub struct App {
     pub dialog: Option<Dialog>,
     /// What is going on, in words, for the status bar.
     pub message: String,
+    /// What was last written, with the message said about it.
+    pub written: Option<(String, PathBuf)>,
+    /// Long work under way.
+    pub work: Vec<Watch>,
     pub find: Find,
     pub page_box: PageBox,
     pub side_tab: SideTab,
@@ -93,6 +98,8 @@ impl App {
             pictures: RenderCache::new(ctx),
             dialog: dialogs::Dialog::recovery(recovery::left_over()),
             message: "Ready".to_string(),
+            written: None,
+            work: Vec::new(),
             find: Find::default(),
             page_box: PageBox::default(),
             side_tab: SideTab::Pages,
@@ -162,8 +169,10 @@ impl App {
         self.message = "◐ Working…".to_string();
         let base = tab.history.current().clone();
         let password = tab.password.clone();
-        self.jobs
-            .change(tab.id, tab.path.clone(), base, edit, password);
+        let (id, path) = (tab.id, tab.path.clone());
+        let watch = matches!(edit, Edit::Recognise)
+            .then(|| self.watch(self.jobs.ctx(), "Recognising text", "page"));
+        self.jobs.change(id, path, base, edit, password, watch);
     }
 
     /// The pages a page command acts on: those chosen in the Pages view, else the one shown.

@@ -38,6 +38,9 @@ pub mod text;
 pub mod textedit;
 pub mod verify;
 
+/// Told how much of a long job is done; answering `false` stops it.
+pub type Step<'a> = &'a dyn Fn(usize, usize) -> bool;
+
 pub use error::{Error, Result};
 pub use lopdf::{Document, ObjectId};
 pub use pdf::load;

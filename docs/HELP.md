@@ -92,6 +92,12 @@ found and copied. It reads printed English and other Latin-alphabet text, with s
 The **Document** menu compares two versions, reduces the size, and sets or removes a password.
 **Do to many files** in the File menu does this to many at once, and never writes over a file.
 
+## Long work
+
+Recognising text, comparing and doing something to many files show how far they are in the status
+bar, with **Cancel**. Cancelled work changes nothing; a batch keeps the files already written.
+After saving, extracting or a batch, **Open file** and **Show in folder** stand beside the message.
+
 ## Updates and problems
 
 - **Check for updates** in the Help menu looks on GitHub, only when you choose it. A new version is

@@ -90,8 +90,10 @@ impl App {
             Pick::Compare => {
                 if let (Some(other), Some(tab)) = (paths.into_iter().next(), self.tab()) {
                     let current = tab.history.current().clone();
-                    self.jobs.compare(tab.id, other, current);
-                    self.message = "◐ Comparing…".to_string();
+                    let id = tab.id;
+                    let watch = self.watch(self.jobs.ctx(), "Comparing", "step");
+                    self.jobs.compare(id, other, current, watch);
+                    self.message = "Ready".to_string();
                 }
             }
             Pick::BatchFiles => {

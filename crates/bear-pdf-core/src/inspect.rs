@@ -9,7 +9,7 @@ use lopdf::{Dictionary, Document, Object};
 
 use crate::history::Bytes;
 use crate::render::Source;
-use crate::{Error, Result, annotate, forms, outline, protect, text, verify};
+use crate::{Error, Result, annotate, forms, links, outline, protect, text, verify};
 
 /// The most pixels a picture in a file may claim: an E-size sheet scanned at 600 dpi has 540
 /// million. A larger one would need more memory than the computer can be asked for.
@@ -43,9 +43,11 @@ fn unpack(doc: &Document) -> Result<()> {
 fn details(doc: &Document, source: &Source, bytes: &Bytes) {
     drop(verify::signatures(doc, bytes));
     let _ = annotate::stamp_size(doc);
+    let numbers = links::page_numbers(doc);
     for (page, &geometry) in source.geometries().iter().enumerate() {
         drop(annotate::list(doc, geometry, page));
         drop(forms::list(doc, geometry, page));
+        drop(links::list(doc, geometry, page, &numbers));
     }
 }
 

@@ -11,6 +11,7 @@ use egui::{
 
 use crate::app::App;
 use crate::jobs::Pick;
+use crate::links;
 use crate::panels;
 use crate::redline::{self, mark};
 use crate::render_cache::Key;
@@ -262,6 +263,7 @@ fn mouse(app: &mut App, response: &Response, sheet: Sheet) {
     }
     if select::handles(app.tools.tool) {
         select::mouse(app, response, sheet);
+        links::mouse(app, response, sheet);
         return;
     }
     let pointer = response.interact_pointer_pos().map(|p| sheet.on_page(p));

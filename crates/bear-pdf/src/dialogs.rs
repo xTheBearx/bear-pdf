@@ -26,6 +26,8 @@ pub enum Dialog {
     Recover(Vec<(PathBuf, PathBuf)>),
     /// A change that would spoil the signatures of a tab's file.
     BreakSignature(u64, Edit),
+    /// A web address a link in a file leads to.
+    OpenLink(String),
     /// A dialog with things to fill in.
     Form(Sheet),
 }
@@ -98,6 +100,13 @@ fn text_of(dialog: &Dialog) -> (&'static str, String) {
             "Change a signed file?",
             "This file is signed. Changing it makes the signatures invalid.".into(),
         ),
+        Dialog::OpenLink(address) => (
+            "Open this link?",
+            format!(
+                "Your browser will go to: {}\n\nThe full address:\n{address}",
+                bear_pdf_core::links::site(address)
+            ),
+        ),
         Dialog::Form(sheet) => sheet.text(),
         Dialog::Recover(left) => {
             let names: Vec<String> = left.iter().map(|l| l.0.display().to_string()).collect();
@@ -123,6 +132,7 @@ fn choices(dialog: &Dialog) -> &'static [(Answer, &'static str)] {
         Dialog::OtherFont(..) => &[(Yes, "Use Helvetica"), (Cancel, "Cancel")],
         Dialog::Recover(_) => &[(Yes, "Recover"), (No, "Discard"), (Cancel, "Later")],
         Dialog::BreakSignature(..) => &[(Yes, "Change it"), (Cancel, "Cancel")],
+        Dialog::OpenLink(_) => &[(Yes, "Open"), (Cancel, "Cancel")],
         Dialog::Form(sheet) => sheet.choices(),
     }
 }
@@ -148,6 +158,7 @@ fn answer(app: &mut App, ctx: &egui::Context, dialog: Dialog, answer: Answer) {
                 app.apply(edit);
             }
         }
+        Dialog::OpenLink(address) => ctx.open_url(egui::OpenUrl::new_tab(address)),
         Dialog::ConfirmRedact => {
             let areas = app.tools.redactions.clone();
             app.apply(Edit::Redact { areas });
@@ -297,10 +308,13 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     if closed || modal.backdrop_response.clicked() || ctx.input(|i| i.key_pressed(Key::Escape)) {
         pressed = Some(Answer::Cancel);
     }
-    // Enter does not delete.
+    // Enter does not delete, nor leave the program for an address from a file.
     let harmless = !matches!(
         dialog,
-        Dialog::ConfirmDelete(_) | Dialog::ConfirmRedact | Dialog::BreakSignature(..)
+        Dialog::ConfirmDelete(_)
+            | Dialog::ConfirmRedact
+            | Dialog::BreakSignature(..)
+            | Dialog::OpenLink(_)
     );
     if harmless && ctx.input(|i| i.key_pressed(Key::Enter)) {
         pressed = pressed.or(Some(choices(&dialog)[0].0));

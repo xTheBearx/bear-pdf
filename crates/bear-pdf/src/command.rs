@@ -40,6 +40,8 @@ pub enum Command {
     Publish,
     ExportMarkups,
     Theme(egui::ThemePreference),
+    /// Whether a click on a link in a file follows it.
+    FollowLinks,
     Help,
     Diagnostics,
     Updates,
@@ -110,9 +112,7 @@ impl Command {
             Command::Find => "Find",
             Command::Show(view) => view.words(),
             Command::Use(tool) => tool.words(),
-            Command::Theme(egui::ThemePreference::Dark) => "Dark theme",
-            Command::Theme(egui::ThemePreference::Light) => "Light theme",
-            Command::Theme(egui::ThemePreference::System) => "Follow system theme",
+            Command::Theme(_) | Command::FollowLinks => self.setting_words(),
             Command::Help | Command::Diagnostics | Command::Updates => self.help_words(),
             Command::About => "About Bear PDF",
             _ => self.page_words(),
@@ -130,6 +130,15 @@ impl Command {
     }
 
     /// The words of the commands about the page shown.
+    fn setting_words(self) -> &'static str {
+        match self {
+            Command::Theme(egui::ThemePreference::Dark) => "Dark theme",
+            Command::Theme(egui::ThemePreference::Light) => "Light theme",
+            Command::Theme(egui::ThemePreference::System) => "Follow system theme",
+            _ => "Clickable links",
+        }
+    }
+
     fn page_words(self) -> &'static str {
         match self {
             Command::ZoomIn => "Zoom in",
@@ -170,6 +179,7 @@ impl Command {
                 | Command::NextPage
                 | Command::PreviousPage
                 | Command::Theme(_)
+                | Command::FollowLinks
                 | Command::Help
                 | Command::Diagnostics
                 | Command::Updates
@@ -189,6 +199,7 @@ impl Command {
                 | Command::Show(_)
                 | Command::Use(_)
                 | Command::Theme(_)
+                | Command::FollowLinks
                 | Command::Help
                 | Command::Diagnostics
                 | Command::Updates

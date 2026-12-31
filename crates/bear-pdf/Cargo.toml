@@ -4,7 +4,7 @@ version.workspace = true
 edition = "2024"
 
 [dependencies]
-bear-pdf-core = { version = "0.1.0", path = "../bear-pdf-core" }
+bear-pdf-core = { version = "0.1.1", path = "../bear-pdf-core" }
 chrono = { version = "0.4.40", default-features = false, features = ["clock"] }
 dirs = "6"
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "persistence", "wayland", "x11"] }

@@ -9,7 +9,7 @@ A PDF viewer and editor for Linux, Windows and macOS.
   at the right holds what the page does not show, such as colour, line width and comments.
 - **Read:** tabs, page thumbnails, table of contents, find, zoom, print, highlights and notes.
   Drag to select text as in a word processor (double-click for a word, triple-click for a line)
-  and copy it. Hold the middle mouse button to drag the page about.
+  and copy it, with Ctrl+C or a right click. Hold the middle mouse button to drag the page about.
 - **Edit:** change a line of text, add text and pictures, draw, shapes, redact.
 - **Pages:** reorder, rotate, delete, insert another PDF and extract pages.
 - **Forms:** fill in fields, and make text fields, tick boxes, round buttons and lists.

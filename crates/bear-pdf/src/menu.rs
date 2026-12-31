@@ -28,7 +28,16 @@ const MENUS: [(&str, Entries); 7] = [
             Some(C::Quit),
         ],
     ),
-    ("Edit", &[Some(C::Undo), Some(C::Redo), None, Some(C::Find)]),
+    (
+        "Edit",
+        &[
+            Some(C::Undo),
+            Some(C::Redo),
+            None,
+            Some(C::Copy),
+            Some(C::Find),
+        ],
+    ),
     (
         "View",
         &[
@@ -91,7 +100,7 @@ fn checked(app: &App, command: Command) -> bool {
     }
 }
 
-fn entry(app: &mut App, ui: &mut Ui, command: Command) {
+pub fn entry(app: &mut App, ui: &mut Ui, command: Command) {
     let mark = if checked(app, command) { "✓" } else { "    " };
     let mut button =
         Button::new(format!("{mark} {}", command.words())).min_size([220.0, 24.0].into());

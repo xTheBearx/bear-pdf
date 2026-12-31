@@ -41,7 +41,7 @@ Maintainer: Bear PDF <noreply@github.com>
 Installed-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f1)
 Section: text
 Priority: optional
-Depends: libc6 (>= $glibc), libgcc-s1, desktop-file-utils, libegl1, libgl1, \
+Depends: ca-certificates, libc6 (>= $glibc), libgcc-s1, desktop-file-utils, libegl1, libgl1, \
 libwayland-client0, libwayland-cursor0, libwayland-egl1, libx11-6, \
 libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, \
 libxkbcommon-x11-0, libxrandr2
@@ -66,7 +66,7 @@ Requires: libX11.so.6()(64bit), libX11-xcb.so.1()(64bit), \
 libxcb.so.1()(64bit), libXcursor.so.1()(64bit)
 Requires: libXi.so.6()(64bit), libXrandr.so.2()(64bit)
 Requires: libxkbcommon.so.0()(64bit), libxkbcommon-x11.so.0()(64bit), \
-desktop-file-utils
+desktop-file-utils, ca-certificates
 Recommends: xdg-desktop-portal, cups-client
 
 %description

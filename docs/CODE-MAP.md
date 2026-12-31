@@ -7,6 +7,7 @@
 | Add a way of changing a file | `core/edit.rs` `Edit`, then `apply`; a test in `core/tests/` |
 | Passwords, signatures, recognition, size, comparison, batches | `core/protect.rs`, `sign.rs`, `verify.rs`, `ocr.rs`, `compress.rs`, `compare.rs`, `batch.rs`; `app/extras.rs`, `sheets.rs`, `panels.rs` |
 | Moving, reshaping and retyping marks | `core/editable.rs`, `core/shape.rs`, `app/pick.rs`, `app/typing.rs`, `app/markprops.rs` |
+| Help tab, diagnostics log and updates | `docs/HELP.md`, `app/help.rs`, `app/helpview.rs`, `app/diagnostics.rs`, `app/update.rs`, `app/updates.rs` |
 | Selecting text by dragging | `core/text.rs` `span`, `app/select.rs` |
 | Redline marks, stamps, revision table, flattening | `core/markup.rs`, `revisions.rs`, `publish.rs`; `app/redline.rs` |
 | Add a command, menu entry or key | `app/command.rs`, `app/menu.rs` `MENUS`, `app/app.rs` `run` |
@@ -31,9 +32,12 @@
 | `crates/bear-pdf/src/canvas.rs` | The pages themselves, and what the mouse does on them with the tool in hand. |
 | `crates/bear-pdf/src/clock.rs` | The computer's own time, as stamps show it and as PDF files write it. |
 | `crates/bear-pdf/src/command.rs` | Every command of the program, with its words and keys: menus, buttons and keys all use these. |
+| `crates/bear-pdf/src/diagnostics.rs` | A short log of what went wrong, kept on this computer. Only the kind of operation and of |
 | `crates/bear-pdf/src/dialogs.rs` | The questions and messages that stop the window until they are answered. |
 | `crates/bear-pdf/src/doc.rs` | What the window needs to know about one version of a file, read in the background. |
 | `crates/bear-pdf/src/extras.rs` | Commands for whole files: recognition, size, passwords, comparison and batches. |
+| `crates/bear-pdf/src/help.rs` | The help text, read from `docs/HELP.md`: a list of topics, each a few kinds of block. |
+| `crates/bear-pdf/src/helpview.rs` | The help tab: its contents and search at the left, the chosen topic beside them. |
 | `crates/bear-pdf/src/icons.rs` | The line icons of the views bar, on the design's 16 by 16 grid. |
 | `crates/bear-pdf/src/jobs.rs` | Runs slow work, file dialogs included, away from the window's thread. |
 | `crates/bear-pdf/src/macos.rs` | Receives the files that Finder asks the running program to open. |
@@ -59,6 +63,10 @@
 | `crates/bear-pdf/src/toolicons.rs` | The line icons of the page bar's buttons, on the design's 16 by 16 grid. |
 | `crates/bear-pdf/src/tools.rs` | The views, the tools and what the tool in hand is in the middle of. |
 | `crates/bear-pdf/src/typing.rs` | Words typed straight on the page, for new marks and marks already there. |
+| `crates/bear-pdf/src/update/fetch.rs` | Reads from GitHub over HTTPS, and from nowhere else. |
+| `crates/bear-pdf/src/update/install.rs` | How this copy was installed, and the same way to update it. |
+| `crates/bear-pdf/src/update.rs` | Looks for a newer release and installs it, only when the person asks. |
+| `crates/bear-pdf/src/updates.rs` | The window that looks for an update, fetches it and hands over to it. |
 | `crates/bear-pdf/src/widgets.rs` | The controls of the Bear design that egui does not have as they are. |
 | `crates/bear-pdf-core/src/annotate.rs` | Adds, lists and removes annotations: highlights, notes, drawings and shapes. |
 | `crates/bear-pdf-core/src/appearance.rs` | Writes PDF drawing commands: colours, the standard font and self-contained drawings. |

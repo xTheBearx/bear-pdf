@@ -6,16 +6,15 @@ use bear_pdf_core::edit::Edit;
 use egui::{Align, Frame, Key, Layout, Margin, Sense, Stroke, Ui, vec2};
 
 use crate::app::App;
-use crate::command::KEYS;
 use crate::icons;
 use crate::recovery;
 use crate::sheets::{self, Sheet};
+use crate::update;
 use crate::widgets::{Look, bar_button};
 
 pub enum Dialog {
     Error(String),
     About,
-    Keys,
     ConfirmRedact,
     ConfirmDelete(Vec<usize>),
     /// A tab, by its number, with unsaved work.
@@ -70,7 +69,6 @@ fn text_of(dialog: &Dialog) -> (&'static str, String) {
                 env!("CARGO_PKG_VERSION")
             ),
         ),
-        Dialog::Keys => ("Keyboard shortcuts", String::new()),
         Dialog::ConfirmRedact => (
             "Redact the marked areas?",
             "What is under them is removed, and each such page becomes a picture. The \
@@ -117,7 +115,7 @@ fn text_of(dialog: &Dialog) -> (&'static str, String) {
 fn choices(dialog: &Dialog) -> &'static [(Answer, &'static str)] {
     use Answer::{Cancel, No, Yes};
     match dialog {
-        Dialog::Error(_) | Dialog::About | Dialog::Keys => &[(Cancel, "Close")],
+        Dialog::Error(_) | Dialog::About => &[(Cancel, "Close")],
         Dialog::ConfirmRedact => &[(Yes, "Redact"), (Cancel, "Cancel")],
         Dialog::ConfirmDelete(_) => &[(Yes, "Delete"), (Cancel, "Cancel")],
         Dialog::ConfirmClose(_) => &[(Yes, "Save"), (No, "Discard"), (Cancel, "Cancel")],
@@ -141,6 +139,8 @@ fn answer(app: &mut App, ctx: &egui::Context, dialog: Dialog, answer: Answer) {
     let yes = answer == Answer::Yes;
     match dialog {
         Dialog::Form(sheet) => sheets::answer(app, sheet, answer),
+        // An update waiting to take over is not wanted any more.
+        Dialog::ConfirmQuit if answer == Answer::Cancel => update::succeed(None),
         _ if answer == Answer::Cancel => {}
         Dialog::BreakSignature(id, edit) => {
             if let Some(tab) = app.tabs.iter_mut().find(|t| t.id == id) {
@@ -203,22 +203,6 @@ fn answer(app: &mut App, ctx: &egui::Context, dialog: Dialog, answer: Answer) {
     }
 }
 
-fn key_list(ui: &mut Ui) {
-    // The list scrolls in a low window, so that the title bar and Close stay in sight.
-    let height = (ui.ctx().content_rect().height() - 160.0).max(100.0);
-    let list = egui::ScrollArea::vertical().max_height(height);
-    list.show(ui, |ui| {
-        egui::Grid::new("keys").striped(true).show(ui, |ui| {
-            for (command, modifiers, key) in KEYS {
-                let keys = egui::KeyboardShortcut::new(modifiers, key);
-                ui.label(command.words());
-                ui.weak(ui.ctx().format_shortcut(&keys));
-                ui.end_row();
-            }
-        });
-    });
-}
-
 /// The cross at the right of a title bar.
 fn close_button(app: &App, ui: &mut Ui) -> bool {
     let p = app.theme.palette(ui.ctx());
@@ -266,7 +250,7 @@ fn title_bar(app: &App, ui: &mut Ui, title: &str) -> bool {
 }
 
 /// A popup window: an accent outline round a title bar and what is asked.
-fn popup<R>(
+pub fn popup<R>(
     app: &mut App,
     ctx: &egui::Context,
     title: &'static str,
@@ -303,9 +287,6 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let (modal, closed) = popup(app, ctx, title, |app, ui| {
         if !text.is_empty() {
             ui.label(&text);
-        }
-        if matches!(dialog, Dialog::Keys) {
-            key_list(ui);
         }
         if let Dialog::Form(sheet) = &mut dialog {
             sheets::body(app, ui, sheet);

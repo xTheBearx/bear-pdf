@@ -25,7 +25,8 @@ A PDF viewer and editor for Linux, Windows and macOS.
   these to many files at once.
 - Undo and redo, recovery of unsaved work, dark and light themes.
 
-Everything runs on your computer; no file is sent anywhere.
+Everything runs on your computer; no file is sent anywhere. The program connects to GitHub only
+when you choose **Help → Check for updates**. Press F1 for [help](docs/HELP.md).
 
 ## Install
 
@@ -70,8 +71,7 @@ See [DEVELOPMENT.md](DEVELOPMENT.md).
   signer's certificate is to be trusted, and adds no timestamp from a time server.
 - Text recognition reads printed English and other Latin-alphabet text, with some mistakes,
   most often in small or faint print. Pages that already have text are left as they are.
-- A stamp records who says they signed; only a certificate signature can show it. A placed
-  stamp or markup cannot be moved or resized: remove it and place it again.
+- A stamp records who says they signed; only a certificate signature can show it.
 - The scale for measuring is set for each open file and is not saved in it. The revision
   table gains rows but its rows are not edited, except with Undo.
 - Stamps, comments and the revision table cover Western European letters only.

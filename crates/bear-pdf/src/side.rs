@@ -1,6 +1,10 @@
 //! The panel at the left: page pictures, the table of contents and the notes.
 
-use egui::{Frame, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2};
+use egui::text::LayoutJob;
+use egui::{
+    Align, Color32, Frame, Layout, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextFormat, Ui,
+    vec2,
+};
 
 use bear_pdf_core::edit::Edit;
 
@@ -89,14 +93,20 @@ fn contents(app: &mut App, ui: &mut Ui) {
         ui.weak("This file has no table of contents.");
     }
     let mut go = None;
-    for heading in &tab.info.headings {
-        ui.horizontal(|ui| {
-            ui.add_space(20.0 * heading.level as f32);
-            if ui.selectable_label(false, &heading.title).clicked() {
+    ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
+        for heading in &tab.info.headings {
+            let mut words = LayoutJob::default();
+            let format = TextFormat {
+                font_id: egui::TextStyle::Button.resolve(ui.style()),
+                color: Color32::PLACEHOLDER,
+                ..Default::default()
+            };
+            words.append(&heading.title, 20.0 * heading.level as f32, format);
+            if ui.add(egui::Button::selectable(false, words)).clicked() {
                 go = Some(heading.page);
             }
-        });
-    }
+        }
+    });
     if let Some(page) = go {
         tab.go_to(page);
     }
@@ -119,27 +129,32 @@ fn notes(app: &mut App, ui: &mut Ui) {
         if !all.to_lowercase().contains(&wanted) {
             continue;
         }
+        // The × stands at the right end, and the row takes all the room before it.
         ui.horizontal(|ui| {
-            let by = [note.author.as_str(), &note.date].join(" ");
-            let text = format!(
-                "{} · page {} {}\n{}",
-                note.kind,
-                note.page + 1,
-                note.text.replace('\n', " · "),
-                by.trim()
-            );
-            let cross = egui::Button::new("×").frame(false);
-            if ui
-                .add_enabled(can_change, cross)
-                .on_hover_text("Remove")
-                .clicked()
-            {
-                remove = Some((note.page, note.index));
-            }
-            let label = egui::Button::selectable(false, text.trim_end()).wrap();
-            if ui.add(label).clicked() {
-                go = Some(note.page);
-            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let by = [note.author.as_str(), &note.date].join(" ");
+                let text = format!(
+                    "{} · page {} {}\n{}",
+                    note.kind,
+                    note.page + 1,
+                    note.text.replace('\n', " · "),
+                    by.trim()
+                );
+                let cross = egui::Button::new("×").frame(false);
+                if ui
+                    .add_enabled(can_change, cross)
+                    .on_hover_text("Remove")
+                    .clicked()
+                {
+                    remove = Some((note.page, note.index));
+                }
+                ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
+                    let label = egui::Button::selectable(false, text.trim_end()).wrap();
+                    if ui.add(label).clicked() {
+                        go = Some(note.page);
+                    }
+                });
+            })
         });
     }
     if let Some(page) = go {

@@ -1,6 +1,6 @@
 //! What the window shows with no file open: the recent files, then what can be begun.
 
-use egui::{Align, Layout, RichText, Ui, vec2};
+use egui::{Align, Layout, RichText, Sense, Ui, vec2};
 
 use crate::app::App;
 use crate::command::Command;
@@ -22,14 +22,11 @@ fn row(app: &App, ui: &mut Ui, index: usize) -> bool {
     let entry = &app.recent.files[index];
     let name = entry.path.file_name().unwrap_or_default().to_string_lossy();
     let folder = entry.path.parent().unwrap_or(&entry.path);
-    let mut chosen = false;
-    ui.horizontal(|ui| {
+    // Kept for the light behind the row, which is known only once the row is drawn.
+    let behind = ui.painter().add(egui::Shape::Noop);
+    let drawn = ui.horizontal(|ui| {
         let words = RichText::new(name).monospace().color(p.name);
-        let link = egui::Button::new(words).frame(false);
-        chosen = ui
-            .add_enabled(!entry.missing, link)
-            .on_hover_text(entry.path.display().to_string())
-            .clicked();
+        ui.label(words);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if entry.missing {
                 ui.label(RichText::new("Missing").color(p.warn));
@@ -42,7 +39,22 @@ fn row(app: &App, ui: &mut Ui, index: usize) -> bool {
             ui.add(egui::Label::new(place).truncate());
         });
     });
-    chosen
+    let sense = if entry.missing {
+        Sense::hover()
+    } else {
+        Sense::click()
+    };
+    let id = ui.scope_id().with(("recent", index));
+    let row = ui
+        .interact(drawn.response.rect, id, sense)
+        .on_hover_text(entry.path.display().to_string());
+    if !entry.missing && (row.hovered() || row.has_focus()) {
+        let light = egui::Shape::rect_filled(row.rect, 0.0, p.hover);
+        ui.painter().set(behind, light);
+    }
+    let name = entry.path.display().to_string();
+    row.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !entry.missing, &name));
+    row.clicked()
 }
 
 fn list(app: &App, ui: &mut Ui) -> Option<Chosen> {

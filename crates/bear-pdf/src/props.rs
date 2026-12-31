@@ -1,0 +1,247 @@
+//! The panel at the right: what belongs to the tool in hand, the form or the signature.
+
+use bear_pdf_core::annotate::{Annotation, Shape};
+use bear_pdf_core::edit::Edit;
+use bear_pdf_core::forms::{Field, Kind};
+use egui::{Frame, RichText, ScrollArea, Ui};
+
+use crate::app::App;
+use crate::canvas::NOTE_COLOR;
+use crate::jobs::Pick;
+use crate::theme::Palette;
+use crate::tools::{Tool, View};
+use crate::widgets::{Look, bar_button, heading, option_group};
+
+const COLORS: [([u8; 3], &str); 5] = [
+    ([217, 48, 37], "Red"),
+    ([26, 99, 184], "Blue"),
+    ([30, 126, 52], "Green"),
+    ([27, 27, 27], "Black"),
+    ([179, 92, 0], "Orange"),
+];
+
+fn colors(app: &mut App, ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        ui.label("Colour");
+        option_group(ui, &app.theme, &mut app.tools.color, &COLORS[..3]);
+    });
+    ui.horizontal(|ui| {
+        ui.label("          ");
+        option_group(ui, &app.theme, &mut app.tools.color, &COLORS[3..]);
+    });
+}
+
+/// The words of a new note or new text, and the button that puts them on the page.
+fn draft(app: &mut App, ui: &mut Ui, p: &Palette) {
+    let note = app.tools.tool == Tool::Note;
+    heading(ui, p, if note { "New note" } else { "New text" });
+    if !note {
+        ui.horizontal(|ui| {
+            ui.label("Size");
+            let size = egui::DragValue::new(&mut app.tools.text_size).range(4.0..=96.0);
+            ui.add(size.suffix(" pt"));
+        });
+        colors(app, ui);
+    }
+    let Some(draft) = app.tools.draft.as_mut() else {
+        ui.weak(app.tools.tool.hint());
+        return;
+    };
+    ui.add(egui::TextEdit::multiline(&mut draft.text).desired_width(f32::INFINITY));
+    let ready = !draft.text.trim().is_empty();
+    let (page, at, text) = (draft.page, draft.at, draft.text.clone());
+    let words = if note { "Add note" } else { "Add text" };
+    if bar_button(ui, &app.theme, words, Look::Main, ready).clicked() {
+        let edit = if note {
+            let shape = Shape::Note { at, text };
+            let annotation = Annotation {
+                shape,
+                color: NOTE_COLOR,
+                width: 1.0,
+            };
+            Edit::Annotate { page, annotation }
+        } else {
+            let (size, color) = (app.tools.text_size, app.tools.color);
+            Edit::AddText {
+                page,
+                at,
+                text,
+                size,
+                color,
+            }
+        };
+        app.apply(edit);
+    }
+}
+
+fn editing(app: &mut App, ui: &mut Ui, p: &Palette) {
+    heading(ui, p, "Text");
+    let Some(editing) = app.tools.editing.as_mut() else {
+        ui.weak(app.tools.tool.hint());
+        return;
+    };
+    ui.add(egui::TextEdit::multiline(&mut editing.text).desired_width(f32::INFINITY));
+    ui.label(format!("Font: {}", editing.run.font));
+    ui.label(format!("Size: {} pt", editing.run.size));
+    if editing.run.font.as_bytes().get(6) == Some(&b'+') {
+        ui.label(RichText::new("⚠ Only part of the font is in this file").color(p.warn));
+    }
+    let changed = editing.text != editing.run.text && !editing.text.contains('\n');
+    let (page, glyph, text) = (editing.page, editing.run.glyph, editing.text.clone());
+    if bar_button(ui, &app.theme, "Change text", Look::Main, changed).clicked() {
+        app.apply(Edit::ReplaceText {
+            page,
+            glyph,
+            text,
+            standard_font: false,
+        });
+    }
+}
+
+fn redaction(app: &mut App, ui: &mut Ui, p: &Palette) {
+    heading(ui, p, "Redaction");
+    ui.label(app.tools.tool.hint());
+    let marked = app.tools.redactions.len();
+    let areas = if marked == 1 { "area" } else { "areas" };
+    ui.label(format!("{marked} {areas} marked"));
+    ui.label(
+        "A redacted page becomes a picture: what is under the black is removed \
+         from the file, and the page's words can no longer be selected.",
+    );
+    let any = !app.tools.redactions.is_empty();
+    if bar_button(ui, &app.theme, "Clear marks", Look::Plain, any).clicked() {
+        app.tools.redactions.clear();
+    }
+}
+
+fn edit_view(app: &mut App, ui: &mut Ui, p: &Palette) {
+    match app.tools.tool {
+        Tool::EditText => editing(app, ui, p),
+        Tool::AddText => draft(app, ui, p),
+        Tool::Redact => redaction(app, ui, p),
+        Tool::Image => {
+            heading(ui, p, "Image");
+            ui.label(app.tools.tool.hint());
+            let chosen = app.tools.picture.is_some();
+            ui.label(if chosen {
+                "✓ A picture is chosen"
+            } else {
+                "No picture chosen"
+            });
+            if bar_button(ui, &app.theme, "Choose picture…", Look::Plain, true).clicked() {
+                app.jobs.pick(Pick::Picture);
+            }
+        }
+        _ => {
+            heading(ui, p, "Drawing");
+            ui.label(app.tools.tool.hint());
+            colors(app, ui);
+            ui.horizontal(|ui| {
+                ui.label("Width");
+                let width = egui::DragValue::new(&mut app.tools.width).range(0.5..=20.0);
+                ui.add(width.speed(0.1).suffix(" pt"));
+            });
+        }
+    }
+}
+
+fn field_row(app: &mut App, ui: &mut Ui, tab: u64, page: usize, field: &Field) {
+    let name = if field.name.is_empty() {
+        "(no name)"
+    } else {
+        &field.name
+    };
+    ui.label(format!("{name} · page {}", page + 1));
+    let id = field.id;
+    match &field.kind {
+        Kind::CheckBox | Kind::Radio => {
+            let mut on = !field.value.is_empty();
+            if ui.checkbox(&mut on, "Ticked").changed() {
+                let value = if on { "on".to_string() } else { String::new() };
+                app.apply(Edit::FillField { id, value });
+            }
+        }
+        Kind::Choice(options) => {
+            let mut value = field.value.clone();
+            egui::ComboBox::from_id_salt(id)
+                .selected_text(&value)
+                .show_ui(ui, |ui| {
+                    for option in options {
+                        ui.selectable_value(&mut value, option.clone(), option);
+                    }
+                });
+            if value != field.value {
+                app.apply(Edit::FillField { id, value });
+            }
+        }
+        Kind::Text => {
+            let typed = app
+                .typed
+                .entry((tab, id))
+                .or_insert_with(|| field.value.clone());
+            let edit = egui::TextEdit::singleline(typed).desired_width(f32::INFINITY);
+            let left = ui.add(edit).lost_focus();
+            // Leaving the field writes it into the file.
+            if left && *typed != field.value {
+                let value = typed.clone();
+                app.apply(Edit::FillField { id, value });
+            }
+        }
+    }
+}
+
+fn form_view(app: &mut App, ui: &mut Ui, p: &Palette) {
+    heading(ui, p, "Form fields");
+    let Some(tab) = app.tab() else {
+        return;
+    };
+    let id = tab.id;
+    let fields = tab.info.fields.clone();
+    if fields.is_empty() {
+        ui.weak("This file has no form fields.");
+    }
+    for (page, field) in fields {
+        field_row(app, ui, id, page, &field);
+    }
+}
+
+fn sign_view(app: &mut App, ui: &mut Ui, p: &Palette) {
+    heading(ui, p, "Signature");
+    ui.label(Tool::Signature.hint());
+    let chosen = app.tools.signature.is_some();
+    ui.label(if chosen {
+        "✓ A signature is chosen"
+    } else {
+        "No signature chosen"
+    });
+    if bar_button(ui, &app.theme, "Choose picture…", Look::Plain, true).clicked() {
+        app.jobs.pick(Pick::Signature);
+    }
+    ui.add_space(12.0);
+    ui.weak(
+        "This places a picture of a signature. It is not a certificate-based digital signature.",
+    );
+}
+
+pub fn show(app: &mut App, ui: &mut Ui) {
+    let note = app.view == View::Read && app.tools.tool == Tool::Note;
+    let shown = note || matches!(app.view, View::Edit | View::Forms | View::Sign);
+    if app.tab().is_none() || !shown {
+        return;
+    }
+    let p = app.theme.palette(ui.ctx());
+    let panel = egui::Panel::right("props")
+        .exact_size(app.theme.size("side-panel-media"))
+        .frame(Frame::new().fill(p.panel).inner_margin(11.0));
+    panel.show(ui, |ui| {
+        ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, |ui| match app.view {
+                View::Read => draft(app, ui, &p),
+                View::Edit => edit_view(app, ui, &p),
+                View::Forms => form_view(app, ui, &p),
+                View::Sign => sign_view(app, ui, &p),
+                View::Pages => {}
+            });
+    });
+}

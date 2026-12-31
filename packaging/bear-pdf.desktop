@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Bear PDF
+Comment=View and edit PDF files
+Exec=bear-pdf %F
+Icon=bear-pdf
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;
+StartupWMClass=bear-pdf

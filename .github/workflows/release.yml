@@ -1,0 +1,322 @@
+# Builds and publishes a release. It runs only when a version tag such as v0.1.0 is pushed.
+# Tests of the source are run locally before tagging: tools/check.sh.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu offered, so that the program runs on more systems.
+          - { os: ubuntu-22.04, name: linux-x64, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-22.04-arm, name: linux-arm64, target: aarch64-unknown-linux-gnu }
+          - { os: windows-2022, name: windows-x64, target: x86_64-pc-windows-msvc }
+          # Built on an x64 PC, so its tests cannot run here. It starts in windows-test.
+          - { os: windows-2022, name: windows-arm64, target: aarch64-pc-windows-msvc, cross: true }
+          - { os: macos-15, name: macos, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match version $version in Cargo.toml."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add ${{ matrix.target }} ${{ runner.os == 'macOS' && 'x86_64-apple-darwin' || '' }}
+
+      - name: Install Linux tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev desktop-file-utils rpm
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Check that Windows needs nothing else installed
+        if: runner.os == 'Windows'
+        run: |
+          mkdir out
+          cp target/${{ matrix.target }}/release/bear-pdf.exe out/
+          if grep -aqiE 'vcruntime[0-9]+\.dll|api-ms-win-crt' out/bear-pdf.exe; then
+            echo '::error::The program needs the Visual C++ Redistributable'
+            exit 1
+          fi
+
+      - name: Build the Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          desktop-file-validate packaging/bear-pdf.desktop
+          mkdir out
+          bash packaging/linux.sh "$VERSION" target/${{ matrix.target }}/release/bear-pdf out
+
+      - name: Test the Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          cd out
+          cat > ../check.sh <<'CHECK'
+          set -eux
+          case "$1" in
+            deb) apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -yqq "./$2.deb" ;;
+            rpm) dnf install -yq "./$2.rpm" ;;
+          esac
+          # Without a screen the program must get as far as looking for one.
+          (timeout 10 bear-pdf 2>&1 || true) | tee log
+          grep -qiE 'display|wayland|compositor' log
+          test -f /usr/share/applications/bear-pdf.desktop
+          grep -q 'application/pdf=.*bear-pdf.desktop' /usr/share/applications/mimeinfo.cache
+          case "$1" in deb) apt-get remove -yqq bear-pdf ;; rpm) dnf remove -yq bear-pdf ;; esac
+          test ! -e /usr/bin/bear-pdf
+
+          # The archive's scripts, for one user.
+          tar -xzf "$2.tar.gz"
+          export HOME=/t/home
+          bash "$2/integration/install.sh" bear-pdf
+          test -x "$HOME/.local/bin/bear-pdf"
+          test -f "$HOME/.local/share/applications/bear-pdf.desktop"
+          bash "$2/integration/uninstall.sh"
+          test ! -e "$HOME/.local/bin/bear-pdf"
+          test ! -e "$HOME/.local/share/applications/bear-pdf.desktop"
+          CHECK
+          for system in debian:stable=deb ubuntu:22.04=deb fedora:latest=rpm; do
+            docker run --rm -v "$PWD/..:/work:ro" "${system%=*}" sh -c \
+              'mkdir /t && cd /t && cp /work/check.sh /work/out/bear-pdf-* . && bash check.sh "$1" "$2"' - "${system#*=}" "bear-pdf-$VERSION-${{ matrix.name }}"
+          done
+
+      - name: Build the Mac disk image
+        if: runner.os == 'macOS'
+        run: |
+          mkdir out
+          cargo build --release --locked --target x86_64-apple-darwin
+          bash packaging/macos.sh "$VERSION" target/{x86_64,aarch64}-apple-darwin/release/bear-pdf out
+
+      - name: Test the Mac disk image
+        if: runner.os == 'macOS'
+        run: |
+          app="/Applications/Bear PDF.app"
+          hdiutil attach -quiet -mountpoint image out/*.dmg
+          ditto "image/Bear PDF.app" "$app"
+          hdiutil detach -quiet image
+          codesign --verify --strict "$app"
+          lipo "$app/Contents/MacOS/bear-pdf" -verify_arch arm64 x86_64
+          # Opened the way Finder does it: the file arrives as a message, not an argument.
+          open -n -a "$app" --stderr "$PWD/app.log" "$PWD/integration/sample.pdf"
+          for i in $(seq 1 30); do
+            grep -q 'opened .*sample.pdf' app.log 2>/dev/null && break
+            sleep 1
+          done
+          cat app.log || true
+          grep -q 'opened .*sample.pdf' app.log
+          pkill -x bear-pdf
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Signs and packs the Windows programs. The signing key is available only here, where
+  # no code from the libraries runs.
+  windows:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match version $version in Cargo.toml."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - run: sudo apt-get update && sudo apt-get install -y nsis osslsigncode zip
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: windows-*
+          path: files
+
+      - name: Sign and pack
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          # A release must not go out unsigned because a secret is missing.
+          for name in WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The secret $name is missing. See DEVELOPMENT.md."
+              exit 1
+            fi
+          done
+          for arch in x64 arm64; do
+            mkdir -p "out/$arch"
+            bash packaging/windows.sh "$VERSION" "files/windows-$arch/bear-pdf.exe" "$arch" "out/$arch"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: setup-x64
+          path: out/x64/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: setup-arm64
+          path: out/arm64/*
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-test:
+    needs: windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, arch: x64 }
+          - { os: windows-11-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: setup-${{ matrix.arch }}
+          path: files
+          merge-multiple: true
+
+      - name: Test the portable ZIP, its scripts and the setup program
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive (Get-Item files\*.zip).FullName portable
+          $folder = (Get-Item portable\*).FullName
+          $program = Join-Path $folder 'bear-pdf.exe'
+          $dir = "$env:LOCALAPPDATA\Programs\Bear PDF"
+          $exe = "$dir\bear-pdf.exe"
+          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Bear PDF.lnk"
+          $command = 'HKCU:\Software\Classes\BearPDF.Document\shell\open\command'
+          $offers = 'HKCU:\Software\Classes\.pdf\OpenWithProgids'
+          $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BearPDF'
+
+          $run = Start-Process -FilePath $program -PassThru
+          Start-Sleep 5
+          # Without a graphics driver it may stop, but it must not fail to load.
+          if ($run.HasExited -and $run.ExitCode -lt 0) { throw "It did not start: $($run.ExitCode)" }
+          if (-not $run.HasExited) { $run.Kill(); $run.WaitForExit() }
+
+          function Test-Installed {
+            foreach ($path in $exe, $link, $command) {
+              if (-not (Test-Path -LiteralPath $path)) { throw "Missing $path" }
+            }
+            if ((Get-Item $command).GetValue('') -ne "`"$exe`" `"%1`"") { throw 'Wrong command' }
+            if ((Get-Item $offers).GetValueNames() -notcontains 'BearPDF.Document') { throw 'PDF files were not offered' }
+            if ((Get-FileHash $exe).Hash -ne (Get-FileHash -LiteralPath $program).Hash) { throw 'Wrong program' }
+          }
+          function Test-Removed {
+            foreach ($path in $exe, $dir, $link, $command, $entry) {
+              if (Test-Path -LiteralPath $path) { throw "Uninstalling left $path" }
+            }
+            if ((Test-Path $offers) -and ((Get-Item $offers).GetValueNames() -contains 'BearPDF.Document')) {
+              throw 'Uninstalling left the offer for PDF files'
+            }
+          }
+
+          & powershell -ExecutionPolicy Bypass -File "$folder\integration\install.ps1"
+          if ($LASTEXITCODE) { throw 'The install script failed' }
+          Test-Installed
+          & powershell -ExecutionPolicy Bypass -File "$folder\integration\uninstall.ps1"
+          if ($LASTEXITCODE) { throw 'The uninstall script failed' }
+          Test-Removed
+
+          $setup = (Get-Item files\*-setup.exe).FullName
+          foreach ($time in 1, 2) { # The second is an update over the same version.
+            $run = Start-Process $setup /S -Wait -PassThru
+            if ($run.ExitCode) { throw "Setup failed: $($run.ExitCode)" }
+            Test-Installed
+            if (-not (Test-Path $entry)) { throw 'Setup did not add the uninstall entry' }
+          }
+          $run = Start-Process -FilePath "$dir\uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($run.ExitCode) { throw "Uninstall failed: $($run.ExitCode)" }
+          $limit = [Diagnostics.Stopwatch]::StartNew()
+          while (Test-Path -LiteralPath $dir) {
+            if ($limit.Elapsed.TotalSeconds -ge 30) { throw 'Uninstall did not remove the program folder' }
+            Start-Sleep -Milliseconds 250
+          }
+          Test-Removed
+
+  publish:
+    needs: [build, windows-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only this job can write, and it runs no code from the build.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          # Not the unsigned Windows programs.
+          pattern: "{linux-*,macos,setup-*}"
+          path: files
+          merge-multiple: true
+
+      - name: Create the release
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          cd files
+          packages=(
+            bear-pdf-"$version"-windows-{x64,arm64}{-setup.exe,.zip}
+            bear-pdf-"$version"-linux-{x64,arm64}.{deb,rpm,tar.gz}
+            "bear-pdf-$version-macos.dmg"
+          )
+          for package in "${packages[@]}"; do
+            test -s "$package" || { echo "::error::Missing $package"; exit 1; }
+          done
+          sha256sum "${packages[@]}" > SHA256SUMS
+          downloads="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version"
+          sed -e "s|@VERSION@|$version|g" -e "s|@DOWNLOAD@|$downloads|g" \
+            ../integration/release-notes.md > ../notes.md
+          gh release create "v$version" "${packages[@]}" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Bear PDF $version" --notes-file ../notes.md

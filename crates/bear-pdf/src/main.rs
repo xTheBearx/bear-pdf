@@ -1,3 +1,80 @@
-fn main() {
-    println!("Hello, world!");
+//! Starts Bear PDF: opens the window and the files named on the command line.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod bars;
+mod canvas;
+mod command;
+mod dialogs;
+mod doc;
+mod icons;
+mod jobs;
+#[cfg(target_os = "macos")]
+mod macos;
+mod menu;
+mod organize;
+mod print;
+mod props;
+mod recovery;
+mod render_cache;
+mod results;
+mod side;
+mod tab;
+mod theme;
+mod tools;
+mod widgets;
+
+use std::path::PathBuf;
+
+const ICON: &[u8] = include_bytes!("../../../packaging/bear-pdf-256.png");
+
+fn icon() -> egui::IconData {
+    let picture = image::load_from_memory(ICON)
+        .map(|i| i.to_rgba8())
+        .unwrap_or_default();
+    egui::IconData {
+        width: picture.width(),
+        height: picture.height(),
+        rgba: picture.into_raw(),
+    }
+}
+
+fn main() -> eframe::Result {
+    let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Bear PDF")
+            .with_app_id("bear-pdf")
+            .with_inner_size([1280.0, 820.0])
+            .with_min_inner_size([760.0, 480.0])
+            .with_icon(icon()),
+        ..Default::default()
+    };
+    run(
+        options,
+        Box::new(|creation| Ok(Box::new(app::App::new(creation, files)))),
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn run(options: eframe::NativeOptions, create: eframe::AppCreator<'static>) -> eframe::Result {
+    eframe::run_native("bear-pdf", options, create)
+}
+
+/// As `eframe::run_native`, with two differences that only a Mac needs.
+#[cfg(target_os = "macos")]
+fn run(options: eframe::NativeOptions, create: eframe::AppCreator<'static>) -> eframe::Result {
+    use winit::event_loop::EventLoop;
+    use winit::platform::macos::EventLoopBuilderExtMacOS;
+
+    let mut builder = EventLoop::<eframe::UserEvent>::with_user_event();
+    // The stock menu's Quit ends the program without asking about unsaved work.
+    builder.with_default_menu(false);
+    let events = builder.build()?;
+    // Finder sends the files to open as messages, not as arguments.
+    macos::listen().map_err(|e| eframe::Error::AppCreation(e.into()))?;
+    let mut app = eframe::create_native("bear-pdf", options, create, &events);
+    events.run_app(&mut app)?;
+    Ok(())
 }

@@ -1,10 +1,15 @@
 [package]
 name = "bear-pdf-core"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 
 [dependencies]
-flate2 = "1.2.0"
+hayro = "0.10"
+hayro-interpret = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 lopdf = "0.48"
 thiserror = "2.0.28"
-ttf-parser = "0.25.1"
+flate2 = "1"
+
+[dev-dependencies]
+lopdf = "0.48"

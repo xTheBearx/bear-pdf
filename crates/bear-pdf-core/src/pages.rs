@@ -1,0 +1,78 @@
+//! Changes which pages a file has, in what order and how they are turned.
+
+use lopdf::{Document, Object, ObjectId, dictionary};
+
+use crate::pdf::{page_id, settle_page};
+use crate::{Error, Result};
+
+/// Turns a page by a multiple of 90 degrees, clockwise.
+pub fn rotate(doc: &mut Document, page: usize, degrees: i64) -> Result<()> {
+    let id = page_id(doc, page)?;
+    let old = crate::pdf::inherited(doc, id, b"Rotate")
+        .and_then(|o| o.as_i64().ok())
+        .unwrap_or(0);
+    let new = (old + degrees).rem_euclid(360);
+    doc.get_dictionary_mut(id)?.set("Rotate", new);
+    Ok(())
+}
+
+/// Puts exactly `pages`, in that order, under one root. The pages must belong to `doc`.
+pub fn set_order(doc: &mut Document, pages: &[ObjectId]) -> Result<()> {
+    if pages.is_empty() {
+        return Err(Error::LastPage);
+    }
+    for &page in pages {
+        settle_page(doc, page)?;
+    }
+    let count = pages.len() as i64;
+    let kids: Vec<Object> = pages.iter().map(|&p| p.into()).collect();
+    let root = doc.add_object(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => count });
+    for &page in pages {
+        doc.get_dictionary_mut(page)?.set("Parent", root);
+    }
+    doc.catalog_mut()?.set("Pages", root);
+    Ok(())
+}
+
+fn all(doc: &Document) -> Vec<ObjectId> {
+    doc.get_pages().into_values().collect()
+}
+
+pub fn delete(doc: &mut Document, pages: &[usize]) -> Result<()> {
+    for &page in pages {
+        page_id(doc, page)?;
+    }
+    let kept: Vec<usize> = (0..all(doc).len()).filter(|p| !pages.contains(p)).collect();
+    if kept.is_empty() {
+        return Err(Error::LastPage);
+    }
+    keep(doc, &kept)
+}
+
+/// Moves page `from` so that it becomes page `to`.
+pub fn move_page(doc: &mut Document, from: usize, to: usize) -> Result<()> {
+    let mut order = all(doc);
+    if from >= order.len() || to >= order.len() {
+        return Err(Error::NoSuchPage(from.max(to) + 1));
+    }
+    let page = order.remove(from);
+    order.insert(to, page);
+    set_order(doc, &order)
+}
+
+/// Keeps only the pages `keep`, in the order given.
+pub fn keep(doc: &mut Document, keep: &[usize]) -> Result<()> {
+    let ids = keep
+        .iter()
+        .map(|&p| page_id(doc, p))
+        .collect::<Result<Vec<_>>>()?;
+    let dropped: Vec<u32> = (0..all(doc).len())
+        .filter(|p| !keep.contains(p))
+        .map(|p| p as u32 + 1)
+        .collect();
+    for &id in &ids {
+        settle_page(doc, id)?;
+    }
+    doc.delete_pages(&dropped);
+    set_order(doc, &ids)
+}

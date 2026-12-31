@@ -1,0 +1,66 @@
+//! One open file: its versions, what has been read from it and where the person is in it.
+
+use std::path::PathBuf;
+
+use bear_pdf_core::history::{Bytes, History};
+
+use crate::doc::DocInfo;
+
+pub struct Tab {
+    /// Tells tabs apart however they are moved or closed.
+    pub id: u64,
+    pub path: PathBuf,
+    pub history: History,
+    pub info: DocInfo,
+    /// Counts the changes, so that pictures of older versions are not shown as current.
+    pub version: u64,
+    /// A change is being made in the background.
+    pub busy: bool,
+    pub zoom: f32,
+    pub page: usize,
+    pub scroll_to: Option<usize>,
+    /// Keep the page fitted to the width, until the person zooms.
+    pub fit: bool,
+    /// The pages chosen in the Pages view.
+    pub chosen_pages: Vec<usize>,
+}
+
+impl Tab {
+    pub fn new(id: u64, path: PathBuf, bytes: Bytes, info: DocInfo) -> Self {
+        Self {
+            id,
+            path,
+            history: History::opened(bytes),
+            info,
+            version: 0,
+            busy: false,
+            zoom: 1.0,
+            page: 0,
+            scroll_to: None,
+            fit: true,
+            chosen_pages: Vec::new(),
+        }
+    }
+
+    pub fn name(&self) -> String {
+        self.path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "untitled.pdf".to_string())
+    }
+
+    pub fn go_to(&mut self, page: usize) {
+        let last = self.info.pages.len().saturating_sub(1);
+        self.page = page.min(last);
+        self.scroll_to = Some(self.page);
+    }
+
+    /// Takes a new reading of the current version.
+    pub fn refresh(&mut self, info: DocInfo) {
+        self.info = info;
+        self.version += 1;
+        let count = self.info.pages.len();
+        self.page = self.page.min(count.saturating_sub(1));
+        self.chosen_pages.retain(|&p| p < count);
+    }
+}

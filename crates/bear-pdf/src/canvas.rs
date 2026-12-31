@@ -1,0 +1,395 @@
+//! The pages themselves, and what the mouse does on them with the tool in hand.
+
+use std::sync::Arc;
+
+use bear_pdf_core::annotate::{Annotation, Shape};
+use bear_pdf_core::edit::Edit;
+use bear_pdf_core::geometry::{Point, Rect};
+use bear_pdf_core::text;
+use egui::{
+    Color32, Painter, Pos2, Response, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+};
+
+use crate::app::App;
+use crate::jobs::Pick;
+use crate::render_cache::Key;
+use crate::tools::{Draft, Drag, Selection, Tool, View};
+
+/// Logical pixels in a point of the page at 100 %.
+const PIXELS_PER_POINT: f32 = 96.0 / 72.0;
+const HIGHLIGHT: [u8; 3] = [255, 229, 102];
+/// The colour a new note is given.
+pub const NOTE_COLOR: [u8; 3] = [255, 236, 130];
+
+/// Where one page lies on the screen.
+#[derive(Clone, Copy)]
+struct Sheet {
+    page: usize,
+    rect: egui::Rect,
+    scale: f32,
+}
+
+impl Sheet {
+    fn to_page(self, at: Pos2) -> Point {
+        let d = (at - self.rect.min) / self.scale;
+        Point::new(d.x, d.y)
+    }
+
+    fn to_screen(self, p: Point) -> Pos2 {
+        self.rect.min + vec2(p.x, p.y) * self.scale
+    }
+
+    fn area(self, r: Rect) -> egui::Rect {
+        egui::Rect::from_min_max(
+            self.to_screen(Point::new(r.x0, r.y0)),
+            self.to_screen(Point::new(r.x1, r.y1)),
+        )
+    }
+}
+
+fn picture(app: &mut App, ui: &Ui, sheet: Sheet) {
+    let Some(tab) = app.tabs.get(app.active) else {
+        return;
+    };
+    let pixels = sheet.scale * ui.ctx().pixels_per_point();
+    let key = Key {
+        tab: tab.id,
+        version: tab.version,
+        page: sheet.page,
+        scale: (pixels * 1000.0) as u32,
+    };
+    ui.painter().rect_filled(sheet.rect, 0.0, Color32::WHITE);
+    if let Some(texture) = app.pictures.get(key, &tab.info.source) {
+        let whole = egui::Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+        ui.painter()
+            .image(texture.id(), sheet.rect, whole, Color32::WHITE);
+    }
+}
+
+/// Marks of finds, selections, redactions and the text being changed.
+fn marks(app: &App, ui: &Ui, sheet: Sheet) {
+    let p = app.theme.palette(ui.ctx());
+    let painter = ui.painter();
+    let tint = |c: Color32| c.gamma_multiply(0.35);
+    for (i, (page, hit)) in app.find.hits.iter().enumerate() {
+        if *page == sheet.page {
+            painter.rect_filled(sheet.area(*hit), 0.0, tint(p.chosen));
+            if i == app.find.current {
+                let line = Stroke::new(2.0, p.chosen);
+                painter.rect_stroke(sheet.area(*hit), 0.0, line, StrokeKind::Outside);
+            }
+        }
+    }
+    if let Some(selection) = app
+        .tools
+        .selection
+        .as_ref()
+        .filter(|s| s.page == sheet.page)
+    {
+        for &r in &selection.boxes {
+            painter.rect_filled(sheet.area(r), 0.0, tint(p.accent));
+        }
+    }
+    for (page, r) in &app.tools.redactions {
+        if *page == sheet.page {
+            painter.rect_filled(sheet.area(*r), 0.0, Color32::BLACK.gamma_multiply(0.6));
+            let line = Stroke::new(2.0, p.fail);
+            painter.rect_stroke(sheet.area(*r), 0.0, line, StrokeKind::Outside);
+        }
+    }
+    let accent = Stroke::new(2.0, p.accent);
+    if let Some(editing) = app.tools.editing.as_ref().filter(|e| e.page == sheet.page) {
+        painter.rect_stroke(
+            sheet.area(editing.run.rect),
+            0.0,
+            accent,
+            StrokeKind::Outside,
+        );
+    }
+    if let Some(draft) = app.tools.draft.as_ref().filter(|d| d.page == sheet.page) {
+        painter.circle_stroke(sheet.to_screen(draft.at), 5.0, accent);
+    }
+    if app.view == View::Forms
+        && let Some(tab) = app.tab()
+    {
+        for (_, field) in tab.info.fields.iter().filter(|f| f.0 == sheet.page) {
+            let line = Stroke::new(1.0, p.accent);
+            painter.rect_stroke(sheet.area(field.rect), 0.0, line, StrokeKind::Outside);
+        }
+    }
+}
+
+/// The shape being dragged out.
+fn preview(app: &App, painter: &Painter, sheet: Sheet) {
+    let Some(drag) = app.tools.drag.as_ref().filter(|d| d.page == sheet.page) else {
+        return;
+    };
+    let (Some(&first), Some(&last)) = (drag.points.first(), drag.points.last()) else {
+        return;
+    };
+    let [r, g, b] = app.tools.color;
+    let stroke = Stroke::new(app.tools.width * sheet.scale, Color32::from_rgb(r, g, b));
+    let area = sheet.area(Rect::from_corners(first, last));
+    let thin = Stroke::new(1.0, Color32::from_gray(90));
+    match app.tools.tool {
+        Tool::Draw => {
+            let points = drag.points.iter().map(|&p| sheet.to_screen(p)).collect();
+            painter.add(egui::Shape::line(points, stroke));
+        }
+        Tool::Arrow => {
+            painter.arrow(
+                sheet.to_screen(first),
+                sheet.to_screen(last) - sheet.to_screen(first),
+                stroke,
+            );
+        }
+        Tool::Ellipse => {
+            painter.add(egui::Shape::ellipse_stroke(
+                area.center(),
+                area.size() / 2.0,
+                stroke,
+            ));
+        }
+        Tool::Rectangle => {
+            painter.rect_stroke(area, 0.0, stroke, StrokeKind::Middle);
+        }
+        _ => {
+            painter.rect_stroke(area, 0.0, thin, StrokeKind::Middle);
+        }
+    }
+}
+
+fn click(app: &mut App, page: usize, at: Point) {
+    match app.tools.tool {
+        Tool::Note | Tool::AddText => {
+            app.tools.draft = Some(Draft {
+                page,
+                at,
+                text: String::new(),
+            });
+        }
+        Tool::EditText if app.can_change() => {
+            app.tools.editing = None;
+            if let Some(tab) = app.tabs.get(app.active) {
+                let bytes = tab.history.current().clone();
+                app.jobs
+                    .find_run(tab.id, bytes, tab.info.source.clone(), (page, at));
+            }
+        }
+        Tool::Select => app.tools.selection = None,
+        _ => {}
+    }
+}
+
+fn select(app: &mut App, page: usize, area: Rect) {
+    let Some(tab) = app.tab() else {
+        return;
+    };
+    let lines = tab.info.lines(page);
+    let boxes = text::boxes_within(&lines, area);
+    let middle = |r: &Rect| Point::new((r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0);
+    let words: Vec<String> = lines
+        .iter()
+        .map(|line| {
+            line.letters
+                .iter()
+                .filter(|l| area.contains(middle(&l.rect)))
+                .map(|l| l.text.as_str())
+                .collect::<String>()
+        })
+        .filter(|s| !s.is_empty())
+        .collect();
+    app.tools.selection = Some(Selection {
+        page,
+        boxes,
+        text: words.join("\n"),
+    });
+}
+
+fn annotate(app: &mut App, page: usize, shape: Shape, color: [u8; 3]) {
+    let width = app.tools.width;
+    let annotation = Annotation {
+        shape,
+        color,
+        width,
+    };
+    app.apply(Edit::Annotate { page, annotation });
+}
+
+fn highlight(app: &mut App, page: usize, area: Rect) {
+    let Some(tab) = app.tab() else {
+        return;
+    };
+    let mut boxes = text::boxes_within(&tab.info.lines(page), area);
+    if boxes.is_empty() {
+        // A scanned page has no words: mark the area itself.
+        boxes.push(area);
+    }
+    annotate(app, page, Shape::Highlight(boxes), HIGHLIGHT);
+}
+
+fn place_picture(app: &mut App, page: usize, area: Rect) {
+    let signature = app.tools.tool == Tool::Signature;
+    let held = if signature {
+        &app.tools.signature
+    } else {
+        &app.tools.picture
+    };
+    match held {
+        Some(data) => {
+            let data: Arc<Vec<u8>> = data.clone();
+            app.apply(Edit::AddImage { page, area, data });
+        }
+        None => app.jobs.pick(if signature {
+            Pick::Signature
+        } else {
+            Pick::Picture
+        }),
+    }
+}
+
+/// Acts on a drag that has been let go.
+fn release(app: &mut App, drag: Drag) {
+    let (Some(&first), Some(&last)) = (drag.points.first(), drag.points.last()) else {
+        return;
+    };
+    let (page, color) = (drag.page, app.tools.color);
+    let area = Rect::from_corners(first, last);
+    let tiny = area.width() < 3.0 && area.height() < 3.0;
+    match app.tools.tool {
+        Tool::Draw if drag.points.len() > 1 => annotate(app, page, Shape::Ink(drag.points), color),
+        _ if tiny => {}
+        Tool::Select => select(app, page, area),
+        Tool::Highlight => highlight(app, page, area),
+        Tool::Rectangle => annotate(app, page, Shape::Rectangle(area), color),
+        Tool::Ellipse => annotate(app, page, Shape::Ellipse(area), color),
+        Tool::Arrow => annotate(
+            app,
+            page,
+            Shape::Arrow {
+                from: first,
+                to: last,
+            },
+            color,
+        ),
+        Tool::Redact => app.tools.redactions.push((page, area)),
+        Tool::Image | Tool::Signature => place_picture(app, page, area),
+        _ => {}
+    }
+}
+
+fn mouse(app: &mut App, response: &Response, sheet: Sheet) {
+    if app.view == View::Forms {
+        return;
+    }
+    let pointer = response.interact_pointer_pos().map(|p| sheet.to_page(p));
+    if response.clicked()
+        && let Some(at) = pointer
+    {
+        click(app, sheet.page, at);
+    }
+    if response.drag_started_by(egui::PointerButton::Primary) {
+        // Start where the button went down, not where the drag was noticed.
+        let origin = response.ctx.input(|i| i.pointer.press_origin());
+        let start = origin.map(|p| sheet.to_page(p)).or(pointer);
+        app.tools.drag = start.map(|p| Drag {
+            page: sheet.page,
+            points: vec![p],
+        });
+    }
+    if response.dragged()
+        && let (Some(at), Some(drag)) = (pointer, app.tools.drag.as_mut())
+        && drag.page == sheet.page
+    {
+        drag.points.push(at);
+    }
+    if response.drag_stopped()
+        && app
+            .tools
+            .drag
+            .as_ref()
+            .is_some_and(|d| d.page == sheet.page)
+        && let Some(drag) = app.tools.drag.take()
+    {
+        release(app, drag);
+    }
+    if response.hovered() {
+        let icon = match app.tools.tool {
+            Tool::Select | Tool::Highlight | Tool::EditText => egui::CursorIcon::Text,
+            _ => egui::CursorIcon::Crosshair,
+        };
+        response.ctx.set_cursor_icon(icon);
+    }
+}
+
+/// Ctrl and the wheel make the page larger or smaller.
+fn wheel(app: &mut App, ui: &Ui) {
+    let zoom = ui.input(|i| i.zoom_delta());
+    if zoom != 1.0
+        && ui.rect_contains_pointer(ui.max_rect())
+        && let Some(tab) = app.tab_mut()
+    {
+        tab.zoom = (tab.zoom * zoom).clamp(0.25, 6.0);
+        tab.fit = false;
+    }
+}
+
+pub fn show(app: &mut App, ui: &mut Ui) {
+    wheel(app, ui);
+    let Some(tab) = app.tabs.get_mut(app.active) else {
+        return;
+    };
+    if tab.fit {
+        // Until the person zooms, the page is shown whole across, never larger than it is.
+        let widest = tab.info.pages.iter().map(|g| g.width).fold(1.0, f32::max);
+        let room = ui.available_width() - 48.0;
+        tab.zoom = (room / (widest * PIXELS_PER_POINT)).clamp(0.25, 1.0);
+    }
+    let scale = tab.zoom * PIXELS_PER_POINT;
+    let jump = tab.scroll_to.take();
+    let sizes: Vec<egui::Vec2> = tab
+        .info
+        .pages
+        .iter()
+        .map(|g| vec2(g.width, g.height) * scale)
+        .collect();
+    let id = tab.id;
+    let widest = sizes.iter().map(|s| s.x).fold(0.0, f32::max);
+    ScrollArea::both()
+        .id_salt(("pages", id))
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            let gap = 16.0;
+            let width = ui.available_width().max(widest + 2.0 * gap);
+            let top = ui.clip_rect().top() + ui.clip_rect().height() / 3.0;
+            let mut current = None;
+            ui.add_space(gap);
+            for (page, size) in sizes.into_iter().enumerate() {
+                let (row, _) = ui.allocate_exact_size(vec2(width, size.y), Sense::hover());
+                let rect = egui::Rect::from_center_size(row.center(), size);
+                if jump == Some(page) {
+                    ui.scroll_to_rect(rect, Some(egui::Align::TOP));
+                }
+                if rect.top() <= top {
+                    current = Some(page);
+                }
+                if ui.is_rect_visible(rect) {
+                    let sheet = Sheet { page, rect, scale };
+                    let response = ui.interact(
+                        rect,
+                        ui.scope_id().with(("page", page)),
+                        Sense::click_and_drag(),
+                    );
+                    picture(app, ui, sheet);
+                    marks(app, ui, sheet);
+                    mouse(app, &response, sheet);
+                    preview(app, ui.painter(), sheet);
+                }
+                ui.add_space(gap);
+            }
+            // The page a third of the way down is the one being read.
+            if let (None, Some(page), Some(tab)) = (jump, current, app.tab_mut()) {
+                tab.page = page;
+            }
+        });
+}

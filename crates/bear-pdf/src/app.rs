@@ -1,0 +1,452 @@
+//! The program's state and what happens to it: commands run and finished jobs taken in.
+
+use std::path::PathBuf;
+
+use bear_pdf_core::edit::Edit;
+use bear_pdf_core::geometry::Rect;
+
+use crate::command::{Command, KEYS};
+use crate::dialogs::Dialog;
+use crate::jobs::{Done, Jobs, Pick};
+use crate::render_cache::RenderCache;
+use crate::tab::Tab;
+use crate::theme::Theme;
+use crate::tools::{Tool, ToolState, View};
+use crate::{bars, canvas, dialogs, menu, organize, print, props, recovery, side};
+
+const ZOOMS: [f32; 12] = [
+    0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0,
+];
+
+#[derive(Default)]
+pub struct Find {
+    pub query: String,
+    pub hits: Vec<(usize, Rect)>,
+    pub current: usize,
+    /// The words the hits belong to, and the tab and version searched.
+    pub searched: Option<(String, u64, u64)>,
+    pub focus: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum SideTab {
+    Pages,
+    Contents,
+    Notes,
+}
+
+pub struct App {
+    pub theme: Theme,
+    pub theme_choice: egui::ThemePreference,
+    pub tabs: Vec<Tab>,
+    pub active: usize,
+    closed: Vec<PathBuf>,
+    pub view: View,
+    pub tools: ToolState,
+    pub jobs: Jobs,
+    pub pictures: RenderCache,
+    pub dialog: Option<Dialog>,
+    /// What is going on, in words, for the status bar.
+    pub message: String,
+    pub find: Find,
+    pub side_tab: SideTab,
+    pub side_open: bool,
+    /// What is typed in each form field, by its object.
+    pub typed: std::collections::HashMap<(u64, (u32, u16)), String>,
+    pub(crate) next_tab: u64,
+    pub quitting: bool,
+}
+
+impl App {
+    pub fn new(creation: &eframe::CreationContext, files: Vec<PathBuf>) -> Self {
+        let ctx = creation.egui_ctx.clone();
+        let theme = Theme::install(&ctx);
+        let stored = |key: &str| creation.storage.and_then(|s| s.get_string(key));
+        let theme_choice = match stored("theme").as_deref() {
+            Some("dark") => egui::ThemePreference::Dark,
+            Some("light") => egui::ThemePreference::Light,
+            _ => egui::ThemePreference::System,
+        };
+        ctx.set_theme(theme_choice);
+        #[cfg(target_os = "macos")]
+        crate::macos::ready(&ctx);
+        let app = Self {
+            theme,
+            theme_choice,
+            tabs: Vec::new(),
+            active: 0,
+            closed: Vec::new(),
+            view: View::Read,
+            tools: ToolState::default(),
+            jobs: Jobs::new(ctx.clone()),
+            pictures: RenderCache::new(ctx),
+            dialog: dialogs::Dialog::recovery(recovery::left_over()),
+            message: "Ready".to_string(),
+            find: Find::default(),
+            side_tab: SideTab::Pages,
+            side_open: stored("side").as_deref() != Some("closed"),
+            typed: Default::default(),
+            next_tab: 1,
+            quitting: false,
+        };
+        for file in files {
+            app.jobs.read(file, None);
+        }
+        app
+    }
+
+    pub fn tab(&self) -> Option<&Tab> {
+        self.tabs.get(self.active)
+    }
+
+    pub fn tab_mut(&mut self) -> Option<&mut Tab> {
+        self.tabs.get_mut(self.active)
+    }
+
+    pub fn choose_tab(&mut self, index: usize) {
+        if index != self.active {
+            self.active = index;
+            self.tools.clear();
+            self.find.hits.clear();
+            self.find.searched = None;
+        }
+    }
+
+    /// Whether the open file can be changed now.
+    pub fn can_change(&self) -> bool {
+        self.tab()
+            .is_some_and(|t| !t.busy && t.info.locked.is_none())
+    }
+
+    pub fn apply(&mut self, edit: Edit) {
+        if !self.can_change() {
+            let why = self.tab().and_then(|t| t.info.locked.clone());
+            self.message = why.unwrap_or_else(|| "Still working on the last change".to_string());
+            return;
+        }
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        tab.busy = true;
+        self.message = "◐ Working…".to_string();
+        let base = tab.history.current().clone();
+        self.jobs.change(tab.id, tab.path.clone(), base, edit);
+    }
+
+    /// The pages a page command acts on: those chosen in the Pages view, else the one shown.
+    pub fn target_pages(&self) -> Vec<usize> {
+        match self.tab() {
+            Some(t) if self.view == View::Pages && !t.chosen_pages.is_empty() => {
+                t.chosen_pages.clone()
+            }
+            Some(t) => vec![t.page],
+            None => Vec::new(),
+        }
+    }
+
+    pub fn enabled(&self, command: Command) -> bool {
+        use Command as C;
+        let tab = self.tab();
+        match command {
+            C::Open | C::Quit | C::Theme(_) | C::Keys | C::About => true,
+            C::ToggleSide | C::Show(_) | C::Use(_) => true,
+            C::ReopenTab => !self.closed.is_empty(),
+            C::Undo => tab.is_some_and(|t| !t.busy && t.history.can_undo()),
+            C::Redo => tab.is_some_and(|t| !t.busy && t.history.can_redo()),
+            C::RotateLeft | C::RotateRight | C::InsertFile => self.can_change(),
+            C::DeletePages => {
+                self.can_change()
+                    && tab.is_some_and(|t| self.target_pages().len() < t.info.pages.len())
+            }
+            C::MoveEarlier => self.can_change() && tab.is_some_and(|t| t.page > 0),
+            C::MoveLater => {
+                self.can_change() && tab.is_some_and(|t| t.page + 1 < t.info.pages.len())
+            }
+            _ => tab.is_some(),
+        }
+    }
+
+    pub fn run(&mut self, ctx: &egui::Context, command: Command) {
+        use Command as C;
+        if !self.enabled(command) {
+            return;
+        }
+        match command {
+            C::Open => self.jobs.pick(Pick::Open),
+            C::Save => self.save(),
+            C::SaveAs => {
+                if let Some(t) = self.tab() {
+                    self.jobs.pick_save(t.id, t.name());
+                }
+            }
+            C::Extract => self.extract(),
+            C::Print => self.print(),
+            C::CloseTab => self.ask_close(self.active),
+            C::ReopenTab => {
+                if let Some(path) = self.closed.pop() {
+                    self.jobs.read(path, None);
+                }
+            }
+            C::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            C::Undo => self.step_history(false),
+            C::Redo => self.step_history(true),
+            C::Find => self.find.focus = true,
+            C::Show(view) => self.show(view),
+            C::Use(tool) => self.use_tool(tool),
+            C::ToggleSide => self.side_open = !self.side_open,
+            _ => self.run_other(ctx, command),
+        }
+    }
+
+    fn run_other(&mut self, ctx: &egui::Context, command: Command) {
+        use Command as C;
+        match command {
+            C::Theme(choice) => {
+                self.theme_choice = choice;
+                ctx.set_theme(choice);
+            }
+            C::Keys => self.dialog = Some(Dialog::Keys),
+            C::About => self.dialog = Some(Dialog::About),
+            _ => self.run_page_command(command),
+        }
+    }
+
+    fn run_page_command(&mut self, command: Command) {
+        use Command as C;
+        let pages = self.target_pages();
+        let Some(tab) = self.tab_mut() else {
+            return;
+        };
+        let page = tab.page;
+        if matches!(command, C::ZoomIn | C::ZoomOut | C::ZoomReset) {
+            tab.fit = false;
+        }
+        match command {
+            C::ZoomIn => {
+                tab.zoom = ZOOMS
+                    .into_iter()
+                    .find(|&z| z > tab.zoom + 0.001)
+                    .unwrap_or(6.0)
+            }
+            C::ZoomOut => {
+                let smaller = ZOOMS.into_iter().rev().find(|&z| z < tab.zoom - 0.001);
+                tab.zoom = smaller.unwrap_or(0.25);
+            }
+            C::ZoomReset => tab.zoom = 1.0,
+            C::NextPage => tab.go_to(page + 1),
+            C::PreviousPage => tab.go_to(page.saturating_sub(1)),
+            C::RotateLeft => self.apply(Edit::Rotate {
+                pages,
+                degrees: -90,
+            }),
+            C::RotateRight => self.apply(Edit::Rotate { pages, degrees: 90 }),
+            C::DeletePages => self.dialog = Some(Dialog::ConfirmDelete(pages)),
+            C::MoveEarlier | C::MoveLater => {
+                let to = if command == C::MoveEarlier {
+                    page - 1
+                } else {
+                    page + 1
+                };
+                tab.page = to;
+                tab.chosen_pages = vec![to];
+                self.apply(Edit::MovePage { from: page, to });
+            }
+            C::InsertFile => self.jobs.pick(Pick::InsertFile),
+            _ => {}
+        }
+    }
+
+    pub fn show(&mut self, view: View) {
+        self.view = view;
+        self.tools.clear();
+        if let Some(&first) = view.tools().first() {
+            self.tools.take_up(first);
+        }
+    }
+
+    fn use_tool(&mut self, tool: Tool) {
+        let home = View::ALL.into_iter().find(|v| v.tools().contains(&tool));
+        if let Some(view) = home
+            && view != self.view
+        {
+            self.show(view);
+        }
+        self.tools.take_up(tool);
+        if tool == Tool::Image {
+            self.jobs.pick(Pick::Picture);
+        }
+    }
+
+    fn step_history(&mut self, forward: bool) {
+        self.tools.clear();
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if forward {
+            tab.history.redo();
+        } else {
+            tab.history.undo();
+        }
+        tab.busy = true;
+        if tab.history.is_unsaved() {
+            if let Err(e) = recovery::keep(&tab.path, tab.history.current()) {
+                self.message = format!("× No recovery copy could be written: {e}");
+            }
+        } else {
+            recovery::drop_copy(&tab.path);
+        }
+        self.jobs.reread(tab.id, tab.history.current().clone());
+    }
+
+    fn save(&mut self) {
+        if let Some(tab) = self.tabs.get(self.active) {
+            let bytes = tab.history.current().clone();
+            self.message = "◐ Saving…".to_string();
+            self.jobs.save(tab.id, tab.path.clone(), bytes);
+        }
+    }
+
+    fn extract(&mut self) {
+        let pages = self.target_pages();
+        if let Some(tab) = self.tab() {
+            let stem = tab.name().trim_end_matches(".pdf").to_string();
+            let bytes = tab.history.current().clone();
+            self.jobs
+                .pick_export(bytes, pages, format!("{stem}-pages.pdf"));
+        }
+    }
+
+    fn print(&mut self) {
+        if let Some(tab) = self.tabs.get(self.active) {
+            let bytes = tab.history.current().clone();
+            self.message = "◐ Printing…".to_string();
+            self.jobs.spawn(move || Done::Printed(print::print(bytes)));
+        }
+    }
+
+    pub fn ask_close(&mut self, index: usize) {
+        match self.tabs.get(index) {
+            Some(t) if t.history.is_unsaved() => self.dialog = Some(Dialog::ConfirmClose(t.id)),
+            Some(_) => self.close(index),
+            None => {}
+        }
+    }
+
+    /// Closes a tab, giving up what was not saved.
+    pub fn close(&mut self, index: usize) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        let tab = self.tabs.remove(index);
+        // Only this tab's own unsaved work is given up: a copy kept from an earlier run stays.
+        if tab.history.is_unsaved() {
+            recovery::drop_copy(&tab.path);
+        }
+        self.pictures.forget(tab.id);
+        self.closed.push(tab.path);
+        if self.active > index || self.active >= self.tabs.len() {
+            self.active = self.active.saturating_sub(1);
+        }
+        self.tools.clear();
+        self.find.hits.clear();
+        self.find.searched = None;
+    }
+
+    fn keys(&mut self, ctx: &egui::Context) {
+        let typing = ctx.egui_wants_keyboard_input();
+        let pressed: Vec<Command> = ctx.input_mut(|input| {
+            KEYS.iter()
+                .filter(|(command, modifiers, key)| {
+                    // While typing, the text field keeps its own keys.
+                    let text_key =
+                        matches!(command, Command::Undo | Command::Redo) || modifiers.is_none();
+                    !(typing && text_key) && input.consume_key(*modifiers, *key)
+                })
+                .map(|k| k.0)
+                .collect()
+        });
+        for command in pressed {
+            self.run(ctx, command);
+        }
+        let copy = !typing && ctx.input(|i| i.events.contains(&egui::Event::Copy));
+        if let (true, Some(selection)) = (copy, &self.tools.selection) {
+            ctx.copy_text(selection.text.clone());
+            self.message = "✓ Copied".to_string();
+        }
+        if !typing && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.tools.clear();
+            self.find.hits.clear();
+        }
+    }
+
+    /// Files dropped on the window, and closing it with unsaved work.
+    fn window_events(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        for path in crate::macos::take() {
+            self.jobs.read(path, None);
+        }
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .collect()
+        });
+        for path in dropped {
+            self.jobs.read(path, None);
+        }
+        let unsaved = self.tabs.iter().any(|t| t.history.is_unsaved());
+        if ctx.input(|i| i.viewport().close_requested()) && unsaved && !self.quitting {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.dialog = Some(Dialog::ConfirmQuit);
+        }
+        if self.quitting && !unsaved {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        for done in self.jobs.take() {
+            self.take_done(done);
+        }
+        self.window_events(&ctx);
+        if self.dialog.is_none() {
+            self.keys(&ctx);
+        }
+        menu::show(self, ui);
+        bars::views(self, ui);
+        bars::tabs(self, ui);
+        bars::status(self, ui);
+        bars::page_bar(self, ui);
+        if self.view != View::Pages {
+            side::show(self, ui);
+            props::show(self, ui);
+        }
+        let fill = egui::Frame::new().fill(self.theme.palette(&ctx).window);
+        egui::CentralPanel::default().frame(fill).show(ui, |ui| {
+            if self.tab().is_none() {
+                bars::start_page(self, ui);
+            } else if self.view == View::Pages {
+                organize::show(self, ui);
+            } else {
+                canvas::show(self, ui);
+            }
+        });
+        dialogs::show(self, &ctx);
+        self.pictures.end_frame(&ctx);
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        let theme = match self.theme_choice {
+            egui::ThemePreference::Dark => "dark",
+            egui::ThemePreference::Light => "light",
+            egui::ThemePreference::System => "system",
+        };
+        storage.set_string("theme", theme.to_string());
+        let side = if self.side_open { "open" } else { "closed" };
+        storage.set_string("side", side.to_string());
+    }
+}

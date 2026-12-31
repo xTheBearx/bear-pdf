@@ -1,0 +1,35 @@
+# Working on Bear PDF
+
+A PDF viewer and editor for Linux, Windows and macOS, written in Rust only: `hayro` draws the pages and
+`lopdf` changes the file. Start at [the code map](docs/CODE-MAP.md).
+
+Behaviour that must be preserved:
+
+- Every change is bytes in, bytes out (`edit::apply`), so undo can put the old file back.
+- Saving replaces a file only once the new one is wholly written.
+- Redaction removes what is under the black from the file; it never only covers it.
+- Unsaved work is never dropped without asking.
+- No C or C++ PDF library.
+
+## Standards
+
+- [Bear coding standard](https://github.com/xTheBearx/bear-design/blob/main/CODING.md)
+- [Bear code quality standard](https://github.com/xTheBearx/bear-design/blob/main/CODE_QUALITY.md)
+- Before editing the window, the [Bear design guide](https://github.com/xTheBearx/bear-design/blob/main/DESIGN.md).
+  Window colours and sizes come only from `assets/tokens.json`, read in `theme.rs`.
+
+## Commands
+
+Run tests locally. A GitHub workflow runs only for a tagged release: add no push or pull
+request triggers.
+
+Run from the repository root with a current stable Rust.
+
+| Check | Command |
+|---|---|
+| Run | `cargo run --release -- file.pdf` |
+| One test | `cargo test -p bear-pdf-core redaction` |
+| Full local check | `bash tools/check.sh` |
+| Windows build from Linux | `cargo build --release --target x86_64-pc-windows-gnu` (needs mingw-w64) |
+| Code map | `python tools/code_map.py` |
+| Source checks | `python ../bear-design/tools/check_standard.py . --parsers --native rust` |

@@ -1,14 +1,25 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! The rules of Bear PDF: reading, drawing and changing PDF files without a window.
+//!
+//! Every change is a function from the file's bytes to new bytes ([`edit::apply`]), so undo,
+//! recovery and saving only ever deal with whole files.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod annotate;
+mod appearance;
+pub mod edit;
+mod error;
+pub mod forms;
+pub mod geometry;
+pub mod history;
+mod images;
+mod merge;
+pub mod outline;
+mod pages;
+mod pdf;
+mod redact;
+pub mod render;
+pub mod text;
+pub mod textedit;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use error::{Error, Result};
+pub use lopdf::{Document, ObjectId};
+pub use pdf::load;

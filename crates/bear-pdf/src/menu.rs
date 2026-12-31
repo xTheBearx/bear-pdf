@@ -4,7 +4,7 @@ use egui::{Button, Ui};
 
 use crate::app::App;
 use crate::command::Command;
-use crate::tools::{Tool, View};
+use crate::tools::View;
 
 use Command as C;
 
@@ -68,40 +68,8 @@ const MENUS: [(&str, Entries); 7] = [
             Some(C::Publish),
         ],
     ),
-    (
-        "Tools",
-        &[
-            Some(C::Use(Tool::Select)),
-            Some(C::Use(Tool::Highlight)),
-            Some(C::Use(Tool::Note)),
-            None,
-            Some(C::Use(Tool::EditText)),
-            Some(C::Use(Tool::AddText)),
-            Some(C::Use(Tool::Image)),
-            Some(C::Use(Tool::Draw)),
-            Some(C::Use(Tool::Rectangle)),
-            Some(C::Use(Tool::Ellipse)),
-            Some(C::Use(Tool::Arrow)),
-            Some(C::Use(Tool::Redact)),
-            None,
-            Some(C::Use(Tool::Signature)),
-            Some(C::Use(Tool::Certify)),
-            Some(C::Use(Tool::Stamp)),
-            None,
-            Some(C::Use(Tool::Cloud)),
-            Some(C::Use(Tool::Strike)),
-            Some(C::Use(Tool::Comment)),
-            Some(C::Use(Tool::Callout)),
-            Some(C::Use(Tool::RevisionMark)),
-            Some(C::Use(Tool::RevisionTable)),
-            Some(C::Use(Tool::Measure)),
-            None,
-            Some(C::Use(Tool::TextField)),
-            Some(C::Use(Tool::CheckBox)),
-            Some(C::Use(Tool::RadioButton)),
-            Some(C::Use(Tool::ListField)),
-        ],
-    ),
+    // Filled by `tool_menus`: too many tools for one list.
+    ("Tools", &[]),
     (
         "Settings",
         &[
@@ -136,12 +104,29 @@ fn entry(app: &mut App, ui: &mut Ui, command: Command) {
     }
 }
 
+/// The tools, in a list for each view that has some.
+fn tool_menus(app: &mut App, ui: &mut Ui) {
+    for view in View::ALL {
+        if view.tools().is_empty() {
+            continue;
+        }
+        ui.menu_button(view.words(), |ui| {
+            for &tool in view.tools() {
+                entry(app, ui, C::Use(tool));
+            }
+        });
+    }
+}
+
 pub fn show(app: &mut App, ui: &mut Ui) {
     let height = app.theme.size("menu-bar");
     egui::Panel::top("menu").exact_size(height).show(ui, |ui| {
         egui::MenuBar::new().ui(ui, |ui| {
             for (title, entries) in MENUS {
                 ui.menu_button(title, |ui| {
+                    if title == "Tools" {
+                        tool_menus(app, ui);
+                    }
                     for command in entries {
                         match command {
                             Some(command) => entry(app, ui, *command),

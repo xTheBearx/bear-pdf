@@ -250,6 +250,10 @@ pub fn status(app: &mut App, ui: &mut Ui) {
         ui.horizontal_centered(|ui| {
             ui.label(&app.message);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // Right to left, so the version is in the corner, with or without a file.
+                let version = concat!("v", env!("CARGO_PKG_VERSION"));
+                ui.label(RichText::new(version).color(p.muted));
+                ui.separator();
                 facts(app, ui);
             });
         });

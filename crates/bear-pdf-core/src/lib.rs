@@ -5,20 +5,30 @@
 
 pub mod annotate;
 mod appearance;
+pub mod batch;
+mod certificate;
+mod cms_build;
+pub mod compare;
+pub mod compress;
 pub mod edit;
 mod error;
+pub mod fields;
 pub mod forms;
 pub mod geometry;
 pub mod history;
 mod images;
 mod merge;
+mod ocr;
 pub mod outline;
 mod pages;
 mod pdf;
+pub mod protect;
 mod redact;
 pub mod render;
+mod sign;
 pub mod text;
 pub mod textedit;
+pub mod verify;
 
 pub use error::{Error, Result};
 pub use lopdf::{Document, ObjectId};

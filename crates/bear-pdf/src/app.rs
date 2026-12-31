@@ -9,6 +9,7 @@ use crate::command::{Command, KEYS};
 use crate::dialogs::Dialog;
 use crate::jobs::{Done, Jobs, Pick};
 use crate::render_cache::RenderCache;
+use crate::sheets::BatchForm;
 use crate::tab::Tab;
 use crate::theme::Theme;
 use crate::tools::{Tool, ToolState, View};
@@ -33,6 +34,7 @@ pub enum SideTab {
     Pages,
     Contents,
     Notes,
+    Changes,
 }
 
 pub struct App {
@@ -55,6 +57,9 @@ pub struct App {
     pub typed: std::collections::HashMap<(u64, (u32, u16)), String>,
     pub(crate) next_tab: u64,
     pub quitting: bool,
+    /// Files waiting for their password: the file and any recovered copy of it.
+    pub locked: Vec<(PathBuf, Option<PathBuf>, bool)>,
+    pub batch: BatchForm,
 }
 
 impl App {
@@ -88,6 +93,8 @@ impl App {
             typed: Default::default(),
             next_tab: 1,
             quitting: false,
+            locked: Vec::new(),
+            batch: BatchForm::default(),
         };
         for file in files {
             app.jobs.read(file, None);
@@ -127,10 +134,18 @@ impl App {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
+        // Signing adds to a signed file; any other change spoils what was signed.
+        let spoils = !matches!(edit, Edit::Sign { .. }) && !tab.info.signatures.is_empty();
+        if spoils && !tab.may_break {
+            self.dialog = Some(Dialog::BreakSignature(tab.id, edit));
+            return;
+        }
         tab.busy = true;
         self.message = "◐ Working…".to_string();
         let base = tab.history.current().clone();
-        self.jobs.change(tab.id, tab.path.clone(), base, edit);
+        let password = tab.password.clone();
+        self.jobs
+            .change(tab.id, tab.path.clone(), base, edit, password);
     }
 
     /// The pages a page command acts on: those chosen in the Pages view, else the one shown.
@@ -148,12 +163,13 @@ impl App {
         use Command as C;
         let tab = self.tab();
         match command {
-            C::Open | C::Quit | C::Theme(_) | C::Keys | C::About => true,
+            C::Open | C::Quit | C::Theme(_) | C::Keys | C::About | C::Batch => true,
             C::ToggleSide | C::Show(_) | C::Use(_) => true,
             C::ReopenTab => !self.closed.is_empty(),
             C::Undo => tab.is_some_and(|t| !t.busy && t.history.can_undo()),
             C::Redo => tab.is_some_and(|t| !t.busy && t.history.can_redo()),
             C::RotateLeft | C::RotateRight | C::InsertFile => self.can_change(),
+            C::Recognise | C::Reduce => self.can_change(),
             C::DeletePages => {
                 self.can_change()
                     && tab.is_some_and(|t| self.target_pages().len() < t.info.pages.len())
@@ -206,6 +222,9 @@ impl App {
                 ctx.set_theme(choice);
             }
             C::Keys => self.dialog = Some(Dialog::Keys),
+            C::Recognise | C::Reduce | C::Password | C::Compare | C::Batch => {
+                self.run_extra(command)
+            }
             C::About => self.dialog = Some(Dialog::About),
             _ => self.run_page_command(command),
         }
@@ -272,6 +291,9 @@ impl App {
             self.show(view);
         }
         self.tools.take_up(tool);
+        if tool == Tool::Certify && self.tools.certificate.is_none() {
+            self.jobs.pick(Pick::Certificate);
+        }
         if tool == Tool::Image {
             self.jobs.pick(Pick::Picture);
         }
@@ -289,7 +311,8 @@ impl App {
         }
         tab.busy = true;
         if tab.history.is_unsaved() {
-            if let Err(e) = recovery::keep(&tab.path, tab.history.current()) {
+            let password = tab.password.as_deref();
+            if let Err(e) = recovery::keep(&tab.path, tab.history.current(), password) {
                 self.message = format!("× No recovery copy could be written: {e}");
             }
         } else {
@@ -302,7 +325,8 @@ impl App {
         if let Some(tab) = self.tabs.get(self.active) {
             let bytes = tab.history.current().clone();
             self.message = "◐ Saving…".to_string();
-            self.jobs.save(tab.id, tab.path.clone(), bytes);
+            self.jobs
+                .save(tab.id, tab.path.clone(), bytes, tab.password.clone());
         }
     }
 
@@ -435,6 +459,7 @@ impl eframe::App for App {
                 canvas::show(self, ui);
             }
         });
+        self.ask_password();
         dialogs::show(self, &ctx);
         self.pictures.end_frame(&ctx);
     }

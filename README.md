@@ -7,9 +7,15 @@ A PDF viewer and editor for Linux, Windows and macOS.
 - **Read:** tabs, page thumbnails, table of contents, find, zoom, print, highlights and notes.
 - **Edit:** change a line of text, add text and pictures, draw, shapes, redact.
 - **Pages:** reorder, rotate, delete, insert another PDF and extract pages.
-- **Forms:** fill in text fields, tick boxes and choices.
-- **Sign:** place a picture of your signature.
+- **Forms:** fill in fields, and make text fields, tick boxes, round buttons and lists.
+- **Sign:** place a picture of your signature, or sign with a certificate (`.p12` or `.pfx`)
+  and see whether a file's signatures still hold.
+- **Scans:** recognise the text of pictured pages, so that it can be found and copied.
+- **Whole files:** compare two versions, reduce the size, set or remove a password, and do
+  these to many files at once.
 - Undo and redo, recovery of unsaved work, dark and light themes.
+
+Everything runs on your computer; no file is sent anywhere.
 
 ## Install
 
@@ -47,12 +53,18 @@ See [DEVELOPMENT.md](DEVELOPMENT.md).
 - Text inside repeated page parts (form objects) cannot be edited.
 - A redacted page becomes a picture, so its words can no longer be selected. The rest of the
   file is not searched for the same words.
-- Password-protected files cannot be changed.
-- The signature is a picture, not a certificate-based digital signature.
+- A protected file is saved with AES-256 under the password you typed. A separate owner
+  password and any limits it set are not kept. A file that opens without a password but
+  limits changes is read only until you give its owner password under **Document → Password**.
+- Certificate signatures use RSA or P-256 keys. The program does not check whether a
+  signer's certificate is to be trusted, and adds no timestamp from a time server.
+- Text recognition reads printed English and other Latin-alphabet text, with some mistakes,
+  most often in small or faint print. Pages that already have text are left as they are.
+- Comparing finds changed words, and pages that look different. It does not say what changed
+  in a picture or drawing.
 - Pages are drawn by a young library; some unusual files may look different than elsewhere.
-- Not included yet: text recognition for scans, comparing files, creating form fields,
-  adding passwords, compression and batch actions.
 
 ## Licences
 
-The fonts in `assets/fonts` carry their own licences beside them.
+The fonts in `assets/fonts` carry their own licences beside them. The text recognition
+models in `assets/ocr` are CC BY-SA 4.0; see [their notes](assets/ocr/OCR-MODELS.md).

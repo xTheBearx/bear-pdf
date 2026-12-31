@@ -4,3 +4,7 @@ members = ["crates/bear-pdf-core", "crates/bear-pdf"]
 
 [workspace.package]
 version = "0.1.0"
+
+# The models run many times faster optimised.
+[profile.dev.package."*"]
+opt-level = 2

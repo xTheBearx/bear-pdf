@@ -81,6 +81,7 @@ Section "Install"
   File "/oname=bear-pdf.exe" "${BINARY}"
   File "/oname=Inter-LICENSE.txt" "..\assets\fonts\Inter-LICENSE.txt"
   File "/oname=JetBrainsMono-OFL.txt" "..\assets\fonts\JetBrainsMono-OFL.txt"
+  File "/oname=OCR-MODELS.md" "..\assets\ocr\OCR-MODELS.md"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\bear-pdf.exe"
 
@@ -111,6 +112,7 @@ Section "Uninstall"
   !insertmacro DeleteProgram
   Delete "$INSTDIR\Inter-LICENSE.txt"
   Delete "$INSTDIR\JetBrainsMono-OFL.txt"
+  Delete "$INSTDIR\OCR-MODELS.md"
   ; Interactive and /S uninstalls run from a temporary copy. Windows on ARM
   ; can keep the original launcher locked briefly after it has exited.
   ${If} $EXEDIR != $INSTDIR

@@ -26,7 +26,7 @@ install -Dm644 packaging/bear-pdf.svg "$icons/scalable/apps/bear-pdf.svg"
 install -Dm644 packaging/bear-pdf.desktop \
   "$root/usr/share/applications/bear-pdf.desktop"
 install -Dm644 README.md "$doc/README.md"
-install -Dm644 -t "$doc" assets/fonts/{Inter-LICENSE,JetBrainsMono-OFL}.txt
+install -Dm644 -t "$doc" assets/fonts/{Inter-LICENSE,JetBrainsMono-OFL}.txt assets/ocr/OCR-MODELS.md
 
 # The newest C library features the program uses decide where it can run.
 glibc=$(objdump -T "$binary" | grep -oP 'GLIBC_\K[0-9.]+' | sort -V | tail -1)
@@ -82,6 +82,7 @@ cp -a $root/. %{buildroot}/
 %doc /usr/share/doc/bear-pdf/README.md
 %license /usr/share/doc/bear-pdf/Inter-LICENSE.txt
 %license /usr/share/doc/bear-pdf/JetBrainsMono-OFL.txt
+%license /usr/share/doc/bear-pdf/OCR-MODELS.md
 %dir /usr/share/doc/bear-pdf
 SPEC
 rpmbuild --quiet -bb --target "$rpm" --define "_topdir $work/rpm" \
@@ -93,6 +94,8 @@ mkdir -p "$work/$name/integration" "$work/$name/assets/fonts"
 cp README.md "$work/$name/"
 cp packaging/bear-pdf-256.png "$work/$name/assets/bear-pdf.png"
 cp assets/fonts/{Inter-LICENSE,JetBrainsMono-OFL}.txt "$work/$name/assets/fonts/"
+mkdir -p "$work/$name/assets/ocr"
+cp assets/ocr/OCR-MODELS.md "$work/$name/assets/ocr/"
 cp integration/{install,uninstall}.sh "$work/$name/integration/"
 cp "$root/usr/bin/bear-pdf" "$work/$name/"
 tar -C "$work" -czf "$output/$name.tar.gz" "$name"

@@ -8,6 +8,7 @@ use egui::{Key, Ui};
 use crate::app::App;
 use crate::command::KEYS;
 use crate::recovery;
+use crate::sheets::{self, Sheet};
 use crate::widgets::{Look, bar_button};
 
 pub enum Dialog {
@@ -23,6 +24,10 @@ pub enum Dialog {
     OtherFont(String, Edit),
     /// Unsaved work from an earlier run: the file and the copy.
     Recover(Vec<(PathBuf, PathBuf)>),
+    /// A change that would spoil the signatures of a tab's file.
+    BreakSignature(u64, Edit),
+    /// A dialog with things to fill in.
+    Form(Sheet),
 }
 
 impl Dialog {
@@ -33,7 +38,7 @@ impl Dialog {
 
 /// What the person pressed.
 #[derive(Clone, Copy, PartialEq)]
-enum Answer {
+pub enum Answer {
     Yes,
     No,
     Cancel,
@@ -90,6 +95,11 @@ fn text_of(dialog: &Dialog) -> (&'static str, String) {
                  written in Helvetica instead, which will look different."
             ),
         ),
+        Dialog::BreakSignature(..) => (
+            "Change a signed file?",
+            "This file is signed. Changing it makes the signatures invalid.".into(),
+        ),
+        Dialog::Form(sheet) => sheet.text(),
         Dialog::Recover(left) => {
             let names: Vec<String> = left.iter().map(|l| l.0.display().to_string()).collect();
             (
@@ -113,20 +123,30 @@ fn choices(dialog: &Dialog) -> &'static [(Answer, &'static str)] {
         Dialog::ConfirmQuit => &[(Yes, "Save all"), (No, "Discard"), (Cancel, "Cancel")],
         Dialog::OtherFont(..) => &[(Yes, "Use Helvetica"), (Cancel, "Cancel")],
         Dialog::Recover(_) => &[(Yes, "Recover"), (No, "Discard"), (Cancel, "Later")],
+        Dialog::BreakSignature(..) => &[(Yes, "Change it"), (Cancel, "Cancel")],
+        Dialog::Form(sheet) => sheet.choices(),
     }
 }
 
 fn save_tab(app: &mut App, id: u64) {
     if let Some(t) = app.tabs.iter().find(|t| t.id == id) {
+        let bytes = t.history.current().clone();
         app.jobs
-            .save(t.id, t.path.clone(), t.history.current().clone());
+            .save(t.id, t.path.clone(), bytes, t.password.clone());
     }
 }
 
 fn answer(app: &mut App, ctx: &egui::Context, dialog: Dialog, answer: Answer) {
     let yes = answer == Answer::Yes;
     match dialog {
+        Dialog::Form(sheet) => sheets::answer(app, sheet, answer),
         _ if answer == Answer::Cancel => {}
+        Dialog::BreakSignature(id, edit) => {
+            if let Some(tab) = app.tabs.iter_mut().find(|t| t.id == id) {
+                tab.may_break = true;
+                app.apply(edit);
+            }
+        }
         Dialog::ConfirmRedact => {
             let areas = app.tools.redactions.clone();
             app.apply(Edit::Redact { areas });
@@ -194,16 +214,19 @@ fn key_list(ui: &mut Ui) {
 }
 
 pub fn show(app: &mut App, ctx: &egui::Context) {
-    let Some(dialog) = app.dialog.take() else {
+    let Some(mut dialog) = app.dialog.take() else {
         return;
     };
     let (title, text) = text_of(&dialog);
-    let modal = egui::Modal::new(egui::Id::unique("dialog")).show(ctx, |ui| {
+    let modal = egui::Modal::new(egui::Id::unique(("dialog", title))).show(ctx, |ui| {
         ui.set_width(380.0);
         ui.heading(title);
         ui.label(&text);
         if matches!(dialog, Dialog::Keys) {
             key_list(ui);
+        }
+        if let Dialog::Form(sheet) = &mut dialog {
+            sheets::body(app, ui, sheet);
         }
         buttons(app, ui, choices(&dialog))
     });
@@ -212,7 +235,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         pressed = Some(Answer::Cancel);
     }
     // Enter does not delete.
-    let harmless = !matches!(dialog, Dialog::ConfirmDelete(_) | Dialog::ConfirmRedact);
+    let harmless = !matches!(
+        dialog,
+        Dialog::ConfirmDelete(_) | Dialog::ConfirmRedact | Dialog::BreakSignature(..)
+    );
     if harmless && ctx.input(|i| i.key_pressed(Key::Enter)) {
         pressed = pressed.or(Some(choices(&dialog)[0].0));
     }

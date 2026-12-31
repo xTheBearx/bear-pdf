@@ -5,8 +5,11 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use bear_pdf_core::Error;
+use bear_pdf_core::batch::{self, Action};
+use bear_pdf_core::compare::{self, Change};
 use bear_pdf_core::edit::{self, Edit};
 use bear_pdf_core::history::Bytes;
+use bear_pdf_core::protect;
 use bear_pdf_core::render::Source;
 use bear_pdf_core::text;
 use bear_pdf_core::textedit::{self, Run};
@@ -21,6 +24,10 @@ pub enum Pick {
     InsertFile,
     Picture,
     Signature,
+    Certificate,
+    Compare,
+    BatchFiles,
+    Folder,
 }
 
 /// The answer of a finished job.
@@ -29,7 +36,19 @@ pub enum Done {
         path: PathBuf,
         result: Result<(Bytes, DocInfo), String>,
         recovered: bool,
+        password: Option<String>,
     },
+    /// The file opens only with a password; `wrong` says one was tried.
+    Locked {
+        path: PathBuf,
+        from: Option<PathBuf>,
+        wrong: bool,
+    },
+    Compared {
+        tab: u64,
+        result: Result<Vec<Change>, String>,
+    },
+    Batched(String),
     Changed {
         tab: u64,
         base: Bytes,
@@ -107,29 +126,26 @@ impl Jobs {
 
     /// Reads a file, or with `from` the recovered copy that belongs to `path`.
     pub fn read(&self, path: PathBuf, from: Option<PathBuf>) {
-        self.spawn(move || {
-            let recovered = from.is_some();
-            let result = std::fs::read(from.as_ref().unwrap_or(&path))
-                .map_err(|e| e.to_string())
-                .and_then(|data| {
-                    let bytes = Arc::new(data);
-                    let info = DocInfo::read(&bytes).map_err(|e| e.to_string())?;
-                    Ok((bytes, info))
-                });
-            Done::Read {
-                path,
-                result,
-                recovered,
-            }
-        });
+        self.read_with(path, from, None);
     }
 
-    pub fn change(&self, tab: u64, path: PathBuf, base: Bytes, change: Edit) {
+    pub fn read_with(&self, path: PathBuf, from: Option<PathBuf>, password: Option<String>) {
+        self.spawn(move || read(path, from, password));
+    }
+
+    pub fn change(
+        &self,
+        tab: u64,
+        path: PathBuf,
+        base: Bytes,
+        change: Edit,
+        password: Option<String>,
+    ) {
         self.spawn(move || {
             let result = edit::apply(&base, &change).and_then(|out| {
                 let info = DocInfo::read(&Arc::new(out.clone()))?;
                 // A full disk must not lose the change that was just made.
-                if let Err(e) = recovery::keep(&path, &out) {
+                if let Err(e) = recovery::keep(&path, &out, password.as_deref()) {
                     eprintln!("bear-pdf: no recovery copy could be written: {e}");
                 }
                 Ok((out, info))
@@ -151,9 +167,9 @@ impl Jobs {
         });
     }
 
-    pub fn save(&self, tab: u64, path: PathBuf, bytes: Bytes) {
+    pub fn save(&self, tab: u64, path: PathBuf, bytes: Bytes, password: Option<String>) {
         self.spawn(move || {
-            let result = write_safely(&path, &bytes).map_err(|e| e.to_string());
+            let result = write_protected(&path, &bytes, password.as_deref());
             Done::Saved {
                 tab,
                 path,
@@ -163,11 +179,11 @@ impl Jobs {
         });
     }
 
-    pub fn export(&self, bytes: Bytes, pages: Vec<usize>, path: PathBuf) {
+    pub fn export(&self, bytes: Bytes, pages: Vec<usize>, path: PathBuf, password: Option<String>) {
         self.spawn(move || {
             let result = edit::extract(&bytes, &pages)
                 .map_err(|e| e.to_string())
-                .and_then(|out| write_safely(&path, &out).map_err(|e| e.to_string()));
+                .and_then(|out| write_protected(&path, &out, password.as_deref()));
             Done::Exported(result)
         });
     }
@@ -206,6 +222,16 @@ impl Jobs {
                     .add_filter("PDF", &["pdf"])
                     .pick_file()
                     .map(|p| vec![p]),
+                Pick::Certificate => dialog
+                    .add_filter("Certificates", &["p12", "pfx"])
+                    .pick_file()
+                    .map(|p| vec![p]),
+                Pick::Compare => dialog
+                    .add_filter("PDF", &["pdf"])
+                    .pick_file()
+                    .map(|p| vec![p]),
+                Pick::BatchFiles => dialog.add_filter("PDF", &["pdf"]).pick_files(),
+                Pick::Folder => dialog.pick_folder().map(|p| vec![p]),
                 Pick::Picture | Pick::Signature => dialog
                     .add_filter("Pictures", &["png", "jpg", "jpeg"])
                     .pick_file()
@@ -215,6 +241,28 @@ impl Jobs {
                 what,
                 paths: paths.unwrap_or_default(),
             }
+        });
+    }
+
+    /// Finds what changed from the file at `other` to the open version.
+    pub fn compare(&self, tab: u64, other: PathBuf, current: Bytes) {
+        self.spawn(move || {
+            let result = std::fs::read(&other)
+                .map_err(|e| e.to_string())
+                .and_then(|old| {
+                    compare::compare(&Arc::new(old), &current).map_err(|e| e.to_string())
+                });
+            Done::Compared { tab, result }
+        });
+    }
+
+    /// Does `action` to each file, or joins them without one, writing into `folder`.
+    pub fn batch(&self, files: Vec<PathBuf>, folder: PathBuf, action: Option<Action>) {
+        self.spawn(move || {
+            Done::Batched(match action {
+                Some(action) => each(&files, &folder, &action),
+                None => joined(&files, &folder),
+            })
         });
     }
 
@@ -230,6 +278,100 @@ impl Jobs {
             Some(path) => Done::ExportTo { bytes, pages, path },
             None => Done::Exported(Ok(())),
         });
+    }
+}
+
+fn read(path: PathBuf, from: Option<PathBuf>, password: Option<String>) -> Done {
+    let recovered = from.is_some();
+    let data = std::fs::read(from.as_ref().unwrap_or(&path)).map(Arc::new);
+    let data = match (data, &password) {
+        (Ok(data), None) if protect::needs_password(&data) => {
+            return Done::Locked {
+                path,
+                from,
+                wrong: false,
+            };
+        }
+        (Ok(data), Some(password)) => match protect::unlock(&data, password) {
+            Ok(open) => Ok(Arc::new(open)),
+            Err(_) => {
+                return Done::Locked {
+                    path,
+                    from,
+                    wrong: true,
+                };
+            }
+        },
+        (data, _) => data.map_err(|e| e.to_string()),
+    };
+    let result = data.and_then(|bytes| {
+        let info = DocInfo::read(&bytes).map_err(|e| e.to_string())?;
+        Ok((bytes, info))
+    });
+    Done::Read {
+        path,
+        result,
+        recovered,
+        password,
+    }
+}
+
+fn write_protected(
+    path: &std::path::Path,
+    bytes: &[u8],
+    password: Option<&str>,
+) -> Result<(), String> {
+    let written = match password {
+        Some(password) => {
+            let locked = protect::protect(bytes, password).map_err(|e| e.to_string())?;
+            write_safely(path, &locked)
+        }
+        None => write_safely(path, bytes),
+    };
+    written.map_err(|e| e.to_string())
+}
+
+/// A path in `folder` that no file has yet, so that nothing is written over.
+fn unused(folder: &std::path::Path, stem: &str, suffix: &str) -> PathBuf {
+    let mut path = folder.join(format!("{stem}-{suffix}.pdf"));
+    let mut n = 1;
+    while path.exists() {
+        n += 1;
+        path = folder.join(format!("{stem}-{suffix}-{n}.pdf"));
+    }
+    path
+}
+
+fn each(files: &[PathBuf], folder: &std::path::Path, action: &Action) -> String {
+    let mut report = Vec::new();
+    for file in files {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+        let target = unused(folder, &stem, action.suffix());
+        let outcome = std::fs::read(file)
+            .map_err(|e| e.to_string())
+            .and_then(|data| batch::run(data, action).map_err(|e| e.to_string()))
+            .and_then(|out| write_safely(&target, &out).map_err(|e| e.to_string()));
+        report.push(match outcome {
+            Ok(()) => format!("✓ {name}"),
+            Err(e) => format!("× {name}: {e}"),
+        });
+    }
+    report.join("\n")
+}
+
+fn joined(files: &[PathBuf], folder: &std::path::Path) -> String {
+    let target = unused(folder, "files", "joined");
+    let outcome = files
+        .iter()
+        .map(std::fs::read)
+        .collect::<std::io::Result<Vec<_>>>()
+        .map_err(|e| e.to_string())
+        .and_then(|data| batch::join(data).map_err(|e| e.to_string()))
+        .and_then(|out| write_safely(&target, &out).map_err(|e| e.to_string()));
+    match outcome {
+        Ok(()) => format!("✓ Joined into {}", target.display()),
+        Err(e) => format!("× Not joined: {e}"),
     }
 }
 

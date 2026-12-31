@@ -14,6 +14,8 @@ cp "$binary" "$work/$name/bear-pdf.exe"
 bash packaging/sign.sh "$work/$name/bear-pdf.exe"
 cp README.md "$work/$name/"
 cp assets/fonts/{Inter-LICENSE,JetBrainsMono-OFL}.txt "$work/$name/assets/fonts/"
+mkdir -p "$work/$name/assets/ocr"
+cp assets/ocr/OCR-MODELS.md "$work/$name/assets/ocr/"
 cp integration/{install,uninstall}.ps1 "$work/$name/integration/"
 rm -f "${output:?}/${name:?}.zip"
 (cd "$work" && zip -qr "$output/$name.zip" "$name")

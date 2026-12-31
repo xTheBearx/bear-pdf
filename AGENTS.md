@@ -9,6 +9,10 @@ Behaviour that must be preserved:
 - Saving replaces a file only once the new one is wholly written.
 - Redaction removes what is under the black from the file; it never only covers it.
 - Unsaved work is never dropped without asking.
+- A protected file is never written without its password, recovery copies included.
+- Signing only appends to the file, and a change that spoils a signature asks first.
+- A batch never writes over a file.
+- Files never leave the computer: text recognition runs in the program.
 - No C or C++ PDF library.
 
 ## Standards

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use bear_pdf_core::annotate::{Annotation, Shape};
+use bear_pdf_core::compare::Kind as ChangeKind;
 use bear_pdf_core::edit::Edit;
 use bear_pdf_core::geometry::{Point, Rect};
 use bear_pdf_core::text;
@@ -12,6 +13,7 @@ use egui::{
 
 use crate::app::App;
 use crate::jobs::Pick;
+use crate::panels;
 use crate::render_cache::Key;
 use crate::tools::{Draft, Drag, Selection, Tool, View};
 
@@ -95,6 +97,14 @@ fn marks(app: &App, ui: &Ui, sheet: Sheet) {
             painter.rect_filled(sheet.area(*r), 0.0, Color32::BLACK.gamma_multiply(0.6));
             let line = Stroke::new(2.0, p.fail);
             painter.rect_stroke(sheet.area(*r), 0.0, line, StrokeKind::Outside);
+        }
+    }
+    let changed = app.tab().and_then(|t| t.changes.as_ref());
+    for change in changed.into_iter().flatten() {
+        if change.page == sheet.page && change.kind == ChangeKind::Added {
+            for &r in &change.boxes {
+                painter.rect_filled(sheet.area(r), 0.0, tint(p.warn));
+            }
         }
     }
     let accent = Stroke::new(2.0, p.accent);
@@ -274,12 +284,16 @@ fn release(app: &mut App, drag: Drag) {
         ),
         Tool::Redact => app.tools.redactions.push((page, area)),
         Tool::Image | Tool::Signature => place_picture(app, page, area),
+        Tool::TextField | Tool::CheckBox | Tool::RadioButton | Tool::ListField => {
+            panels::place_field(app, page, area);
+        }
+        Tool::Certify => panels::place_signature(app, page, area),
         _ => {}
     }
 }
 
 fn mouse(app: &mut App, response: &Response, sheet: Sheet) {
-    if app.view == View::Forms {
+    if app.view == View::Forms && app.tools.tool == Tool::Fill {
         return;
     }
     let pointer = response.interact_pointer_pos().map(|p| sheet.to_page(p));

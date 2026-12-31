@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use bear_pdf_core::compare::Change;
 use bear_pdf_core::history::{Bytes, History};
 
 use crate::doc::DocInfo;
@@ -23,6 +24,12 @@ pub struct Tab {
     pub fit: bool,
     /// The pages chosen in the Pages view.
     pub chosen_pages: Vec<usize>,
+    /// The password the file is protected with when saved.
+    pub password: Option<String>,
+    /// What differs from the file last compared with.
+    pub changes: Option<Vec<Change>>,
+    /// The person has agreed to changes that end the signatures' validity.
+    pub may_break: bool,
 }
 
 impl Tab {
@@ -39,6 +46,9 @@ impl Tab {
             scroll_to: None,
             fit: true,
             chosen_pages: Vec::new(),
+            password: None,
+            changes: None,
+            may_break: false,
         }
     }
 
@@ -58,6 +68,7 @@ impl Tab {
     /// Takes a new reading of the current version.
     pub fn refresh(&mut self, info: DocInfo) {
         self.info = info;
+        self.changes = None;
         self.version += 1;
         let count = self.info.pages.len();
         self.page = self.page.min(count.saturating_sub(1));

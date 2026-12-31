@@ -1,0 +1,240 @@
+//! Passwords, compression, new fields, comparison, signatures, text recognition and batches.
+
+mod common;
+
+use std::sync::Arc;
+
+use bear_pdf_core::batch::{self, Action};
+use bear_pdf_core::compare::{self, Kind};
+use bear_pdf_core::compress::Level;
+use bear_pdf_core::edit::{self, Edit};
+use bear_pdf_core::fields::{NewField, NewKind};
+use bear_pdf_core::forms;
+use bear_pdf_core::geometry::Rect;
+use bear_pdf_core::verify::{self, State};
+use bear_pdf_core::{Error, load, protect};
+use common::{Bytes, file, holds, source, words};
+
+fn done(bytes: &Bytes, edit: Edit) -> Bytes {
+    Arc::new(edit::apply(bytes, &edit).unwrap())
+}
+
+const AREA: Rect = Rect {
+    x0: 100.0,
+    y0: 300.0,
+    x1: 320.0,
+    y1: 340.0,
+};
+
+#[test]
+fn password_protects_and_unlocks() {
+    let plain = file(&["Secret plans"]);
+    let locked = Arc::new(protect::protect(&plain, "hunter2").unwrap());
+    assert!(protect::needs_password(&locked));
+    assert!(!protect::needs_password(&plain));
+    assert!(!holds(&locked, "Secret plans"));
+    assert!(protect::unlock(&locked, "wrong").is_err());
+    let open = Arc::new(protect::unlock(&locked, "hunter2").unwrap());
+    assert_eq!(words(&open, 0), "Secret plans");
+    assert!(load(&open).is_ok());
+}
+
+/// A file with a large, smooth, uncompressed picture on its page.
+fn with_picture() -> Bytes {
+    let picture = image::RgbImage::from_fn(2000, 2000, |x, y| {
+        image::Rgb([(x / 8) as u8, (y / 8) as u8, 128])
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let edit = Edit::AddImage {
+        page: 0,
+        area: AREA,
+        data: Arc::new(png.into_inner()),
+    };
+    done(&file(&["Picture"]), edit)
+}
+
+#[test]
+fn compression_shrinks_and_keeps_the_words() {
+    let big = with_picture();
+    let small = done(&big, Edit::Compress(Level::Strong));
+    assert!(small.len() < big.len() / 2, "{} {}", small.len(), big.len());
+    assert_eq!(words(&small, 0), "Picture");
+    assert_eq!(source(&small).render(0, 1.0).unwrap().width, 595);
+}
+
+#[test]
+fn fields_are_made_filled_and_removed() {
+    let mut bytes = file(&["Form"]);
+    let kinds = [
+        ("city", NewKind::Text),
+        ("ok", NewKind::CheckBox),
+        ("size", NewKind::Choice(vec!["S".into(), "M".into()])),
+        ("colour", NewKind::Radio("red".into())),
+        ("colour", NewKind::Radio("blue".into())),
+    ];
+    for (i, (name, kind)) in kinds.into_iter().enumerate() {
+        let y0 = 200.0 + 40.0 * i as f32;
+        let area = Rect {
+            x0: 100.0,
+            y0,
+            x1: 200.0,
+            y1: y0 + 20.0,
+        };
+        let field = NewField {
+            name: name.to_string(),
+            kind,
+        };
+        bytes = done(
+            &bytes,
+            Edit::AddField {
+                page: 0,
+                area,
+                field,
+            },
+        );
+    }
+    let list = |bytes: &Bytes| {
+        let g = source(bytes).geometry(0).unwrap();
+        forms::list(&load(bytes).unwrap(), g, 0)
+    };
+    let fields = list(&bytes);
+    assert_eq!(fields.len(), 7);
+    let city = fields.iter().find(|f| f.name == "city").unwrap();
+    assert!((city.rect.x0 - 100.0).abs() < 0.5 && (city.rect.y0 - 200.0).abs() < 0.5);
+    let id = city.id;
+    bytes = done(
+        &bytes,
+        Edit::FillField {
+            id,
+            value: "Oslo".into(),
+        },
+    );
+    assert!(list(&bytes).iter().any(|f| f.value == "Oslo"));
+    let again = Edit::AddField {
+        page: 0,
+        area: AREA,
+        field: NewField {
+            name: "city".into(),
+            kind: NewKind::Text,
+        },
+    };
+    assert!(matches!(
+        edit::apply(&bytes, &again),
+        Err(Error::Refused(_))
+    ));
+    bytes = done(&bytes, Edit::RemoveField { id });
+    assert_eq!(list(&bytes).len(), 6);
+}
+
+#[test]
+fn comparison_names_the_words_that_changed() {
+    let old = file(&["The price is ten pounds", "Same page"]);
+    let new = file(&["The price is twelve pounds", "Same page"]);
+    let changes = compare::compare(&old, &new).unwrap();
+    let found: Vec<_> = changes.iter().map(|c| (c.kind, c.words.as_str())).collect();
+    assert_eq!(found, [(Kind::Removed, "ten"), (Kind::Added, "twelve")]);
+    assert!(compare::compare(&old, &old).unwrap().is_empty());
+}
+
+fn signed(bytes: &Bytes, certificate: &[u8]) -> Bytes {
+    let edit = Edit::Sign {
+        page: 0,
+        area: AREA,
+        certificate: Arc::new(certificate.to_vec()),
+        password: "test-only".into(),
+        reason: "Approved".into(),
+    };
+    done(bytes, edit)
+}
+
+fn states(bytes: &Bytes) -> Vec<(String, State)> {
+    let doc = load(bytes).unwrap();
+    let list = verify::signatures(&doc, bytes);
+    list.into_iter().map(|s| (s.signer, s.state)).collect()
+}
+
+#[test]
+fn signatures_hold_until_the_file_is_changed() {
+    let plain = file(&["Contract"]);
+    for (certificate, name) in [
+        (&include_bytes!("data/rsa.p12")[..], "Test Signer rsa"),
+        (&include_bytes!("data/ec.p12")[..], "Test Signer ec"),
+    ] {
+        let bytes = signed(&plain, certificate);
+        assert!(
+            bytes.starts_with(&plain),
+            "signing keeps the bytes before it"
+        );
+        assert_eq!(states(&bytes), [(name.to_string(), State::Intact)]);
+        let mut tampered = bytes.to_vec();
+        let at = tampered.windows(8).position(|w| w == b"Contract").unwrap();
+        tampered[at] = b'K';
+        assert_eq!(states(&Arc::new(tampered))[0].1, State::Broken);
+    }
+    let wrong = Edit::Sign {
+        page: 0,
+        area: AREA,
+        certificate: Arc::new(include_bytes!("data/rsa.p12").to_vec()),
+        password: "no".into(),
+        reason: String::new(),
+    };
+    assert!(edit::apply(&plain, &wrong).is_err());
+}
+
+#[test]
+fn a_second_signature_leaves_the_first_in_place() {
+    let once = signed(&file(&["Contract"]), include_bytes!("data/rsa.p12"));
+    let twice = signed(&once, include_bytes!("data/ec.p12"));
+    let mut found = states(&twice);
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(found[0], ("Test Signer ec".to_string(), State::Intact));
+    assert_eq!(found[1], ("Test Signer rsa".to_string(), State::AddedTo));
+}
+
+/// A file whose one page is only a picture of words.
+fn scanned() -> Bytes {
+    let typed = file(&["Invoice number forty two"]);
+    let drawn = source(&typed).render(0, 2.0).unwrap();
+    let picture = image::RgbaImage::from_raw(drawn.width as u32, drawn.height as u32, drawn.rgba);
+    let mut png = std::io::Cursor::new(Vec::new());
+    picture
+        .unwrap()
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let area = Rect {
+        x0: 0.0,
+        y0: 0.0,
+        x1: 595.0,
+        y1: 842.0,
+    };
+    let edit = Edit::AddImage {
+        page: 0,
+        area,
+        data: Arc::new(png.into_inner()),
+    };
+    done(&file(&[""]), edit)
+}
+
+#[test]
+fn recognition_finds_the_words_of_a_picture() {
+    let scan = scanned();
+    assert_eq!(words(&scan, 0).trim(), "");
+    let read = done(&scan, Edit::Recognise);
+    let text = words(&read, 0);
+    assert!(
+        text.contains("Invoice") && text.contains("forty"),
+        "{text:?}"
+    );
+    assert!(edit::apply(&read, &Edit::Recognise).is_err());
+}
+
+#[test]
+fn batches_act_and_join() {
+    let one = file(&["One"]);
+    let locked = batch::run(one.to_vec(), &Action::Protect("pw".into())).unwrap();
+    let open = batch::run(locked, &Action::Unprotect("pw".into())).unwrap();
+    assert_eq!(words(&Arc::new(open), 0), "One");
+    let joined = batch::join(vec![one.to_vec(), file(&["Two"]).to_vec()]).unwrap();
+    assert_eq!(words(&Arc::new(joined), 1), "Two");
+}

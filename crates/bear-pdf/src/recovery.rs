@@ -3,6 +3,8 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
+use bear_pdf_core::protect;
+
 use crate::jobs::write_safely;
 
 fn folder() -> Option<PathBuf> {
@@ -15,15 +17,21 @@ fn slot(path: &Path) -> Option<PathBuf> {
     Some(folder()?.join(format!("{:016x}", hasher.finish())))
 }
 
-/// Records the unsaved version of the file at `path`.
-pub fn keep(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Records the unsaved version of the file at `path`, protected as the file itself is.
+pub fn keep(path: &Path, bytes: &[u8], password: Option<&str>) -> std::io::Result<()> {
     let Some(slot) = slot(path) else {
         return Ok(());
     };
     if let Some(parent) = slot.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    write_safely(&slot.with_extension("pdf"), bytes)?;
+    match password {
+        Some(password) => {
+            let locked = protect::protect(bytes, password).map_err(std::io::Error::other)?;
+            write_safely(&slot.with_extension("pdf"), &locked)?;
+        }
+        None => write_safely(&slot.with_extension("pdf"), bytes)?,
+    }
     write_safely(
         &slot.with_extension("path"),
         path.to_string_lossy().as_bytes(),

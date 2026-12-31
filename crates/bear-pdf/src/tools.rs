@@ -41,8 +41,15 @@ impl View {
                 Tool::Arrow,
                 Tool::Redact,
             ],
-            View::Pages | View::Forms => &[],
-            View::Sign => &[Tool::Signature],
+            View::Pages => &[],
+            View::Forms => &[
+                Tool::Fill,
+                Tool::TextField,
+                Tool::CheckBox,
+                Tool::RadioButton,
+                Tool::ListField,
+            ],
+            View::Sign => &[Tool::Signature, Tool::Certify],
         }
     }
 }
@@ -61,6 +68,12 @@ pub enum Tool {
     Arrow,
     Redact,
     Signature,
+    Fill,
+    TextField,
+    CheckBox,
+    RadioButton,
+    ListField,
+    Certify,
 }
 
 impl Tool {
@@ -78,6 +91,12 @@ impl Tool {
             Tool::Arrow => "Arrow",
             Tool::Redact => "Redact",
             Tool::Signature => "Place signature",
+            Tool::Fill => "Fill in",
+            Tool::TextField => "New text field",
+            Tool::CheckBox => "New tick box",
+            Tool::RadioButton => "New round button",
+            Tool::ListField => "New list",
+            Tool::Certify => "Sign with certificate",
         }
     }
 
@@ -96,6 +115,12 @@ impl Tool {
             Tool::Rectangle | Tool::Ellipse | Tool::Arrow => "Drag to draw the shape.",
             Tool::Redact => "Drag over what must be removed, then press Redact.",
             Tool::Signature => "Choose a picture of your signature, then drag out its place.",
+            Tool::Fill => "Type in the fields listed at the right.",
+            Tool::TextField | Tool::CheckBox | Tool::ListField => {
+                "Name the field, then drag out its box."
+            }
+            Tool::RadioButton => "Buttons with the same name form one group.",
+            Tool::Certify => "Choose a certificate, then drag out where the signature shows.",
         }
     }
 }
@@ -138,6 +163,13 @@ pub struct ToolState {
     pub redactions: Vec<(usize, Rect)>,
     pub picture: Option<Arc<Vec<u8>>>,
     pub signature: Option<Arc<Vec<u8>>>,
+    /// What a new form field is to be called, and its list entries or button value.
+    pub field_name: String,
+    pub field_entries: String,
+    /// The certificate file to sign with, its name, password and the reason for signing.
+    pub certificate: Option<(String, Arc<Vec<u8>>)>,
+    pub certificate_password: String,
+    pub reason: String,
 }
 
 impl Default for ToolState {
@@ -154,6 +186,11 @@ impl Default for ToolState {
             redactions: Vec::new(),
             picture: None,
             signature: None,
+            field_name: String::new(),
+            field_entries: String::new(),
+            certificate: None,
+            certificate_password: String::new(),
+            reason: String::new(),
         }
     }
 }
@@ -174,6 +211,7 @@ impl ToolState {
             self.draft = None;
             self.editing = None;
             self.drag = None;
+            self.field_entries.clear();
         }
     }
 }

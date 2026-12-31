@@ -89,7 +89,11 @@ fn named(doc: &Document, name: &[u8]) -> Option<Object> {
 }
 
 /// The page a destination leads to.
-fn page_of(doc: &Document, dest: &Object, pages: &BTreeMap<ObjectId, usize>) -> Option<usize> {
+pub(crate) fn page_of(
+    doc: &Document,
+    dest: &Object,
+    pages: &BTreeMap<ObjectId, usize>,
+) -> Option<usize> {
     let dest = resolve(doc, dest);
     let place = match dest {
         Object::Name(name) | Object::String(name, _) => named(doc, name)?,

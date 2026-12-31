@@ -5,7 +5,7 @@ use std::sync::Arc;
 use lopdf::{Document, ObjectId};
 
 use crate::annotate::{self, Annotation};
-use crate::appearance::{Color, fill, helvetica, hex, win_ansi};
+use crate::appearance::{Color, fill};
 use crate::certificate::Identity;
 use crate::compress::{self, Level};
 use crate::editable;
@@ -15,10 +15,43 @@ use crate::pdf::{add_resource, draw_on_page, load, page_id, save};
 use crate::render::Source;
 use crate::revisions::{self, Row};
 use crate::stamping::{Numbering, Watermark};
+use crate::timestamp::Stamper;
 use crate::{
-    Error, Result, Step, details, forms, images, markup, merge, ocr, pages, paging, redact, sign,
-    stamping, textedit,
+    Error, Result, Step, details, forms, images, lettering, markup, merge, ocr, outline, pages,
+    paging, redact, scale, sign, stamping, textedit,
 };
+
+/// What a certificate signature is made with.
+#[derive(Debug, Clone)]
+pub enum Signing {
+    /// A `.p12` or `.pfx` file's bytes and its password.
+    File {
+        certificate: Arc<Vec<u8>>,
+        password: String,
+    },
+    /// A key that stays where it is kept, opened when the signing is done: opening one can
+    /// wait on a card, an agent or a question from the system.
+    Held(Opener),
+}
+
+/// Opens an identity.
+pub type Open = dyn Fn() -> std::result::Result<Identity, String> + Send + Sync;
+
+#[derive(Clone)]
+pub struct Opener(pub Arc<Open>);
+
+impl std::fmt::Debug for Opener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Opener")
+    }
+}
+
+impl Signing {
+    /// Signs with an identity that is open already.
+    pub fn with(identity: Identity) -> Self {
+        Signing::Held(Opener(Arc::new(move || Ok(identity.clone()))))
+    }
+}
 
 #[derive(Debug, Clone)]
 pub enum Edit {
@@ -88,6 +121,15 @@ pub enum Edit {
         id: ObjectId,
     },
     /// Adds a row to the file's revision table, making the table at `at` if it has none.
+    /// The revision table's rows, in place of those it has. None takes the table away.
+    SetRevisions {
+        rows: Vec<Row>,
+    },
+    /// The measuring scale the file keeps.
+    SetScale {
+        per_unit: f32,
+        unit: String,
+    },
     AddRevision {
         page: usize,
         at: Point,
@@ -96,17 +138,17 @@ pub enum Edit {
     /// Lays the words of pictured pages under them.
     Recognise,
     Compress(Level),
-    /// Signs with the certificate file's bytes and its password.
+    /// Signs, with a certificate file or a key held elsewhere.
     Sign {
         page: usize,
         area: Rect,
-        certificate: Arc<Vec<u8>>,
-        password: String,
+        signer: Signing,
         reason: String,
         role: String,
         time: String,
         picture: Option<Arc<Vec<u8>>>,
         size: Option<f32>,
+        stamper: Option<Stamper>,
     },
     Rotate {
         pages: Vec<usize>,
@@ -128,6 +170,19 @@ pub enum Edit {
     },
     /// Takes out the title, author, dates and other details.
     RemoveDetails,
+    /// Adds a bookmark to a page at the end of the table of contents.
+    AddBookmark {
+        page: usize,
+        title: String,
+    },
+    RenameBookmark {
+        id: ObjectId,
+        title: String,
+    },
+    /// Removes a bookmark and those under it.
+    RemoveBookmark {
+        id: ObjectId,
+    },
     PageNumbers(Numbering),
     Watermark(Watermark),
     /// Hides margins of pages: left, top, right and bottom as seen, in points.
@@ -165,17 +220,18 @@ fn add_text(doc: &mut Document, source: &Source, new: NewText) -> Result<()> {
         return Err(Error::Refused("Type the text to add first."));
     }
     let id = page_id(doc, new.page)?;
-    let lines = new.text.lines().map(win_ansi).collect::<Result<Vec<_>>>()?;
-    let font = helvetica(doc);
-    let name = add_resource(doc, id, "Font", font.into())?;
+    let lines = new.text.lines().map(lettering::words);
+    let lines = lines.collect::<Result<Vec<_>>>()?;
     let mut commands = as_seen(source, new.page)? + &fill(new.color);
     for (i, line) in lines.iter().enumerate() {
         let baseline = new.at.y + new.size * (0.8 + 1.2 * i as f32);
+        let font = lettering::font(doc, line)?;
+        let name = add_resource(doc, id, "Font", font.into())?;
         commands += &format!(
             "BT /{name} {} Tf 1 0 0 -1 {} {baseline} Tm {} Tj ET\n",
             new.size,
             new.at.x,
-            hex(line)
+            line.hex()
         );
     }
     draw_on_page(doc, id, commands.into_bytes())
@@ -263,7 +319,12 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Resul
         Edit::RemoveField { id } => fields::remove(doc, *id),
         Edit::Recognise => ocr::recognise(doc, source, step),
         Edit::RemoveDetails => details::remove(doc),
-        Edit::PageNumbers(_)
+        Edit::AddBookmark { .. }
+        | Edit::RenameBookmark { .. }
+        | Edit::RemoveBookmark { .. }
+        | Edit::SetRevisions { .. }
+        | Edit::SetScale { .. }
+        | Edit::PageNumbers(_)
         | Edit::Watermark(_)
         | Edit::Crop { .. }
         | Edit::PageSize { .. }
@@ -281,9 +342,12 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Resul
     }
 }
 
-/// Numbers, watermarks, cropping and paper size.
+/// Bookmarks, numbers, watermarks, cropping and paper size.
 fn lay_out(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
     match edit {
+        Edit::AddBookmark { page, title } => outline::add(doc, *page, title),
+        Edit::RenameBookmark { id, title } => outline::rename(doc, *id, title),
+        Edit::RemoveBookmark { id } => outline::remove(doc, *id),
         Edit::PageNumbers(what) => stamping::number(doc, source, what),
         Edit::Watermark(what) => stamping::watermark(doc, source, what),
         Edit::Crop { pages, margins } => paging::crop(doc, source, pages, *margins),
@@ -292,6 +356,8 @@ fn lay_out(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
             width,
             height,
         } => paging::resize(doc, source, pages, *width, *height),
+        Edit::SetRevisions { rows } => revisions::set(doc, source, rows),
+        Edit::SetScale { per_unit, unit } => scale::set(doc, *per_unit, unit),
         _ => Ok(()),
     }
 }
@@ -308,15 +374,21 @@ pub fn apply_watched(bytes: &Arc<Vec<u8>>, edit: &Edit, step: Step) -> Result<Ve
         Edit::Sign {
             page,
             area,
-            certificate,
-            password,
+            signer,
             reason,
             role,
             time,
             picture,
             size,
+            stamper,
         } => {
-            let identity = Identity::open(certificate, password)?;
+            let identity = match signer {
+                Signing::File {
+                    certificate,
+                    password,
+                } => Identity::open(certificate, password)?,
+                Signing::Held(opener) => (opener.0)().map_err(Error::Key)?,
+            };
             let place = sign::Place {
                 page: *page,
                 area: *area,
@@ -325,6 +397,7 @@ pub fn apply_watched(bytes: &Arc<Vec<u8>>, edit: &Edit, step: Step) -> Result<Ve
                 time: time.clone(),
                 picture: picture.clone(),
                 size: *size,
+                stamper: stamper.clone(),
             };
             sign::sign(bytes, &identity, &place)
         }

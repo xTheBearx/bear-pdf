@@ -13,6 +13,7 @@ thiserror = "2.0.28"
 flate2 = "1"
 ocrs = "0.14"
 similar = "3.3.0"
+skrifa = "0.50"
 p12-keystore = "0.4"
 cms = "0.3.0-rc.2"
 der = "0.8"
@@ -20,9 +21,14 @@ x509-cert = "0.3"
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 sha2 = { version = "0.11", features = ["oid"] }
 p256 = "0.14.0"
+p384 = "0.14"
+ed25519-dalek = "3"
+rustls-native-certs = "0.8"
 rand = "0.10"
 rten = "0.28"
 rten-imageproc = "0.28"
 
 [dev-dependencies]
+der = "0.8"
+x509-cert = "0.3"
 lopdf = "0.48"

@@ -32,6 +32,10 @@ The things people do most.
 - To go to a page, type its number in the status bar. **Fit width** and **Fit page** beside it size
   the pages to the window.
 - `F11` shows the pages full screen. `Esc` comes back.
+- The **Contents** panel lists the bookmarks. **Bookmark this page** adds one; right click one to
+  rename or remove it.
+- **View → Two pages side by side** lays the pages in pairs. **View → Rotate view** turns them to
+  look at, and leaves the file as it is.
 - The files opened lately are listed when no file is open, and each opens at the page you left it
   on. Only their places are kept. **Clear list** empties it; **Settings → Remember recent files**
   switches it off.
@@ -47,7 +51,7 @@ The things people do most.
 Open the **Edit** view.
 
 - **Edit text:** click a line, change it in the panel, and apply. Paragraphs do not reflow. A font often
-  holds only the letters the file already uses; Bear PDF offers Helvetica for the others.
+  holds only the letters the file already uses; Bear PDF offers a built-in font for the others.
 - **Add text:** click where it goes and type on the page. Click elsewhere to place it.
 - **Image:** choose a picture, then drag out its place.
 - Added text and pictures can be moved and changed later, and others can remove them.
@@ -62,7 +66,8 @@ revision marks, a revision table and measuring.
 - Click or drag a mark to move it. Drag its squares to change its size or ends.
 - Press `Delete` to remove the chosen mark.
 - While typing on the page, click elsewhere or press `Ctrl+Enter` to keep the words; Esc drops them.
-- To measure, set the scale of the drawing first.
+- To measure, set the scale of the drawing first. The scale is saved with the file.
+- **Edit the table…**, beside the revision table tool, changes or removes rows.
 
 ## Pages
 
@@ -92,8 +97,18 @@ the file is not searched for the same words.
 
 - **Forms** view: fill in fields in the panel, or add new ones by dragging out their boxes.
 - **Sign** view: place a picture of your signature, or sign with a certificate.
+- Under **Certificate signature**, choose **Certificate file**, or **Keys and cards** for the
+  certificates your computer or smart card holds and your git identity's SSH keys. A card asks
+  for its PIN; Windows and macOS ask in their own windows. PINs and passwords are not saved.
+- With nothing to sign with, choose **Create an identity**. It makes a password-protected `.p12`
+  file. Keep the file and its password; others see the signature as from an unknown signer.
+- A GPG key cannot sign a PDF. With git set to use one, keys in the SSH agent are offered.
 - A stamp says who signed; only a certificate signature can show it. Stamp before you sign with a
   certificate. Changing a signed file makes its signatures invalid, and Bear PDF asks first.
+- The Sign view says whether each signer's certificate comes from an authority your computer
+  trusts. Whether a certificate has since been withdrawn is not checked.
+- To have a signature stamped with the time, type a time server's address under **Time server**.
+  It receives a fingerprint of the signature, not the file. Left empty, nothing is sent.
 
 ## Scans
 
@@ -104,6 +119,9 @@ found and copied. It reads printed English and other Latin-alphabet text, with s
 
 The **Document** menu compares two versions, reduces the size, and sets or removes a password.
 **Do to many files** in the File menu does this to many at once, and never writes over a file.
+
+To limit what a reader may do, untick **Allow printing**, **Allow copying** or **Allow changes**
+when setting a password, and give a second password that lifts the limits.
 
 ## Taking things out
 

@@ -15,6 +15,8 @@ struct State {
     total: AtomicUsize,
     cancelled: AtomicBool,
     finished: AtomicBool,
+    /// The person is still being asked something: there is no work to show yet.
+    asking: AtomicBool,
 }
 
 /// One piece of long work, shared by the window and the thread doing it.
@@ -47,8 +49,14 @@ impl Watch {
         }
     }
 
+    /// Keeps the work out of the status bar until its first step.
+    pub fn starts_after_asking(&self) {
+        self.state.asking.store(true, Relaxed);
+    }
+
     /// Says that `done` of `total` are done, and answers whether to go on.
     pub fn step(&self, done: usize, total: usize) -> bool {
+        self.state.asking.store(false, Relaxed);
         self.state.done.store(done, Relaxed);
         self.state.total.store(total, Relaxed);
         self.ctx.request_repaint();
@@ -73,7 +81,8 @@ impl Watch {
 /// The left of the status bar: the work under way, or what was said last.
 pub fn status(app: &mut App, ui: &mut Ui) {
     app.work.retain(|w| !w.state.finished.load(Relaxed));
-    if let Some(watch) = app.work.last() {
+    let shown = |w: &&Watch| !w.state.asking.load(Relaxed);
+    if let Some(watch) = app.work.last().filter(shown) {
         let line = watch.line();
         busy_mark(ui);
         ui.label(line);

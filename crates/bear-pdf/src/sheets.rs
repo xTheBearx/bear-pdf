@@ -5,14 +5,20 @@ use std::path::PathBuf;
 use bear_pdf_core::batch::Action;
 use bear_pdf_core::compress::Level;
 use bear_pdf_core::edit::Edit;
+use bear_pdf_core::protect::Protection;
+use bear_pdf_core::revisions::Row;
 use egui::{Button, TextEdit, Ui};
 
 use crate::app::App;
+use crate::bookmarks::{self, BookmarkForm};
 use crate::dialogs::{Answer, Dialog};
 use crate::exporting::{self, PictureForm};
 use crate::imaging;
 use crate::jobs::Pick;
+use crate::keys::{self, IdentityForm};
 use crate::marking::{self, MarkForm};
+use crate::protecting::{self, ProtectForm};
+use crate::revising;
 use crate::splitting::{self, SplitForm};
 use crate::widgets::{Look, bar_button};
 
@@ -24,11 +30,10 @@ pub enum Sheet {
         wrong: bool,
         typed: String,
     },
-    /// A new password, typed twice.
-    Protect {
-        typed: String,
-        again: String,
-    },
+    Protect(ProtectForm),
+    /// The keys and cards that can be signed with.
+    Keys,
+    NewIdentity(IdentityForm),
     Reduce,
     Batch,
     Split(SplitForm),
@@ -36,6 +41,8 @@ pub enum Sheet {
     /// Page numbers, a watermark, cropping or page size.
     Mark(Box<MarkForm>),
     FromPictures,
+    Bookmark(BookmarkForm),
+    Revisions(Vec<Row>),
     /// What the file says about itself, and whether it may be taken out.
     Details(Vec<(&'static str, String)>, bool),
     Note(&'static str, String),
@@ -108,11 +115,8 @@ impl Sheet {
         }
     }
 
-    pub fn protect() -> Self {
-        Sheet::Protect {
-            typed: String::new(),
-            again: String::new(),
-        }
+    pub fn protect(now: Option<&Protection>) -> Self {
+        Sheet::Protect(ProtectForm::new(now))
     }
 
     pub fn text(&self) -> (&'static str, String) {
@@ -126,7 +130,7 @@ impl Sheet {
                 };
                 ("Password needed", format!("{name} is protected.{tried}"))
             }
-            Sheet::Protect { .. } => (
+            Sheet::Protect(_) => (
                 "Password",
                 "The file will open only with this password (AES-256). A forgotten password \
                  cannot be recovered."
@@ -135,6 +139,16 @@ impl Sheet {
             Sheet::Reduce => (
                 "Reduce file size",
                 "Pictures lose some quality. Undo brings them back until the file is closed."
+                    .to_string(),
+            ),
+            Sheet::Keys => (
+                "Keys and cards",
+                "The private key stays where it is kept; it is only asked to sign.".to_string(),
+            ),
+            Sheet::NewIdentity(_) => (
+                "Create a signing identity",
+                "A new key and a certificate for it, in a file only its password opens. Keep \
+                 both safe. No authority vouches for it, so others see it as unknown."
                     .to_string(),
             ),
             Sheet::Batch => (
@@ -166,6 +180,14 @@ impl Sheet {
                 "Pictures to PDF",
                 "Each picture becomes a page, in this order.".to_string(),
             ),
+            Sheet::Bookmark(form) => match form.heading {
+                Some(_) => ("Rename bookmark", "The new name:".to_string()),
+                None => ("Add bookmark", format!("To page {}.", form.page + 1)),
+            },
+            Sheet::Revisions(_) => (
+                "Revision table",
+                "Each revision has a number, a date, who made it and what changed.".to_string(),
+            ),
             Sheet::Note(title, text) => (title, text.clone()),
         }
     }
@@ -174,12 +196,18 @@ impl Sheet {
         use Answer::{Cancel, No, Yes};
         match self {
             Sheet::Unlock { .. } => &[(Yes, "Open"), (Cancel, "Cancel")],
-            Sheet::Protect { .. } => &[
+            Sheet::Protect(_) => &[
                 (Yes, "Set password"),
                 (No, "Remove password"),
                 (Cancel, "Cancel"),
             ],
             Sheet::Reduce => &[(Yes, "Keep quality"), (No, "Smallest"), (Cancel, "Cancel")],
+            Sheet::Keys => &[
+                (Cancel, "Done"),
+                (Yes, "Create an identity…"),
+                (No, "Look again"),
+            ],
+            Sheet::NewIdentity(_) => &[(Yes, "Choose where to save it"), (Cancel, "Cancel")],
             Sheet::Batch => &[(Yes, "Start"), (Cancel, "Cancel")],
             Sheet::Split(_) => &[(Yes, "Choose folder and split"), (Cancel, "Cancel")],
             Sheet::Pictures(_) => &[(Yes, "Choose folder and export"), (Cancel, "Cancel")],
@@ -194,11 +222,16 @@ impl Sheet {
                 _ => &[(Yes, "Change size"), (Cancel, "Cancel")],
             },
             Sheet::FromPictures => &[(Yes, "Make PDF"), (Cancel, "Cancel")],
+            Sheet::Bookmark(form) if form.heading.is_some() => {
+                &[(Yes, "Rename"), (Cancel, "Cancel")]
+            }
+            Sheet::Bookmark(_) => &[(Yes, "Add"), (Cancel, "Cancel")],
+            Sheet::Revisions(_) => &[(Yes, "Save table"), (Cancel, "Cancel")],
         }
     }
 }
 
-fn secret(ui: &mut Ui, label: &str, typed: &mut String) {
+pub(crate) fn secret(ui: &mut Ui, label: &str, typed: &mut String) {
     ui.label(label);
     let field = ui.add(TextEdit::singleline(typed).password(true));
     // The first password field takes the cursor when the dialog opens.
@@ -281,15 +314,16 @@ fn batch_body(app: &mut App, ui: &mut Ui) {
 pub fn body(app: &mut App, ui: &mut Ui, sheet: &mut Sheet) {
     match sheet {
         Sheet::Unlock { typed, .. } => secret(ui, "Password", typed),
-        Sheet::Protect { typed, again } => {
-            secret(ui, "New password", typed);
-            secret(ui, "Type it again", again);
-        }
+        Sheet::Protect(form) => protecting::body(ui, form),
+        Sheet::Keys => keys::body(app, ui),
+        Sheet::NewIdentity(form) => keys::new_identity_body(ui, form),
         Sheet::Batch => batch_body(app, ui),
         Sheet::Split(form) => splitting::body(ui, form),
         Sheet::Pictures(form) => exporting::body(ui, form),
         Sheet::Mark(form) => marking::body(app, ui, form),
         Sheet::FromPictures => imaging::body(app, ui),
+        Sheet::Bookmark(form) => bookmarks::body(ui, form),
+        Sheet::Revisions(rows) => revising::body(ui, rows),
         Sheet::Details(details, _) => exporting::details_body(ui, details),
         Sheet::Reduce | Sheet::Note(..) => {}
     }
@@ -304,24 +338,24 @@ pub fn answer(app: &mut App, sheet: Sheet, answer: Answer) {
         Sheet::Unlock {
             path, from, typed, ..
         } => app.jobs.read_with(path, from, Some(typed)),
-        Sheet::Protect { .. } if !yes => app.set_password(None),
-        Sheet::Protect { typed, again } => {
-            if typed.is_empty() || typed != again {
-                let why = "The two passwords must be the same and not empty.";
-                app.dialog = Some(Dialog::Error(why.to_string()));
-            } else {
-                app.set_password(Some(typed));
-            }
-        }
+        Sheet::Protect(_) if !yes => app.set_password(None),
+        Sheet::Protect(form) => match form.protection() {
+            Ok(protection) => app.set_password(Some(protection)),
+            Err(why) => app.dialog = Some(Dialog::Error(why.to_string())),
+        },
         Sheet::Reduce => {
             let level = if yes { Level::Light } else { Level::Strong };
             app.apply(Edit::Compress(level));
         }
+        Sheet::Keys => keys::answer(app, yes),
+        Sheet::NewIdentity(form) => keys::create(app, form),
         Sheet::Batch => start_batch(app),
         Sheet::Split(form) => splitting::start(app, form),
         Sheet::Pictures(form) => exporting::start(app, form),
         Sheet::Mark(form) => app.apply(form.edit()),
         Sheet::FromPictures => imaging::start(app),
+        Sheet::Bookmark(form) => app.apply(form.edit()),
+        Sheet::Revisions(rows) => app.apply(Edit::SetRevisions { rows }),
         Sheet::Details(..) => app.apply(Edit::RemoveDetails),
         Sheet::Note(..) => {}
     }

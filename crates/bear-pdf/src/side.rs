@@ -1,14 +1,11 @@
 //! The panel at the left: page pictures, the table of contents and the notes.
 
-use egui::text::LayoutJob;
-use egui::{
-    Align, Color32, Frame, Layout, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextFormat, Ui,
-    vec2,
-};
+use egui::{Align, Frame, Layout, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2};
 
 use bear_pdf_core::edit::Edit;
 
 use crate::app::{App, SideTab};
+use crate::bookmarks;
 use crate::command::Command;
 use crate::menu;
 use crate::panels;
@@ -83,33 +80,6 @@ fn pages(app: &mut App, ui: &mut Ui) {
             page_menu(app, &response);
         }
     });
-}
-
-fn contents(app: &mut App, ui: &mut Ui) {
-    let Some(tab) = app.tabs.get_mut(app.active) else {
-        return;
-    };
-    if tab.info.headings.is_empty() {
-        ui.weak("This file has no table of contents.");
-    }
-    let mut go = None;
-    ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
-        for heading in &tab.info.headings {
-            let mut words = LayoutJob::default();
-            let format = TextFormat {
-                font_id: egui::TextStyle::Button.resolve(ui.style()),
-                color: Color32::PLACEHOLDER,
-                ..Default::default()
-            };
-            words.append(&heading.title, 20.0 * heading.level as f32, format);
-            if ui.add(egui::Button::selectable(false, words)).clicked() {
-                go = Some(heading.page);
-            }
-        }
-    });
-    if let Some(page) = go {
-        tab.go_to(page);
-    }
 }
 
 fn notes(app: &mut App, ui: &mut Ui) {
@@ -196,7 +166,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             .auto_shrink(false)
             .show(ui, |ui| match app.side_tab {
                 SideTab::Pages => pages(app, ui),
-                SideTab::Contents => contents(app, ui),
+                SideTab::Contents => bookmarks::panel(app, ui),
                 SideTab::Notes => notes(app, ui),
                 SideTab::Changes => panels::changes(app, ui),
             });

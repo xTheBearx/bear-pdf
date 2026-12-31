@@ -15,8 +15,9 @@ A PDF viewer and editor for Linux, Windows and macOS.
 - **Pages:** reorder, rotate, delete, insert another PDF, extract and split; add page numbers
   or a watermark, crop and change the paper size.
 - **Forms:** fill in fields, and make text fields, tick boxes, round buttons and lists.
-- **Sign:** place a picture of your signature, or sign with a certificate (`.p12` or `.pfx`)
-  and see whether a file's signatures still hold. Stamp your name, role and the time, with
+- **Sign:** place a picture of your signature, or sign with a certificate: a `.p12` or `.pfx`
+  file, one Windows or the macOS Keychain holds, a smart card or token, or your git identity's
+  SSH key. With none of these, Bear PDF can create one. See whether a file's signatures still hold. Stamp your name, role and the time, with
   an approval status if you like. A click uses a standard size, or by default the size already used in the
   file, so that signers match each other; dragging sets your own.
 - **Redline:** revision clouds, strike-outs, comments, callouts, revision marks, a revision
@@ -30,7 +31,8 @@ A PDF viewer and editor for Linux, Windows and macOS.
 - Undo and redo, recovery of unsaved work, dark and light themes.
 
 Everything runs on your computer; no file is sent anywhere. The program connects to GitHub only
-when you choose **Help → Check for updates**. Press F1 for [help](docs/HELP.md).
+when you choose **Help → Check for updates**, and to a time server only when you sign with one
+typed in. Press F1 for [help](docs/HELP.md).
 
 ## Harmful files
 
@@ -74,21 +76,36 @@ See [DEVELOPMENT.md](DEVELOPMENT.md).
 - Text is edited one run at a time, usually a line or part of one. Paragraphs do not reflow.
 - A file often holds only the letters of a font that it uses. To type any other letter, the
   program offers to write the line in Helvetica.
-- Added text is Helvetica and covers Western European letters only.
+- Added text, stamps, comments, page numbers, watermarks and the revision table are Helvetica,
+  or Inter (which is then kept in the file, about 250 KB) for letters Helvetica lacks. That
+  covers Latin, Greek and Cyrillic; Chinese, Japanese, Korean, Arabic, Hebrew and Indian
+  scripts cannot be typed.
 - Text inside repeated page parts (form objects) cannot be edited.
 - A redacted page becomes a picture, so its words can no longer be selected. The rest of the
   file is not searched for the same words.
-- A protected file is saved with AES-256 under the password you typed. A separate owner
-  password and any limits it set are not kept. A file that opens without a password but
-  limits changes is read only until you give its owner password under **Document → Password**.
-- Certificate signatures use RSA or P-256 keys. The program does not check whether a
-  signer's certificate is to be trusted, and adds no timestamp from a time server.
+- A protected file is saved with AES-256. It can allow or refuse printing, copying and changes,
+  and the limits of a file are kept when it is saved. Readers are asked to keep them; not every
+  one does. If you opened a limited file without its second password, saving it keeps the limits
+  under a new one that nobody has. A file that opens without a password but limits changes is
+  read only until you give its owner password under **Document → Password**.
+- A key in Windows, the Keychain, a card or the SSH agent stays there; it is only asked to sign.
+  Cards need their PKCS #11 driver (OpenSC and Yubico's are found by themselves).
+- A git identity is your git name and address with an SSH key: git's signing key if
+  `gpg.format` is `ssh`, else the keys in the SSH agent. A GPG key cannot sign a PDF. Ed25519
+  signatures are standard, but some PDF readers cannot check them yet.
+- A git identity and a created identity vouch for themselves. Readers show them as unknown
+  unless told to trust them. Bear PDF also says when the key is in git's allowed signers file.
+- Certificate signatures are made with RSA, P-256, P-384 or Ed25519 keys. A signer is trusted only through an
+  authority your computer trusts; whether a certificate has since been withdrawn is not
+  checked. Authorities that only some PDF readers list are not known here, and Windows adds
+  some of its own only once another program has needed them.
+- A time stamp is added only if you type a time server's address when signing. That server
+  receives a fingerprint of the signature, never the file.
 - Text recognition reads printed English and other Latin-alphabet text, with some mistakes,
   most often in small or faint print. Pages that already have text are left as they are.
 - A stamp records who says they signed; only a certificate signature can show it.
-- The scale for measuring is set for each open file and is not saved in it. The revision
-  table gains rows but its rows are not edited, except with Undo.
-- Stamps, comments and the revision table cover Western European letters only.
+- The scale for measuring is saved in the file, and Bear PDF reads it back; other programs
+  do not. In a signed or read-only file it lasts until the file is closed.
 - Comparing finds changed words, and pages that look different. It does not say what changed
   in a picture or drawing.
 - Pages are drawn by a young library; some unusual files may look different than elsewhere.

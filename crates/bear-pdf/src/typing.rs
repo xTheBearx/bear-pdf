@@ -2,7 +2,7 @@
 
 use bear_pdf_core::annotate::{Annotation, Listed, Shape};
 use bear_pdf_core::edit::Edit;
-use bear_pdf_core::win_ansi;
+use bear_pdf_core::writable;
 use egui::{Color32, FontId, Frame, Key, Stroke, StrokeKind, TextEdit, Ui, vec2};
 
 use crate::app::App;
@@ -85,10 +85,10 @@ fn change(app: &App, typed: &Typing) -> Option<Edit> {
 /// Puts the typed words into the file. If they cannot go in yet, they stay to be typed on.
 fn finish(app: &mut App, typed: Typing) {
     let written = !matches!(typed.shape, Shape::Note { .. });
-    let unwritable = written && typed.text.lines().any(|l| win_ansi(l).is_err());
+    let unwritable = written && typed.text.lines().any(|l| !writable(l));
     if unwritable || !app.can_change() {
         app.message = if unwritable {
-            "× The page's font lacks some of these letters".to_string()
+            "× Bear PDF has no font with some of these letters".to_string()
         } else {
             "◐ Still working on the last change".to_string()
         };

@@ -54,27 +54,37 @@ fn line(ui: &mut Ui, p: &Palette, size: f32, text: &str) {
     ui.add(egui::Label::new(job).wrap());
 }
 
-fn table(ui: &mut Ui, p: &Palette, size: f32, name: usize, rows: &[Vec<String>]) {
+/// Two columns: what is wanted, and how. The column names say nothing that the rows do not,
+/// so they are left out.
+fn table(ui: &mut Ui, p: &Palette, size: f32, rows: &[Vec<String>]) {
     let left = ui.available_width() * 0.35;
-    egui::Grid::new(("help table", name))
-        .striped(true)
-        .min_col_width(left)
-        .spacing(vec2(16.0, 6.0))
-        .show(ui, |ui| {
-            // The column names say nothing that the rows do not.
-            for row in rows.iter().skip(1) {
-                for cell in row {
+    for (n, row) in rows.iter().skip(1).enumerate() {
+        // Kept for the stripe, whose height is known only once the row is drawn.
+        let behind = ui.painter().add(egui::Shape::Noop);
+        let drawn = ui.horizontal_top(|ui| {
+            for (column, cell) in row.iter().enumerate() {
+                let width = if column == 0 {
+                    left
+                } else {
+                    ui.available_width()
+                };
+                ui.allocate_ui(vec2(width, size), |ui| {
+                    ui.set_width(width);
                     line(ui, p, size, cell);
-                }
-                ui.end_row();
+                });
             }
         });
+        if n % 2 == 1 {
+            let stripe = egui::Shape::rect_filled(drawn.response.rect.expand(2.0), 0.0, p.chrome);
+            ui.painter().set(behind, stripe);
+        }
+    }
 }
 
 fn topic_page(ui: &mut Ui, p: &Palette, zoom: f32, topic: &Topic) {
     let size = BODY * zoom;
     ui.label(RichText::new(&topic.title).font(semibold(20.0 * zoom)));
-    for (i, block) in topic.blocks.iter().enumerate() {
+    for block in &topic.blocks {
         ui.add_space(6.0);
         match block {
             Block::Heading(title) => {
@@ -89,7 +99,7 @@ fn topic_page(ui: &mut Ui, p: &Palette, zoom: f32, topic: &Topic) {
                     ui.vertical(|ui| line(ui, p, size, words));
                 });
             }
-            Block::Table(rows) => table(ui, p, size, i, rows),
+            Block::Table(rows) => table(ui, p, size, rows),
         }
     }
 }

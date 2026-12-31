@@ -25,6 +25,8 @@ pub enum Command {
     ZoomOut,
     ZoomReset,
     ToggleSide,
+    RotateView,
+    TwoPages,
     NextPage,
     PreviousPage,
     FirstPage,
@@ -50,6 +52,7 @@ pub enum Command {
     ExportPictures,
     ExportText,
     Details,
+    Bookmark,
     PageNumbers,
     Watermark,
     Crop,
@@ -148,6 +151,8 @@ impl Command {
             | Command::ZoomOut
             | Command::ZoomReset
             | Command::ToggleSide
+            | Command::RotateView
+            | Command::TwoPages
             | Command::NextPage
             | Command::PreviousPage
             | Command::FirstPage
@@ -208,6 +213,8 @@ impl Command {
             Command::ZoomOut => "Zoom out",
             Command::ZoomReset => "Actual size",
             Command::ToggleSide => "Side panel",
+            Command::RotateView => "Rotate view",
+            Command::TwoPages => "Two pages side by side",
             Command::NextPage => "Next page",
             Command::PreviousPage => "Previous page",
             Command::FirstPage => "First page",
@@ -241,6 +248,7 @@ impl Command {
             Command::ExportPictures => "Export pages as pictures…",
             Command::ExportText => "Export text…",
             Command::Details => "Document details…",
+            Command::Bookmark => "Bookmark this page…",
             _ => "",
         }
     }
@@ -257,6 +265,8 @@ impl Command {
                 | Command::ZoomOut
                 | Command::ZoomReset
                 | Command::ToggleSide
+                | Command::RotateView
+                | Command::TwoPages
                 | Command::NextPage
                 | Command::PreviousPage
                 | Command::FirstPage

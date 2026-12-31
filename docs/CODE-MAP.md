@@ -29,6 +29,7 @@
 | `crates/bear-pdf/build.rs` | Puts the program's icon into the Windows executable. |
 | `crates/bear-pdf/src/app.rs` | The program's state and what happens to it: commands run and finished jobs taken in. |
 | `crates/bear-pdf/src/bars.rs` | The bars round the page: views, tabs, the page's own commands and the status. |
+| `crates/bear-pdf/src/bookmarks.rs` | The table of contents at the left, and adding, renaming and removing its bookmarks. |
 | `crates/bear-pdf/src/canvas.rs` | The pages themselves, and what the mouse does on them with the tool in hand. |
 | `crates/bear-pdf/src/clock.rs` | The computer's own time, as stamps show it and as PDF files write it. |
 | `crates/bear-pdf/src/command.rs` | Every command of the program, with its words and keys: menus, buttons and keys all use these. |
@@ -44,6 +45,7 @@
 | `crates/bear-pdf/src/icons.rs` | The line icons of the views bar, on the design's 16 by 16 grid. |
 | `crates/bear-pdf/src/imaging.rs` | Making a file from pictures, and taking the pictures out of the open one. |
 | `crates/bear-pdf/src/jobs.rs` | Runs slow work, file dialogs included, away from the window's thread. |
+| `crates/bear-pdf/src/keys.rs` | What to sign with: a certificate file, a key or card found on this computer, or a new |
 | `crates/bear-pdf/src/links.rs` | Following a link clicked on the page, if the person has turned that on. Another page is |
 | `crates/bear-pdf/src/macos.rs` | Receives the files that Finder asks the running program to open. |
 | `crates/bear-pdf/src/main.rs` | Starts Bear PDF: opens the window and the files named on the command line. |
@@ -57,11 +59,13 @@
 | `crates/bear-pdf/src/print.rs` | Sends a file to a printer. |
 | `crates/bear-pdf/src/progress.rs` | Long work: how far it has got, the person's Cancel, and what there is to open after it. |
 | `crates/bear-pdf/src/props.rs` | The panel at the right: what belongs to the tool in hand, the form or the signature. |
+| `crates/bear-pdf/src/protecting.rs` | The dialog that sets a password and what it lets a reader do. |
 | `crates/bear-pdf/src/recent.rs` | The files opened lately, with the page each was left at. Only their places on this |
 | `crates/bear-pdf/src/recovery.rs` | Keeps a copy of unsaved work, to be offered back after a crash. |
 | `crates/bear-pdf/src/redline.rs` | The redline tools: who is marking up, stamps, revisions and measuring. |
 | `crates/bear-pdf/src/render_cache.rs` | Draws pages on a thread of its own and keeps the pictures on the graphics card. |
 | `crates/bear-pdf/src/results.rs` | Takes in what the background jobs finished: files read, changes made, things saved. |
+| `crates/bear-pdf/src/revising.rs` | The dialog that changes the rows of the revision table. |
 | `crates/bear-pdf/src/search.rs` | Command search (Ctrl+K): every command of the menus, found by its words. |
 | `crates/bear-pdf/src/select.rs` | Selecting text by dragging over it, for copying, highlighting and striking out. |
 | `crates/bear-pdf/src/sheets.rs` | The dialogs with things to fill in: passwords, file size and batches. |
@@ -70,6 +74,7 @@
 | `crates/bear-pdf/src/start.rs` | What the window shows with no file open: the recent files, then what can be begun. |
 | `crates/bear-pdf/src/tab.rs` | One open file: its versions, what has been read from it and where the person is in it. |
 | `crates/bear-pdf/src/theme.rs` | The colours, sizes and fonts of the Bear design, read from `assets/tokens.json`. |
+| `crates/bear-pdf/src/timeserver.rs` | Asks a time server to stamp a signature. This is done only when an address has been |
 | `crates/bear-pdf/src/toolbar.rs` | The buttons of the page bar: an icon over its name, with like tools in one drop-down. |
 | `crates/bear-pdf/src/toolicons.rs` | The line icons of the page bar's buttons, on the design's 16 by 16 grid. |
 | `crates/bear-pdf/src/tools.rs` | The views, the tools and what the tool in hand is in the middle of. |
@@ -84,7 +89,7 @@
 | `crates/bear-pdf-core/src/annotate.rs` | Adds, lists and removes annotations: highlights, notes, drawings and shapes. |
 | `crates/bear-pdf-core/src/appearance.rs` | Writes PDF drawing commands: colours, the standard font and self-contained drawings. |
 | `crates/bear-pdf-core/src/batch.rs` | One action done to many files, and many files joined into one. |
-| `crates/bear-pdf-core/src/certificate.rs` | A signing certificate with its private key, read from a `.p12` or `.pfx` file. |
+| `crates/bear-pdf-core/src/certificate.rs` | A signing certificate with the means to sign with its private key. The key is read from a |
 | `crates/bear-pdf-core/src/cms_build.rs` | The detached CMS signature that goes inside a PDF. |
 | `crates/bear-pdf-core/src/compare.rs` | Finds what differs between two files: the words added and removed, and pages whose |
 | `crates/bear-pdf-core/src/compress.rs` | Makes a file smaller: pictures are sampled down and packed harder, and so is the rest. |
@@ -99,12 +104,13 @@
 | `crates/bear-pdf-core/src/history.rs` | Holds the versions of an open file for undo, redo and knowing what is unsaved. |
 | `crates/bear-pdf-core/src/images.rs` | Turns pictures into PDF image objects. |
 | `crates/bear-pdf-core/src/inspect.rs` | Does with a file everything that showing it would do, so that a throwaway process can find |
+| `crates/bear-pdf-core/src/lettering.rs` | Words as they go into a drawing. Western European text uses the standard Helvetica, which |
 | `crates/bear-pdf-core/src/lib.rs` | The rules of Bear PDF: reading, drawing and changing PDF files without a window. |
 | `crates/bear-pdf-core/src/links.rs` | The links on a page: to a web address, or to another page of the same file. Every other |
 | `crates/bear-pdf-core/src/markup.rs` | The drawings of the redline marks: strike-outs, comments, clouds, callouts, stamps, |
 | `crates/bear-pdf-core/src/merge.rs` | Adds the pages of another file, with their form fields. |
 | `crates/bear-pdf-core/src/ocr.rs` | Reads the words off pages that are pictures, and lays them under the picture as |
-| `crates/bear-pdf-core/src/outline.rs` | Reads a file's table of contents. |
+| `crates/bear-pdf-core/src/outline.rs` | A file's table of contents (its bookmarks): reading it, and changing one bookmark |
 | `crates/bear-pdf-core/src/pages.rs` | Changes which pages a file has, in what order and how they are turned. |
 | `crates/bear-pdf-core/src/paging.rs` | Cropping pages and putting them on paper of another size. |
 | `crates/bear-pdf-core/src/pdf.rs` | Small shared steps on the file's object tree: loading, saving, pages and their entries. |
@@ -114,13 +120,16 @@
 | `crates/bear-pdf-core/src/redact.rs` | Removes what lies under marked areas, for good. |
 | `crates/bear-pdf-core/src/render.rs` | Draws pages into pixels with `hayro`. |
 | `crates/bear-pdf-core/src/revisions.rs` | The revision table: one on the drawing, gaining a row for each revision. |
+| `crates/bear-pdf-core/src/scale.rs` | The measuring scale, kept in the file so that lengths read the same the next time. |
 | `crates/bear-pdf-core/src/shape.rs` | The geometry of a mark: what it covers, where it can be taken hold of, and how it changes |
 | `crates/bear-pdf-core/src/sign.rs` | Signs a file with a certificate. The signature is added after the file's own bytes, so |
 | `crates/bear-pdf-core/src/split.rs` | Which pages go into each part when one file is split into several. |
 | `crates/bear-pdf-core/src/stamping.rs` | Page numbers and watermarks, drawn into the pages. |
 | `crates/bear-pdf-core/src/text.rs` | Finds the words on a page and where they are, for search, highlighting and text editing. |
 | `crates/bear-pdf-core/src/textedit.rs` | Changes one run of a page's existing text: the letters written by one text command. |
-| `crates/bear-pdf-core/src/verify.rs` | Checks the signatures of a file: whether what was signed is still as it was. Whether the |
+| `crates/bear-pdf-core/src/timestamp.rs` | Time stamps (RFC 3161): a time server's signed word that a signature existed at a time. |
+| `crates/bear-pdf-core/src/trust.rs` | Whether a signer's certificate leads to an authority this computer trusts. Whether a |
+| `crates/bear-pdf-core/src/verify.rs` | Checks the signatures of a file: whether what was signed is still as it was, who signed |
 | `crates/bear-pdf-core/tests/common/mod.rs` | Builds the small files the tests work on. |
 | `crates/bear-pdf-core/tests/edits.rs` | Changes files as the program does and reads the results back. |
 | `crates/bear-pdf-core/tests/features.rs` | Passwords, compression, new fields, comparison, signatures, text recognition and batches. |
@@ -128,4 +137,13 @@
 | `crates/bear-pdf-core/tests/marks.rs` | Marks can be moved, reshaped and retyped after they are placed. |
 | `crates/bear-pdf-core/tests/redline.rs` | Redline marks, their authors, the revision table, flattening and the markup list. |
 | `crates/bear-pdf-core/tests/select.rs` | Selecting text by dragging, double and triple clicking. |
+| `crates/bear-pdf-keys/src/create.rs` | Makes a signing identity for someone who has none: a new key and a certificate it signs |
+| `crates/bear-pdf-keys/src/der.rs` | The little DER writing that certificates and public keys made here need. |
+| `crates/bear-pdf-keys/src/git.rs` | The person's git identity: their name, address and signing key as git is set up, and the |
+| `crates/bear-pdf-keys/src/lib.rs` | Finds the keys a person can sign with that are not in a certificate file: their git |
+| `crates/bear-pdf-keys/src/ssh.rs` | SSH keys: what a public key is, the agent that signs with them, key files, and the |
+| `crates/bear-pdf-keys/src/store_macos.rs` | The identities in the macOS Keychain, smart cards included. macOS signs, and asks for |
+| `crates/bear-pdf-keys/src/store_windows.rs` | The certificates Windows holds for the person, smart cards included. Windows signs, and |
+| `crates/bear-pdf-keys/src/token.rs` | Smart cards and tokens, through their PKCS #11 drivers: a library the card's maker or |
+| `crates/bear-pdf-keys/tests/signing.rs` | Signing with a made identity and with SSH keys, checked as the window would check it. |
 | `tools/code_map.py` | Writes the file list of docs/CODE-MAP.md from each source file's own first sentence. |

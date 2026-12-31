@@ -6,8 +6,9 @@
 pub mod annotate;
 mod appearance;
 pub use appearance::win_ansi;
+pub use lettering::writable;
 pub mod batch;
-mod certificate;
+pub mod certificate;
 mod cms_build;
 pub mod compare;
 pub mod compress;
@@ -22,6 +23,7 @@ pub mod geometry;
 pub mod history;
 mod images;
 pub mod inspect;
+pub mod lettering;
 pub mod links;
 mod markup;
 mod merge;
@@ -36,12 +38,15 @@ pub mod publish;
 mod redact;
 pub mod render;
 pub mod revisions;
+pub mod scale;
 pub mod shape;
 mod sign;
 pub mod split;
 pub mod stamping;
 pub mod text;
 pub mod textedit;
+pub mod timestamp;
+pub mod trust;
 pub mod verify;
 
 /// Told how much of a long job is done; answering `false` stops it.

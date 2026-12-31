@@ -4,6 +4,7 @@
 
 mod app;
 mod bars;
+mod bookmarks;
 mod canvas;
 mod clock;
 mod command;
@@ -19,6 +20,7 @@ mod helpview;
 mod icons;
 mod imaging;
 mod jobs;
+mod keys;
 mod links;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -31,11 +33,13 @@ mod pick;
 mod print;
 mod progress;
 mod props;
+mod protecting;
 mod recent;
 mod recovery;
 mod redline;
 mod render_cache;
 mod results;
+mod revising;
 mod search;
 mod select;
 mod sheets;
@@ -44,6 +48,7 @@ mod splitting;
 mod start;
 mod tab;
 mod theme;
+mod timeserver;
 mod toolbar;
 mod toolicons;
 mod tools;

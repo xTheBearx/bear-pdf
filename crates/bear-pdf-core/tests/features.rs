@@ -7,15 +7,20 @@ use std::sync::Arc;
 use bear_pdf_core::batch::{self, Action};
 use bear_pdf_core::compare::{self, Kind};
 use bear_pdf_core::compress::Level;
-use bear_pdf_core::edit::{self, Edit};
+use bear_pdf_core::edit::{self, Edit, Signing};
 use bear_pdf_core::fields::{NewField, NewKind};
 use bear_pdf_core::forms;
-use bear_pdf_core::geometry::Rect;
+use bear_pdf_core::geometry::{Point, Rect};
+use bear_pdf_core::protect::{self, Protection, Right};
+use bear_pdf_core::revisions::Row;
 use bear_pdf_core::stamping::{self, Numbering, Watermark};
+use bear_pdf_core::trust::Trust;
 use bear_pdf_core::verify::{self, State};
-use bear_pdf_core::{Error, load, protect};
-use bear_pdf_core::{details, export, pictures, publish};
+use bear_pdf_core::{Error, load};
+use bear_pdf_core::{details, export, outline, pictures, publish};
+use bear_pdf_core::{revisions, scale};
 use common::{Bytes, file, holds, source, words};
+use der::Decode;
 
 fn done(bytes: &Bytes, edit: Edit) -> Bytes {
     Arc::new(edit::apply(bytes, &edit).unwrap())
@@ -31,7 +36,7 @@ const AREA: Rect = Rect {
 #[test]
 fn password_protects_and_unlocks() {
     let plain = file(&["Secret plans"]);
-    let locked = Arc::new(protect::protect(&plain, "hunter2").unwrap());
+    let locked = Arc::new(protect::protect(&plain, &Protection::new("hunter2")).unwrap());
     assert!(protect::needs_password(&locked));
     assert!(!protect::needs_password(&plain));
     assert!(!holds(&locked, "Secret plans"));
@@ -147,8 +152,11 @@ fn signed(bytes: &Bytes, certificate: &[u8]) -> Bytes {
     let edit = Edit::Sign {
         page: 0,
         area: AREA,
-        certificate: Arc::new(certificate.to_vec()),
-        password: "test-only".into(),
+        stamper: None,
+        signer: Signing::File {
+            certificate: Arc::new(certificate.to_vec()),
+            password: "test-only".into(),
+        },
         reason: "Approved".into(),
         role: String::new(),
         time: String::new(),
@@ -185,8 +193,11 @@ fn signatures_hold_until_the_file_is_changed() {
     let wrong = Edit::Sign {
         page: 0,
         area: AREA,
-        certificate: Arc::new(include_bytes!("data/rsa.p12").to_vec()),
-        password: "no".into(),
+        stamper: None,
+        signer: Signing::File {
+            certificate: Arc::new(include_bytes!("data/rsa.p12").to_vec()),
+            password: "no".into(),
+        },
         reason: String::new(),
         role: String::new(),
         time: String::new(),
@@ -385,4 +396,130 @@ fn a_flattened_copy_keeps_what_the_fields_say() {
     let g = source(&flat).geometry(0).unwrap();
     assert!(forms::list(&load(&flat).unwrap(), g, 0).is_empty());
     assert!(holds(&flat, "<416461>"));
+}
+
+#[test]
+fn bookmarks_are_added_renamed_and_removed() {
+    let two = file(&["one", "two"]);
+    let add = |bytes: &Arc<Vec<u8>>, page, title: &str| {
+        done(
+            bytes,
+            Edit::AddBookmark {
+                page,
+                title: title.to_string(),
+            },
+        )
+    };
+    let both = add(&add(&two, 0, "First"), 1, "Second");
+    let found = outline::read(&both);
+    let seen: Vec<_> = found.iter().map(|h| (h.title.as_str(), h.page)).collect();
+    assert_eq!(seen, [("First", 0), ("Second", 1)]);
+    let renamed = done(
+        &both,
+        Edit::RenameBookmark {
+            id: found[0].id,
+            title: "Start".to_string(),
+        },
+    );
+    let found = outline::read(&renamed);
+    assert_eq!(found[0].title, "Start");
+    let one = done(&renamed, Edit::RemoveBookmark { id: found[0].id });
+    let left = outline::read(&one);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].title, "Second");
+}
+
+#[test]
+fn a_password_keeps_its_limits() {
+    let mut wanted = Protection::new("open");
+    wanted.set(Right::Copy, false);
+    wanted.owner = Some("lift".to_string());
+    let locked = protect::protect(&file(&["one"]), &wanted).unwrap();
+    let found = protect::opened(&locked, "open");
+    assert!(found.allows(Right::Print) && !found.allows(Right::Copy));
+    assert_eq!(found.owner, None, "the other password is not known");
+    let lifted = protect::opened(&locked, "lift");
+    assert_eq!(lifted.owner.as_deref(), Some("lift"));
+    let again = protect::protect(&protect::unlock(&locked, "open").unwrap(), &found).unwrap();
+    assert!(!protect::opened(&again, "open").allows(Right::Copy));
+}
+
+#[test]
+fn the_scale_and_revision_rows_can_be_changed() {
+    let row = |revision: &str| Row {
+        revision: revision.to_string(),
+        date: "2026-01-02".to_string(),
+        by: "AB".to_string(),
+        description: "Moved the hole".to_string(),
+    };
+    let scaled = done(
+        &file(&["one"]),
+        Edit::SetScale {
+            per_unit: 2.5,
+            unit: "mm".to_string(),
+        },
+    );
+    let kept = scale::read(&load(&scaled).unwrap());
+    assert_eq!(kept, Some((2.5, "mm".to_string())));
+    let started = done(
+        &scaled,
+        Edit::AddRevision {
+            page: 0,
+            at: Point::new(20.0, 20.0),
+            row: row("A"),
+        },
+    );
+    let both = vec![row("A"), row("B")];
+    let changed = done(&started, Edit::SetRevisions { rows: both.clone() });
+    assert_eq!(revisions::rows(&load(&changed).unwrap()), both);
+    let gone = done(&changed, Edit::SetRevisions { rows: Vec::new() });
+    assert!(revisions::rows(&load(&gone).unwrap()).is_empty());
+}
+
+#[test]
+fn other_scripts_are_written_and_read_back() {
+    let text = "Ωμέγα Проверка";
+    let added = done(
+        &file(&["one"]),
+        Edit::AddText {
+            page: 0,
+            at: Point::new(20.0, 60.0),
+            text: text.to_string(),
+            size: 12.0,
+            color: [0, 0, 0],
+        },
+    );
+    let read = words(&added, 0);
+    assert!(
+        read.contains("Проверка") && read.contains("Ωμέγα"),
+        "{read}"
+    );
+    let noted = done(
+        &added,
+        Edit::Watermark(Watermark {
+            pages: vec![0],
+            text: "Черновик".to_string(),
+            size: 40.0,
+            color: [200, 0, 0],
+            opacity: 0.3,
+            angle: 45.0,
+        }),
+    );
+    // The font is kept once, however often it is used.
+    let fonts = load(&noted).unwrap().objects.into_values();
+    let kept = fonts.filter(|o| o.as_dict().is_ok_and(|d| d.has(b"BearFont")));
+    assert_eq!(kept.count(), 1);
+    assert!(!bear_pdf_core::writable("中文"));
+}
+
+#[test]
+fn a_signer_is_trusted_only_through_a_trusted_authority() {
+    let signed = signed(&file(&["Contract"]), include_bytes!("data/issued.p12"));
+    let ca = x509_cert::Certificate::from_der(include_bytes!("data/ca.der")).unwrap();
+    let doc = load(&signed).unwrap();
+    let trusted = verify::signatures_trusting(&doc, &signed, &[ca]);
+    assert_eq!(trusted[0].trust, Some(Trust::Trusted));
+    let unknown = verify::signatures_trusting(&doc, &signed, &[]);
+    assert!(matches!(unknown[0].trust, Some(Trust::Untrusted(_))));
+    assert_eq!(unknown[0].state, State::Intact);
 }

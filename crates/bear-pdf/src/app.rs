@@ -10,6 +10,7 @@ use crate::dialogs::Dialog;
 use crate::find::Find;
 use crate::helpview::{self, Help};
 use crate::jobs::{Done, Jobs, Pick};
+use crate::keys::Keys;
 use crate::progress::Watch;
 use crate::recent::Recent;
 use crate::redline::{BLUE, GREEN, RED, Redline, Signer};
@@ -42,6 +43,8 @@ pub struct App {
     closed: Vec<PathBuf>,
     pub recent: Recent,
     pub view: View,
+    /// Pages are shown two side by side.
+    pub two_up: bool,
     pub tools: ToolState,
     pub jobs: Jobs,
     pub pictures: RenderCache,
@@ -67,6 +70,10 @@ pub struct App {
     /// The pictures chosen to make a file from.
     pub from_pictures: Vec<PathBuf>,
     pub signer: Signer,
+    /// The address that stamps certificate signatures with the time; empty for none.
+    pub time_server: String,
+    /// The keys found to sign with, and where to look.
+    pub keys: Keys,
     pub redline: Redline,
     pub help: Help,
     pub updates: Option<Updates>,
@@ -109,12 +116,15 @@ impl App {
             page_box: PageBox::default(),
             side_tab: SideTab::Pages,
             side_open: stored("side").as_deref() != Some("closed"),
+            two_up: stored("two-up").as_deref() == Some("yes"),
             typed: Default::default(),
             next_tab: 1,
             quitting: false,
             locked: Vec::new(),
             batch: BatchForm::default(),
             from_pictures: Vec::new(),
+            time_server: stored("time-server").unwrap_or_default(),
+            keys: Keys::new(stored("card-driver").unwrap_or_default()),
             signer: Signer {
                 name: stored("signer-name").unwrap_or_default(),
                 role: stored("signer-role").unwrap_or_default(),
@@ -203,12 +213,12 @@ impl App {
             C::RememberRecent | C::FullScreen => true,
             C::Help | C::Diagnostics | C::Updates | C::About | C::Search | C::ShortcutList => true,
             C::CloseOthers => self.tabs.len() > 1,
-            C::ToggleSide | C::Show(_) | C::Use(_) => true,
+            C::ToggleSide | C::TwoPages | C::Show(_) | C::Use(_) => true,
             C::Copy => self.tools.selection.is_some(),
             C::ReopenTab => !self.closed.is_empty(),
             C::Undo => tab.is_some_and(|t| !t.busy && t.history.can_undo()),
             C::Redo => tab.is_some_and(|t| !t.busy && t.history.can_redo()),
-            C::RotateLeft | C::RotateRight | C::InsertFile => self.can_change(),
+            C::RotateLeft | C::RotateRight | C::InsertFile | C::Bookmark => self.can_change(),
             C::Recognise | C::Reduce | C::PageNumbers | C::Watermark | C::Crop | C::PageSize => {
                 self.can_change()
             }
@@ -309,6 +319,7 @@ impl App {
                 self.run_export(command)
             }
             C::PageNumbers | C::Watermark | C::Crop | C::PageSize => self.run_marking(command),
+            C::Bookmark => self.bookmark_dialog(None),
             C::ExtractPictures => self.take_pictures(),
             C::FromPictures => self.pictures_dialog(),
             C::Recognise | C::Reduce | C::Password | C::Compare | C::Batch => {
@@ -414,7 +425,7 @@ impl App {
         }
         self.take_up(tool);
         if tool == Tool::Certify && self.tools.certificate.is_none() {
-            self.jobs.pick(Pick::Certificate);
+            self.look_for_keys();
         }
         if tool == Tool::Image {
             self.jobs.pick(Pick::Picture);
@@ -433,7 +444,7 @@ impl App {
         }
         tab.busy = true;
         if tab.history.is_unsaved() {
-            let password = tab.password.as_deref();
+            let password = tab.password.as_ref();
             if let Err(e) = recovery::keep(&tab.path, tab.history.current(), password) {
                 self.message = format!("× No recovery copy could be written: {e}");
             }
@@ -656,7 +667,11 @@ impl eframe::App for App {
         storage.set_string("recent-on", on.to_string());
         storage.set_string("recent", self.recent.stored());
         let side = if self.side_open { "open" } else { "closed" };
+        let two_up = if self.two_up { "yes" } else { "no" };
+        storage.set_string("two-up", two_up.to_string());
         storage.set_string("side", side.to_string());
+        storage.set_string("time-server", self.time_server.clone());
+        storage.set_string("card-driver", self.keys.places.driver.clone());
         storage.set_string("signer-name", self.signer.name.clone());
         storage.set_string("signer-role", self.signer.role.clone());
     }

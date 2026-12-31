@@ -2,7 +2,8 @@
 
 use lopdf::{Document, dictionary};
 
-use crate::appearance::{Color, fill, helvetica, hex, text_width, win_ansi};
+use crate::appearance::{Color, fill};
+use crate::lettering;
 use crate::markup::as_seen;
 use crate::pdf::{add_resource, draw_on_page, page_id};
 use crate::render::Source;
@@ -64,12 +65,11 @@ pub struct Watermark {
 }
 
 pub fn number(doc: &mut Document, source: &Source, what: &Numbering) -> Result<()> {
-    let font = helvetica(doc);
     for (at, &page) in what.pages.iter().enumerate() {
         let id = page_id(doc, page)?;
         let g = source.geometry(page)?;
-        let words = win_ansi(&what.form.text(what.first + at, what.total))?;
-        let width = text_width(&words) * what.size;
+        let words = lettering::words(&what.form.text(what.first + at, what.total))?;
+        let width = words.width * what.size;
         let x = match what.place.side {
             -1 => MARGIN,
             0 => (g.width - width) / 2.0,
@@ -80,12 +80,13 @@ pub fn number(doc: &mut Document, source: &Source, what: &Numbering) -> Result<(
         } else {
             g.height - MARGIN
         };
+        let font = lettering::font(doc, &words)?;
         let name = add_resource(doc, id, "Font", font.into())?;
         let commands = format!(
             "{}0 g BT /{name} {} Tf 1 0 0 -1 {x} {y} Tm {} Tj ET\n",
             as_seen(g),
             what.size,
-            hex(&words)
+            words.hex()
         );
         draw_on_page(doc, id, commands.into_bytes())?;
     }
@@ -97,10 +98,10 @@ pub fn watermark(doc: &mut Document, source: &Source, what: &Watermark) -> Resul
     if what.text.trim().is_empty() {
         return Err(Error::Refused("Type the words of the watermark first."));
     }
-    let words = win_ansi(what.text.trim())?;
-    let width = text_width(&words) * what.size;
+    let words = lettering::words(what.text.trim())?;
+    let width = words.width * what.size;
     let (sin, cos) = what.angle.to_radians().sin_cos();
-    let font = helvetica(doc);
+    let font = lettering::font(doc, &words)?;
     let see_through = doc.add_object(dictionary! { "Type" => "ExtGState", "ca" => what.opacity });
     for &page in &what.pages {
         let id = page_id(doc, page)?;
@@ -118,7 +119,7 @@ pub fn watermark(doc: &mut Document, source: &Source, what: &Watermark) -> Resul
             -sin,
             -sin,
             -cos,
-            hex(&words)
+            words.hex()
         );
         draw_on_page(doc, id, commands.into_bytes())?;
     }

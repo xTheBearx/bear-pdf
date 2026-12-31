@@ -8,8 +8,11 @@ use egui::{Ui, vec2};
 
 use crate::app::App;
 use crate::clock;
+use crate::dialogs::Dialog;
 use crate::jobs::Pick;
 use crate::panels;
+use crate::sheets::Sheet;
+use crate::tab::Tab;
 use crate::theme::Palette;
 use crate::tools::Tool;
 use crate::typing;
@@ -166,7 +169,7 @@ fn stamp(app: &mut App, page: usize, area: Rect, size: Option<f32>) {
 
 /// How long `points` on the page is in the drawing, in words.
 pub fn length(app: &App, points: f32) -> String {
-    match app.tab().and_then(|t| t.scale.as_ref()) {
+    match app.tab().and_then(Tab::measure) {
         Some((per_unit, unit)) => format!("{:.2} {unit}", points / per_unit),
         None => format!("{:.1} mm on paper", points * 25.4 / 72.0),
     }
@@ -177,10 +180,7 @@ fn measure(app: &mut App, page: usize, from: Point, to: Point) {
     if app.redline.calibrating {
         app.redline.calibrating = false;
         let (known, unit) = (app.redline.known, app.redline.unit.trim().to_string());
-        if let Some(tab) = app.tab_mut() {
-            tab.scale = Some((points / known, unit));
-            app.message = "✓ Scale set".to_string();
-        }
+        set_scale(app, points / known, unit);
         return;
     }
     let label = length(app, points);
@@ -302,11 +302,32 @@ fn revision_panel(app: &mut App, ui: &mut Ui, p: &Palette) {
         ui.add(field.hint_text("What changed").desired_width(f32::INFINITY));
     }
     ui.label(app.tools.tool.hint());
+    let rows = app
+        .tab()
+        .map(|t| t.info.revisions.clone())
+        .unwrap_or_default();
+    let edit = egui::Button::new("Edit the table…");
+    if !rows.is_empty() && ui.add_enabled(app.can_change(), edit).clicked() {
+        app.dialog = Some(Dialog::Form(Sheet::Revisions(rows)));
+    }
+}
+
+/// Keeps the scale in the file where that can be done, and otherwise while it is open.
+fn set_scale(app: &mut App, per_unit: f32, unit: String) {
+    let kept = app.can_change() && app.tab().is_some_and(|t| t.info.signatures.is_empty());
+    if let Some(tab) = app.tab_mut() {
+        tab.scale = (!kept).then(|| (per_unit, unit.clone()));
+    }
+    if kept {
+        app.apply(Edit::SetScale { per_unit, unit });
+    } else {
+        app.message = "✓ Scale set until the file is closed".to_string();
+    }
 }
 
 fn measure_panel(app: &mut App, ui: &mut Ui, p: &Palette) {
     heading(ui, p, "Scale");
-    match app.tab().and_then(|t| t.scale.as_ref()) {
+    match app.tab().and_then(Tab::measure) {
         Some((per_unit, unit)) => ui.label(format!("1 {unit} is {per_unit:.2} pt on the page")),
         None => ui.label("No scale set: lengths are on paper."),
     };

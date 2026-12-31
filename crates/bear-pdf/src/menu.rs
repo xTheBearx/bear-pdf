@@ -62,6 +62,8 @@ const MENUS: [(&str, Entries); 7] = [
             Some(C::LastPage),
             Some(C::GoToPage),
             None,
+            Some(C::TwoPages),
+            Some(C::RotateView),
             Some(C::ToggleSide),
             Some(C::FullScreen),
             None,
@@ -80,6 +82,7 @@ const MENUS: [(&str, Entries); 7] = [
             Some(C::InsertFile),
             Some(C::DeletePages),
             Some(C::Split),
+            Some(C::Bookmark),
             None,
             Some(C::Recognise),
             Some(C::Compare),
@@ -156,6 +159,7 @@ fn checked(app: &App, command: Command) -> bool {
         C::FollowLinks => app.follow_links,
         C::RememberRecent => app.recent.on,
         C::ToggleSide => app.side_open,
+        C::TwoPages => app.two_up,
         _ => false,
     }
 }

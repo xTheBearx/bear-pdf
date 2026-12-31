@@ -1,6 +1,6 @@
 //! Looks for a newer release and installs it, only when the person asks.
 
-mod fetch;
+pub(crate) mod fetch;
 mod install;
 
 pub use install::{Step, start_successor, succeed};

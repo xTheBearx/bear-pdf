@@ -26,9 +26,24 @@ pub fn run(app: &mut App, ctx: &egui::Context, command: Command) -> bool {
         C::GoToPage => app.page_box.focus = true,
         C::ZoomIn | C::ZoomOut | C::ZoomReset | C::FitWidth | C::FitPage => resize(app, command),
         C::FirstPage | C::LastPage | C::NextPage | C::PreviousPage => turn(app, command),
+        C::RotateView | C::TwoPages => arrange(app, command),
         _ => return false,
     }
     true
+}
+
+/// Changes how the pages are laid out to be read, staying on the one being read.
+fn arrange(app: &mut App, command: Command) {
+    if command == Command::TwoPages {
+        app.two_up = !app.two_up;
+    }
+    let Some(tab) = app.tab_mut() else {
+        return;
+    };
+    if command == Command::RotateView {
+        tab.turn = (tab.turn + 1) % 4;
+    }
+    tab.go_to(tab.page);
 }
 
 fn turn(app: &mut App, command: Command) {

@@ -4,6 +4,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use bear_pdf_core::protect;
+use bear_pdf_core::protect::Protection;
 
 use crate::jobs::write_safely;
 
@@ -18,7 +19,7 @@ fn slot(path: &Path) -> Option<PathBuf> {
 }
 
 /// Records the unsaved version of the file at `path`, protected as the file itself is.
-pub fn keep(path: &Path, bytes: &[u8], password: Option<&str>) -> std::io::Result<()> {
+pub fn keep(path: &Path, bytes: &[u8], password: Option<&Protection>) -> std::io::Result<()> {
     let Some(slot) = slot(path) else {
         return Ok(());
     };

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use bear_pdf_core::compare::Change;
 use bear_pdf_core::history::{Bytes, History};
+use bear_pdf_core::protect::Protection;
 
 use crate::doc::DocInfo;
 
@@ -32,19 +33,27 @@ pub struct Tab {
     pub page: usize,
     pub scroll_to: Option<usize>,
     pub fit: Fit,
+    /// Quarter turns clockwise the pages are looked at with. The file is not changed.
+    pub turn: u8,
     /// The pages chosen in the Pages view.
     pub chosen_pages: Vec<usize>,
-    /// The password the file is protected with when saved.
-    pub password: Option<String>,
+    /// How the file is protected when saved.
+    pub password: Option<Protection>,
     /// What differs from the file last compared with.
     pub changes: Option<Vec<Change>>,
     /// The person has agreed to changes that end the signatures' validity.
     pub may_break: bool,
-    /// Points on the page to a unit of the drawing, and the unit, for measuring.
+    /// Points on the page to a unit of the drawing, and the unit, for measuring. Set here
+    /// only where the file cannot keep it.
     pub scale: Option<(f32, String)>,
 }
 
 impl Tab {
+    /// The measuring scale in use.
+    pub fn measure(&self) -> Option<&(f32, String)> {
+        self.scale.as_ref().or(self.info.scale.as_ref())
+    }
+
     pub fn new(id: u64, path: PathBuf, bytes: Bytes, info: DocInfo) -> Self {
         Self {
             id,
@@ -57,6 +66,7 @@ impl Tab {
             page: 0,
             scroll_to: None,
             fit: Fit::Opening,
+            turn: 0,
             chosen_pages: Vec::new(),
             password: None,
             changes: None,

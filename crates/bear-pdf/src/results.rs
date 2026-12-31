@@ -12,6 +12,7 @@ use crate::dialogs::Dialog;
 use crate::doc::DocInfo;
 use crate::jobs::{Done, Pick};
 use crate::recovery;
+use crate::sheets;
 use crate::tab::Tab;
 use crate::tools::Editing;
 
@@ -22,7 +23,11 @@ impl App {
                 path,
                 result,
                 recovered,
-            } => self.opened(path, result, recovered),
+                password,
+            } => self.opened(path, result, recovered, password),
+            done @ (Done::Locked { .. } | Done::Compared { .. } | Done::Batched(_)) => {
+                self.take_file_done(done);
+            }
             Done::Changed {
                 tab,
                 base,
@@ -49,10 +54,14 @@ impl App {
             Done::Picked { what, paths } => self.picked(what, paths),
             Done::SaveAs { tab, path } => {
                 if let (Some(path), Some(t)) = (path, self.tabs.iter().find(|t| t.id == tab)) {
-                    self.jobs.save(tab, path, t.history.current().clone());
+                    let bytes = t.history.current().clone();
+                    self.jobs.save(tab, path, bytes, t.password.clone());
                 }
             }
-            Done::ExportTo { bytes, pages, path } => self.jobs.export(bytes, pages, path),
+            Done::ExportTo { bytes, pages, path } => {
+                let password = self.tab().and_then(|t| t.password.clone());
+                self.jobs.export(bytes, pages, path, password);
+            }
             Done::Exported(result) => self.report(result, "✓ Done", "Not saved"),
             Done::Printed(result) => self.report(result, "✓ Sent to the printer", "Not printed"),
             Done::Found { tab, query, hits } => self.found(tab, query, hits),
@@ -67,6 +76,19 @@ impl App {
         }
     }
 
+    /// What the jobs on whole files finished.
+    fn take_file_done(&mut self, done: Done) {
+        match done {
+            Done::Locked { path, from, wrong } => self.locked.push((path, from, wrong)),
+            Done::Compared { tab, result } => self.compared(tab, result),
+            Done::Batched(report) => {
+                self.message = "✓ Done".to_string();
+                self.dialog = Some(sheets::note("Finished", report));
+            }
+            _ => {}
+        }
+    }
+
     fn report(&mut self, result: Result<(), String>, good: &str, bad: &str) {
         match result {
             Ok(()) => self.message = good.to_string(),
@@ -77,13 +99,21 @@ impl App {
         }
     }
 
-    fn opened(&mut self, path: PathBuf, result: Result<(Bytes, DocInfo), String>, recovered: bool) {
+    fn opened(
+        &mut self,
+        path: PathBuf,
+        result: Result<(Bytes, DocInfo), String>,
+        recovered: bool,
+        password: Option<String>,
+    ) {
         match result {
             Ok((bytes, info)) => {
                 if let Some(index) = self.tabs.iter().position(|t| t.path == path) {
                     // The file is open already. Recovered work takes the place of a tab
                     // with nothing to lose; otherwise the open tab is shown.
-                    if !recovered || self.tabs[index].history.is_unsaved() {
+                    // So does a file unlocked with its password.
+                    let unlocked = password.is_some() && self.tabs[index].info.locked.is_some();
+                    if !(recovered || unlocked) || self.tabs[index].history.is_unsaved() {
                         return self.choose_tab(index);
                     }
                     self.pictures.forget(self.tabs.remove(index).id);
@@ -91,6 +121,7 @@ impl App {
                 }
                 eprintln!("bear-pdf: opened {}", path.display());
                 let mut tab = Tab::new(self.next_tab, path, bytes, info);
+                tab.password = password;
                 if recovered {
                     tab.history.mark_unsaved();
                 }
@@ -160,11 +191,17 @@ impl App {
     }
 
     fn picked(&mut self, what: Pick, paths: Vec<PathBuf>) {
-        if what == Pick::Open {
-            for path in paths {
-                self.jobs.read(path, None);
+        match what {
+            Pick::Open => {
+                for path in paths {
+                    self.jobs.read(path, None);
+                }
+                return;
             }
-            return;
+            Pick::BatchFiles | Pick::Folder | Pick::Compare => {
+                return self.picked_extra(what, paths);
+            }
+            _ => {}
         }
         let Some(path) = paths.first() else {
             return;
@@ -180,7 +217,11 @@ impl App {
                 let at = self.tab().map_or(0, |t| t.page + 1);
                 self.apply(Edit::Insert { data, at });
             }
-            Pick::Open => {}
+            Pick::Certificate => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                self.tools.certificate = Some((name.into_owned(), data));
+            }
+            Pick::Open | Pick::Compare | Pick::BatchFiles | Pick::Folder => {}
         }
     }
 

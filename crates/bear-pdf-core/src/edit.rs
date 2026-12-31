@@ -6,10 +6,13 @@ use lopdf::{Document, ObjectId};
 
 use crate::annotate::{self, Annotation};
 use crate::appearance::{Color, fill, helvetica, hex, win_ansi};
+use crate::certificate::Identity;
+use crate::compress::{self, Level};
+use crate::fields::{self, NewField};
 use crate::geometry::{Point, Rect};
 use crate::pdf::{add_resource, draw_on_page, load, page_id, save};
 use crate::render::Source;
-use crate::{Error, Result, forms, images, merge, pages, redact, textedit};
+use crate::{Error, Result, forms, images, merge, ocr, pages, redact, sign, textedit};
 
 #[derive(Debug, Clone)]
 pub enum Edit {
@@ -47,6 +50,25 @@ pub enum Edit {
         id: ObjectId,
         value: String,
     },
+    AddField {
+        page: usize,
+        area: Rect,
+        field: NewField,
+    },
+    RemoveField {
+        id: ObjectId,
+    },
+    /// Lays the words of pictured pages under them.
+    Recognise,
+    Compress(Level),
+    /// Signs with the certificate file's bytes and its password.
+    Sign {
+        page: usize,
+        area: Rect,
+        certificate: Arc<Vec<u8>>,
+        password: String,
+        reason: String,
+    },
     Rotate {
         pages: Vec<usize>,
         degrees: i64,
@@ -66,7 +88,7 @@ pub enum Edit {
 }
 
 /// The view-to-file mapping as a `cm` command, so that drawing can be done as seen.
-fn as_seen(source: &Source, page: usize) -> Result<String> {
+pub(crate) fn as_seen(source: &Source, page: usize) -> Result<String> {
     let g = source.geometry(page)?;
     let origin = g.to_file(Point::new(0.0, 0.0));
     let right = g.to_file(Point::new(1.0, 0.0));
@@ -162,6 +184,13 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
         } => textedit::replace(doc, source, *page, *glyph, text, *standard_font),
         Edit::Redact { areas } => redact::redact(doc, source, areas),
         Edit::FillField { id, value } => forms::set(doc, *id, value),
+        Edit::AddField { page, area, field } => {
+            fields::add(doc, source.geometry(*page)?, *page, *area, field)
+        }
+        Edit::RemoveField { id } => fields::remove(doc, *id),
+        Edit::Recognise => ocr::recognise(doc, source),
+        // These write the file their own way, in `apply`.
+        Edit::Compress(_) | Edit::Sign { .. } => Ok(()),
         Edit::Rotate { pages, degrees } => pages
             .iter()
             .try_for_each(|&p| pages::rotate(doc, p, *degrees)),
@@ -173,10 +202,30 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
 
 /// The file's bytes after `edit`. The input is left as it was.
 pub fn apply(bytes: &Arc<Vec<u8>>, edit: &Edit) -> Result<Vec<u8>> {
-    let mut doc = load(bytes)?;
-    let source = Source::new(bytes.clone())?;
-    change(&mut doc, &source, edit)?;
-    save(doc)
+    match edit {
+        Edit::Compress(level) => compress::compress(bytes, *level),
+        Edit::Sign {
+            page,
+            area,
+            certificate,
+            password,
+            reason,
+        } => {
+            let identity = Identity::open(certificate, password)?;
+            let place = sign::Place {
+                page: *page,
+                area: *area,
+                reason: reason.clone(),
+            };
+            sign::sign(bytes, &identity, &place)
+        }
+        _ => {
+            let mut doc = load(bytes)?;
+            let source = Source::new(bytes.clone())?;
+            change(&mut doc, &source, edit)?;
+            save(doc)
+        }
+    }
 }
 
 /// A new file holding only the pages `keep`, in that order.

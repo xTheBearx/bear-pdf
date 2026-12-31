@@ -4,7 +4,8 @@
 
 | Task | Files and functions |
 |---|---|
-| Add a way of changing a file | `core/edit.rs` `Edit`, then `apply`; a test in `core/tests/edits.rs` |
+| Add a way of changing a file | `core/edit.rs` `Edit`, then `apply`; a test in `core/tests/` |
+| Passwords, signatures, recognition, size, comparison, batches | `core/protect.rs`, `sign.rs`, `verify.rs`, `ocr.rs`, `compress.rs`, `compare.rs`, `batch.rs`; `app/extras.rs`, `sheets.rs`, `panels.rs` |
 | Add a command, menu entry or key | `app/command.rs`, `app/menu.rs` `MENUS`, `app/app.rs` `run` |
 | Add a tool | `app/tools.rs` `Tool`, `app/canvas.rs` `release`, `app/props.rs` |
 | Change what happens after a background job | `app/jobs.rs` `Done`, `app/results.rs` `take_done` |
@@ -28,18 +29,21 @@
 | `crates/bear-pdf/src/command.rs` | Every command of the program, with its words and keys: menus, buttons and keys all use these. |
 | `crates/bear-pdf/src/dialogs.rs` | The questions and messages that stop the window until they are answered. |
 | `crates/bear-pdf/src/doc.rs` | What the window needs to know about one version of a file, read in the background. |
+| `crates/bear-pdf/src/extras.rs` | Commands for whole files: recognition, size, passwords, comparison and batches. |
 | `crates/bear-pdf/src/icons.rs` | The line icons of the views bar, on the design's 16 by 16 grid. |
 | `crates/bear-pdf/src/jobs.rs` | Runs slow work, file dialogs included, away from the window's thread. |
 | `crates/bear-pdf/src/macos.rs` | Receives the files that Finder asks the running program to open. |
 | `crates/bear-pdf/src/main.rs` | Starts Bear PDF: opens the window and the files named on the command line. |
 | `crates/bear-pdf/src/menu.rs` | The menu bar: every command with its key. |
 | `crates/bear-pdf/src/organize.rs` | The Pages view: all pages side by side, to choose, move and drag. |
+| `crates/bear-pdf/src/panels.rs` | The panels for new form fields, certificate signatures and the results of a comparison. |
 | `crates/bear-pdf/src/print/windows.rs` | Prints on Windows: asks for the printer, then sends each page as a picture. |
 | `crates/bear-pdf/src/print.rs` | Sends a file to a printer. |
 | `crates/bear-pdf/src/props.rs` | The panel at the right: what belongs to the tool in hand, the form or the signature. |
 | `crates/bear-pdf/src/recovery.rs` | Keeps a copy of unsaved work, to be offered back after a crash. |
 | `crates/bear-pdf/src/render_cache.rs` | Draws pages on a thread of its own and keeps the pictures on the graphics card. |
 | `crates/bear-pdf/src/results.rs` | Takes in what the background jobs finished: files read, changes made, things saved. |
+| `crates/bear-pdf/src/sheets.rs` | The dialogs with things to fill in: passwords, file size and batches. |
 | `crates/bear-pdf/src/side.rs` | The panel at the left: page pictures, the table of contents and the notes. |
 | `crates/bear-pdf/src/tab.rs` | One open file: its versions, what has been read from it and where the person is in it. |
 | `crates/bear-pdf/src/theme.rs` | The colours, sizes and fonts of the Bear design, read from `assets/tokens.json`. |
@@ -47,21 +51,32 @@
 | `crates/bear-pdf/src/widgets.rs` | The controls of the Bear design that egui does not have as they are. |
 | `crates/bear-pdf-core/src/annotate.rs` | Adds, lists and removes annotations: highlights, notes, drawings and shapes. |
 | `crates/bear-pdf-core/src/appearance.rs` | Writes PDF drawing commands: colours, the standard font and self-contained drawings. |
+| `crates/bear-pdf-core/src/batch.rs` | One action done to many files, and many files joined into one. |
+| `crates/bear-pdf-core/src/certificate.rs` | A signing certificate with its private key, read from a `.p12` or `.pfx` file. |
+| `crates/bear-pdf-core/src/cms_build.rs` | The detached CMS signature that goes inside a PDF. |
+| `crates/bear-pdf-core/src/compare.rs` | Finds what differs between two files: the words added and removed, and pages whose |
+| `crates/bear-pdf-core/src/compress.rs` | Makes a file smaller: pictures are sampled down and packed harder, and so is the rest. |
 | `crates/bear-pdf-core/src/edit.rs` | The one entry point for changing a file: an [`Edit`] applied to its bytes. |
 | `crates/bear-pdf-core/src/error.rs` | The ways an operation on a PDF can fail, worded for the person using the program. |
+| `crates/bear-pdf-core/src/fields.rs` | Makes new form fields, and takes fields away. |
 | `crates/bear-pdf-core/src/forms.rs` | Lists the fields of a form and fills them in. |
 | `crates/bear-pdf-core/src/geometry.rs` | Where things are on a page: view coordinates and their link to the file's own coordinates. |
 | `crates/bear-pdf-core/src/history.rs` | Holds the versions of an open file for undo, redo and knowing what is unsaved. |
 | `crates/bear-pdf-core/src/images.rs` | Turns pictures into PDF image objects. |
 | `crates/bear-pdf-core/src/lib.rs` | The rules of Bear PDF: reading, drawing and changing PDF files without a window. |
 | `crates/bear-pdf-core/src/merge.rs` | Adds the pages of another file, with their form fields. |
+| `crates/bear-pdf-core/src/ocr.rs` | Reads the words off pages that are pictures, and lays them under the picture as |
 | `crates/bear-pdf-core/src/outline.rs` | Reads a file's table of contents. |
 | `crates/bear-pdf-core/src/pages.rs` | Changes which pages a file has, in what order and how they are turned. |
 | `crates/bear-pdf-core/src/pdf.rs` | Small shared steps on the file's object tree: loading, saving, pages and their entries. |
+| `crates/bear-pdf-core/src/protect.rs` | Passwords: opening a protected file, and protecting one with AES-256. |
 | `crates/bear-pdf-core/src/redact.rs` | Removes what lies under marked areas, for good. |
 | `crates/bear-pdf-core/src/render.rs` | Draws pages into pixels with `hayro`. |
+| `crates/bear-pdf-core/src/sign.rs` | Signs a file with a certificate. The signature is added after the file's own bytes, so |
 | `crates/bear-pdf-core/src/text.rs` | Finds the words on a page and where they are, for search, highlighting and text editing. |
 | `crates/bear-pdf-core/src/textedit.rs` | Changes one run of a page's existing text: the letters written by one text command. |
+| `crates/bear-pdf-core/src/verify.rs` | Checks the signatures of a file: whether what was signed is still as it was. Whether the |
 | `crates/bear-pdf-core/tests/common/mod.rs` | Builds the small files the tests work on. |
 | `crates/bear-pdf-core/tests/edits.rs` | Changes files as the program does and reads the results back. |
+| `crates/bear-pdf-core/tests/features.rs` | Passwords, compression, new fields, comparison, signatures, text recognition and batches. |
 | `tools/code_map.py` | Writes the file list of docs/CODE-MAP.md from each source file's own first sentence. |

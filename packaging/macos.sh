@@ -13,7 +13,7 @@ lipo -create "$x64" "$arm64" -output "$app/MacOS/bear-pdf"
 strip -x "$app/MacOS/bear-pdf"
 cd "$(dirname "$0")/.."
 cp packaging/bear-pdf.icns "$app/Resources/"
-cp assets/fonts/{Inter-LICENSE,JetBrainsMono-OFL}.txt "$app/Resources/"
+cp assets/fonts/{Inter-LICENSE,JetBrainsMono-OFL}.txt assets/ocr/OCR-MODELS.md "$app/Resources/"
 sed "s/@VERSION@/$version/" packaging/Info.plist > "$app/Info.plist"
 plutil -lint "$app/Info.plist"
 # Use "-" for ad hoc signing without an Apple developer account.

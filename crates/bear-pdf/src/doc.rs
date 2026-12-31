@@ -11,6 +11,7 @@ use bear_pdf_core::history::Bytes;
 use bear_pdf_core::outline::{self, Heading};
 use bear_pdf_core::render::Source;
 use bear_pdf_core::text::{self, Line};
+use bear_pdf_core::verify::{self, Signature};
 
 pub struct DocInfo {
     pub source: Arc<Source>,
@@ -18,6 +19,7 @@ pub struct DocInfo {
     pub headings: Vec<Heading>,
     pub notes: Vec<Listed>,
     pub fields: Vec<(usize, Field)>,
+    pub signatures: Vec<Signature>,
     pub version: String,
     /// Why the file cannot be changed, if it cannot.
     pub locked: Option<String>,
@@ -41,8 +43,10 @@ impl DocInfo {
         let pages = source.geometries();
         let mut notes = Vec::new();
         let mut fields = Vec::new();
+        let mut signatures = Vec::new();
         let loaded = bear_pdf_core::load(bytes);
         if let Ok(doc) = &loaded {
+            signatures = verify::signatures(doc, bytes);
             for (page, &g) in pages.iter().enumerate() {
                 notes.extend(annotate::list(doc, g, page));
                 fields.extend(forms::list(doc, g, page).into_iter().map(|f| (page, f)));
@@ -56,6 +60,7 @@ impl DocInfo {
             pages,
             notes,
             fields,
+            signatures,
             lines: RefCell::default(),
         })
     }

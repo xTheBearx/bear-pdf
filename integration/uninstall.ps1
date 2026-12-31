@@ -6,7 +6,7 @@ if (-not $env:LOCALAPPDATA -or -not $env:APPDATA) {
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\Bear PDF'
 # This fails while Bear PDF is running, before anything else is changed.
 foreach ($name in @('bear-pdf.exe', 'uninstall.exe',
-        'Inter-LICENSE.txt', 'JetBrainsMono-OFL.txt')) {
+        'Inter-LICENSE.txt', 'JetBrainsMono-OFL.txt', 'OCR-MODELS.md')) {
     $file = Join-Path $dir $name
     if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
 }

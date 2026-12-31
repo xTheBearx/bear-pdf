@@ -149,8 +149,14 @@ fn text_look(doc: &mut Document, widget: ObjectId, text: &str) -> Result<()> {
         .map_err(|_| Error::Refused("This field has no place on the page."))?;
     let (w, h) = ((x1 - x0).abs(), (y1 - y0).abs());
     let size = (h * 0.65).min(12.0);
+    // A field with an outline of its own keeps it when filled.
+    let outline = if doc.get_dictionary(widget)?.has(b"MK") {
+        format!("q 1 g 0.45 G 1 w 0.5 0.5 {} {} re B Q ", w - 1.0, h - 1.0)
+    } else {
+        String::new()
+    };
     let commands = format!(
-        "/Tx BMC q 1 1 {} {} re W n BT /Helv {size} Tf 0 g 2 {} Td {} Tj ET Q EMC",
+        "{outline}/Tx BMC q 1 1 {} {} re W n BT /Helv {size} Tf 0 g 2 {} Td {} Tj ET Q EMC",
         w - 2.0,
         h - 2.0,
         (h - size) / 2.0 + size * 0.22,

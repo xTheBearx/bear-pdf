@@ -8,6 +8,7 @@ use egui::{Frame, RichText, ScrollArea, Ui};
 use crate::app::App;
 use crate::canvas::NOTE_COLOR;
 use crate::jobs::Pick;
+use crate::panels;
 use crate::theme::Palette;
 use crate::tools::{Tool, View};
 use crate::widgets::{Look, bar_button, heading, option_group};
@@ -151,8 +152,14 @@ fn field_row(app: &mut App, ui: &mut Ui, tab: u64, page: usize, field: &Field) {
     } else {
         &field.name
     };
-    ui.label(format!("{name} · page {}", page + 1));
     let id = field.id;
+    ui.horizontal(|ui| {
+        ui.label(format!("{name} · page {}", page + 1));
+        let cross = egui::Button::new("×").frame(false);
+        if ui.add(cross).on_hover_text("Remove the field").clicked() {
+            app.apply(Edit::RemoveField { id });
+        }
+    });
     match &field.kind {
         Kind::CheckBox | Kind::Radio => {
             let mut on = !field.value.is_empty();
@@ -191,6 +198,9 @@ fn field_row(app: &mut App, ui: &mut Ui, tab: u64, page: usize, field: &Field) {
 }
 
 fn form_view(app: &mut App, ui: &mut Ui, p: &Palette) {
+    if app.tools.tool != Tool::Fill {
+        return panels::new_field(app, ui, p);
+    }
     heading(ui, p, "Form fields");
     let Some(tab) = app.tab() else {
         return;
@@ -206,6 +216,10 @@ fn form_view(app: &mut App, ui: &mut Ui, p: &Palette) {
 }
 
 fn sign_view(app: &mut App, ui: &mut Ui, p: &Palette) {
+    if app.tools.tool == Tool::Certify {
+        return panels::certificate(app, ui, p);
+    }
+    panels::signatures(app, ui, p);
     heading(ui, p, "Signature");
     ui.label(Tool::Signature.hint());
     let chosen = app.tools.signature.is_some();
@@ -219,7 +233,8 @@ fn sign_view(app: &mut App, ui: &mut Ui, p: &Palette) {
     }
     ui.add_space(12.0);
     ui.weak(
-        "This places a picture of a signature. It is not a certificate-based digital signature.",
+        "This places a picture of a signature. To sign with a certificate, use Sign with \
+         certificate.",
     );
 }
 

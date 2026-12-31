@@ -31,6 +31,11 @@ pub enum Command {
     MoveEarlier,
     MoveLater,
     InsertFile,
+    Recognise,
+    Reduce,
+    Password,
+    Compare,
+    Batch,
     Theme(egui::ThemePreference),
     Keys,
     About,
@@ -120,6 +125,11 @@ impl Command {
             Command::MoveEarlier => "Move page earlier",
             Command::MoveLater => "Move page later",
             Command::InsertFile => "Insert file…",
+            Command::Recognise => "Recognise text (OCR)",
+            Command::Reduce => "Reduce file size…",
+            Command::Password => "Password…",
+            Command::Compare => "Compare with…",
+            Command::Batch => "Do to many files…",
             _ => "",
         }
     }

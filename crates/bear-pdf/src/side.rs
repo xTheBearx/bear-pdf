@@ -5,6 +5,7 @@ use egui::{Frame, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2};
 use bear_pdf_core::edit::Edit;
 
 use crate::app::{App, SideTab};
+use crate::panels;
 use crate::render_cache::Key;
 use crate::widgets::underlined;
 
@@ -137,6 +138,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 (SideTab::Pages, "PAGES"),
                 (SideTab::Contents, "CONTENTS"),
                 (SideTab::Notes, "NOTES"),
+                (SideTab::Changes, "CHANGES"),
             ] {
                 let text = RichText::new(words).small().extra_letter_spacing(1.0);
                 if underlined(ui, &p, text, app.side_tab == which, 22.0).clicked() {
@@ -151,6 +153,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 SideTab::Pages => pages(app, ui),
                 SideTab::Contents => contents(app, ui),
                 SideTab::Notes => notes(app, ui),
+                SideTab::Changes => panels::changes(app, ui),
             });
     });
 }

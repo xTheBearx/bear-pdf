@@ -4,7 +4,8 @@ use bear_pdf_core::compare::Kind;
 use bear_pdf_core::edit::Edit;
 use bear_pdf_core::fields::{NewField, NewKind};
 use bear_pdf_core::geometry::Rect;
-use bear_pdf_core::verify::State;
+use bear_pdf_core::trust::Trust;
+use bear_pdf_core::verify::{Signature, State};
 use egui::{RichText, TextEdit, Ui};
 
 use crate::app::App;
@@ -12,6 +13,7 @@ use crate::clock;
 use crate::jobs::Pick;
 use crate::redline;
 use crate::theme::Palette;
+use crate::timeserver;
 use crate::tools::Tool;
 use crate::widgets::{Look, bar_button, heading};
 
@@ -68,6 +70,12 @@ pub fn certificate(app: &mut App, ui: &mut Ui, p: &Palette) {
     ui.label("Reason (optional)");
     ui.add(TextEdit::singleline(&mut app.tools.reason).desired_width(f32::INFINITY));
     redline::size_choice(app, ui);
+    ui.label("Time server (optional)");
+    let server = TextEdit::singleline(&mut app.time_server).hint_text("None: nothing is sent");
+    ui.add(server.desired_width(f32::INFINITY));
+    if !app.time_server.trim().is_empty() {
+        ui.weak("Signing sends this server a fingerprint of the signature, not the file.");
+    }
     ui.add_space(12.0);
     ui.weak("Sign last: any later change makes the signature invalid. Then save the file.");
 }
@@ -94,7 +102,28 @@ pub fn place_signature(app: &mut App, page: usize, area: Rect, size: Option<f32>
             .then(|| app.tools.signature.clone())
             .flatten(),
         size,
+        stamper: timeserver::stamper(&app.time_server),
     });
+}
+
+/// Whether the signer is to be believed, and the time stamp if there is one.
+fn believed(ui: &mut Ui, p: &Palette, signature: &Signature) {
+    match signature.trust {
+        Some(Trust::Trusted) => {
+            ui.label("✓ Certificate from a trusted authority");
+        }
+        Some(Trust::Untrusted(why)) => {
+            ui.label(RichText::new(format!("⚠ {why}")).color(p.warn));
+        }
+        None => {}
+    }
+    let Some(stamp) = &signature.stamp else {
+        return;
+    };
+    ui.label(format!("Stamped {} by {}", stamp.when, stamp.by));
+    if stamp.trust != Trust::Trusted {
+        ui.label(RichText::new("⚠ The time server is not a trusted one").color(p.warn));
+    }
 }
 
 /// The signatures the file carries and whether each still holds.
@@ -115,8 +144,9 @@ pub fn signatures(app: &mut App, ui: &mut Ui, p: &Palette) {
         };
         ui.label(&signature.signer);
         ui.label(RichText::new(words).color(color));
+        believed(ui, p, signature);
     }
-    ui.weak("Whether the signer's certificate is to be trusted is not checked.");
+    ui.weak("Whether a certificate has since been withdrawn is not checked.");
     ui.add_space(12.0);
 }
 

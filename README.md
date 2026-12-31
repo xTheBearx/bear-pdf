@@ -30,7 +30,8 @@ A PDF viewer and editor for Linux, Windows and macOS.
 - Undo and redo, recovery of unsaved work, dark and light themes.
 
 Everything runs on your computer; no file is sent anywhere. The program connects to GitHub only
-when you choose **Help → Check for updates**. Press F1 for [help](docs/HELP.md).
+when you choose **Help → Check for updates**, and to a time server only when you sign with one
+typed in. Press F1 for [help](docs/HELP.md).
 
 ## Harmful files
 
@@ -86,8 +87,12 @@ See [DEVELOPMENT.md](DEVELOPMENT.md).
   one does. If you opened a limited file without its second password, saving it keeps the limits
   under a new one that nobody has. A file that opens without a password but limits changes is
   read only until you give its owner password under **Document → Password**.
-- Certificate signatures use RSA or P-256 keys. The program does not check whether a
-  signer's certificate is to be trusted, and adds no timestamp from a time server.
+- Certificate signatures are made with RSA or P-256 keys. A signer is trusted only through an
+  authority your computer trusts; whether a certificate has since been withdrawn is not
+  checked. Authorities that only some PDF readers list are not known here, and Windows adds
+  some of its own only once another program has needed them.
+- A time stamp is added only if you type a time server's address when signing. That server
+  receives a fingerprint of the signature, never the file.
 - Text recognition reads printed English and other Latin-alphabet text, with some mistakes,
   most often in small or faint print. Pages that already have text are left as they are.
 - A stamp records who says they signed; only a certificate signature can show it.

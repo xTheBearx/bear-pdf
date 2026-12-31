@@ -15,6 +15,7 @@ use crate::pdf::{add_resource, draw_on_page, load, page_id, save};
 use crate::render::Source;
 use crate::revisions::{self, Row};
 use crate::stamping::{Numbering, Watermark};
+use crate::timestamp::Stamper;
 use crate::{
     Error, Result, Step, details, forms, images, lettering, markup, merge, ocr, outline, pages,
     paging, redact, scale, sign, stamping, textedit,
@@ -116,6 +117,7 @@ pub enum Edit {
         time: String,
         picture: Option<Arc<Vec<u8>>>,
         size: Option<f32>,
+        stamper: Option<Stamper>,
     },
     Rotate {
         pages: Vec<usize>,
@@ -348,6 +350,7 @@ pub fn apply_watched(bytes: &Arc<Vec<u8>>, edit: &Edit, step: Step) -> Result<Ve
             time,
             picture,
             size,
+            stamper,
         } => {
             let identity = Identity::open(certificate, password)?;
             let place = sign::Place {
@@ -358,6 +361,7 @@ pub fn apply_watched(bytes: &Arc<Vec<u8>>, edit: &Edit, step: Step) -> Result<Ve
                 time: time.clone(),
                 picture: picture.clone(),
                 size: *size,
+                stamper: stamper.clone(),
             };
             sign::sign(bytes, &identity, &place)
         }

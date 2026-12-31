@@ -12,6 +12,7 @@ use x509_cert::attr::Attribute;
 use x509_cert::spki::AlgorithmIdentifierOwned;
 
 use crate::certificate::Identity;
+use crate::timestamp::{self, Stamper};
 use crate::{Error, Result};
 
 pub const DATA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.7.1");
@@ -71,9 +72,17 @@ fn signer(identity: &Identity, content: &[u8]) -> Result<SignerInfo> {
     })
 }
 
+const TIME_STAMP: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.16.2.14");
+
 /// The DER of a signature over `content`, which is not itself included.
-pub fn detached(identity: &Identity, content: &[u8]) -> Result<Vec<u8>> {
-    let signer = signer(identity, content)?;
+pub fn detached(identity: &Identity, content: &[u8], stamper: Option<&Stamper>) -> Result<Vec<u8>> {
+    let mut signer = signer(identity, content)?;
+    if let Some(stamper) = stamper {
+        let token = timestamp::fetch(stamper, signer.signature.as_bytes())?;
+        let token = Any::from_der(&token).map_err(failed)?;
+        let stamped = vec![attribute(TIME_STAMP, token)?];
+        signer.unsigned_attrs = Some(SetOfVec::try_from(stamped).map_err(failed)?);
+    }
     let certificates = identity
         .chain
         .iter()

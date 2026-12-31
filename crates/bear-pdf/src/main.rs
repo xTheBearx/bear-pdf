@@ -47,6 +47,7 @@ mod splitting;
 mod start;
 mod tab;
 mod theme;
+mod timeserver;
 mod toolbar;
 mod toolicons;
 mod tools;

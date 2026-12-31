@@ -45,6 +45,8 @@ pub mod split;
 pub mod stamping;
 pub mod text;
 pub mod textedit;
+pub mod timestamp;
+pub mod trust;
 pub mod verify;
 
 /// Told how much of a long job is done; answering `false` stops it.

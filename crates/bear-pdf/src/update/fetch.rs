@@ -39,7 +39,7 @@ fn allowed(url: &str) -> bool {
 
 /// Windows and macOS bring their own TLS; elsewhere it is part of the program. Both trust
 /// the certificates the system trusts.
-fn tls() -> TlsConfig {
+pub(crate) fn tls() -> TlsConfig {
     let builder = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier);
     #[cfg(any(windows, target_os = "macos"))]
     let builder = builder.provider(ureq::tls::TlsProvider::NativeTls);

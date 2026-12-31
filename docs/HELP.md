@@ -99,6 +99,10 @@ the file is not searched for the same words.
 - **Sign** view: place a picture of your signature, or sign with a certificate.
 - A stamp says who signed; only a certificate signature can show it. Stamp before you sign with a
   certificate. Changing a signed file makes its signatures invalid, and Bear PDF asks first.
+- The Sign view says whether each signer's certificate comes from an authority your computer
+  trusts. Whether a certificate has since been withdrawn is not checked.
+- To have a signature stamped with the time, type a time server's address under **Time server**.
+  It receives a fingerprint of the signature, not the file. Left empty, nothing is sent.
 
 ## Scans
 

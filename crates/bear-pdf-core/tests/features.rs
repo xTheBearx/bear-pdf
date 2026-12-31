@@ -14,11 +14,13 @@ use bear_pdf_core::geometry::{Point, Rect};
 use bear_pdf_core::protect::{self, Protection, Right};
 use bear_pdf_core::revisions::Row;
 use bear_pdf_core::stamping::{self, Numbering, Watermark};
+use bear_pdf_core::trust::Trust;
 use bear_pdf_core::verify::{self, State};
 use bear_pdf_core::{Error, load};
 use bear_pdf_core::{details, export, outline, pictures, publish};
 use bear_pdf_core::{revisions, scale};
 use common::{Bytes, file, holds, source, words};
+use der::Decode;
 
 fn done(bytes: &Bytes, edit: Edit) -> Bytes {
     Arc::new(edit::apply(bytes, &edit).unwrap())
@@ -150,6 +152,7 @@ fn signed(bytes: &Bytes, certificate: &[u8]) -> Bytes {
     let edit = Edit::Sign {
         page: 0,
         area: AREA,
+        stamper: None,
         certificate: Arc::new(certificate.to_vec()),
         password: "test-only".into(),
         reason: "Approved".into(),
@@ -188,6 +191,7 @@ fn signatures_hold_until_the_file_is_changed() {
     let wrong = Edit::Sign {
         page: 0,
         area: AREA,
+        stamper: None,
         certificate: Arc::new(include_bytes!("data/rsa.p12").to_vec()),
         password: "no".into(),
         reason: String::new(),
@@ -502,4 +506,16 @@ fn other_scripts_are_written_and_read_back() {
     let kept = fonts.filter(|o| o.as_dict().is_ok_and(|d| d.has(b"BearFont")));
     assert_eq!(kept.count(), 1);
     assert!(!bear_pdf_core::writable("中文"));
+}
+
+#[test]
+fn a_signer_is_trusted_only_through_a_trusted_authority() {
+    let signed = signed(&file(&["Contract"]), include_bytes!("data/issued.p12"));
+    let ca = x509_cert::Certificate::from_der(include_bytes!("data/ca.der")).unwrap();
+    let doc = load(&signed).unwrap();
+    let trusted = verify::signatures_trusting(&doc, &signed, &[ca]);
+    assert_eq!(trusted[0].trust, Some(Trust::Trusted));
+    let unknown = verify::signatures_trusting(&doc, &signed, &[]);
+    assert!(matches!(unknown[0].trust, Some(Trust::Untrusted(_))));
+    assert_eq!(unknown[0].state, State::Intact);
 }

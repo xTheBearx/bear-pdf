@@ -21,9 +21,13 @@ x509-cert = "0.3"
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 sha2 = { version = "0.11", features = ["oid"] }
 p256 = "0.14.0"
+p384 = "0.14"
+rustls-native-certs = "0.8"
 rand = "0.10"
 rten = "0.28"
 rten-imageproc = "0.28"
 
 [dev-dependencies]
+der = "0.8"
+x509-cert = "0.3"
 lopdf = "0.48"

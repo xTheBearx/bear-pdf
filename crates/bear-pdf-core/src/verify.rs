@@ -1,5 +1,5 @@
-//! Checks the signatures of a file: whether what was signed is still as it was. Whether the
-//! signer's certificate is to be trusted is not judged.
+//! Checks the signatures of a file: whether what was signed is still as it was, who signed
+//! it, and whether that certificate leads to an authority the computer trusts.
 
 use cms::cert::CertificateChoices;
 use cms::content_info::ContentInfo;
@@ -7,15 +7,15 @@ use cms::signed_data::{SignedData, SignerInfo};
 use der::asn1::ObjectIdentifier;
 use der::{Decode, Encode};
 use lopdf::{Dictionary, Document, Object};
-use rsa::pkcs1v15;
-use rsa::pkcs8::DecodePublicKey;
-use rsa::signature::Verifier;
-use sha2::{Digest, Sha256, Sha384, Sha512};
 use x509_cert::Certificate;
 
 use crate::certificate::common_name;
 use crate::cms_build::MESSAGE_DIGEST;
 use crate::pdf::resolve;
+use crate::timestamp::{self, TimeStamp};
+use crate::trust::{self, Hash, Purpose, Trust};
+
+const TIME_STAMP: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.16.2.14");
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum State {
@@ -34,6 +34,9 @@ pub struct Signature {
     pub signer: String,
     pub when: String,
     pub state: State,
+    /// Whether the signer is to be believed; none where the signature cannot be checked.
+    pub trust: Option<Trust>,
+    pub stamp: Option<TimeStamp>,
 }
 
 /// The first DER value of `bytes`, without the padding after it.
@@ -50,63 +53,68 @@ fn trimmed(bytes: &[u8]) -> Option<&[u8]> {
     bytes.get(..total)
 }
 
-fn digest(oid: ObjectIdentifier, data: &[u8]) -> Option<Vec<u8>> {
-    Some(match oid.to_string().as_str() {
-        "2.16.840.1.101.3.4.2.1" => Sha256::digest(data).to_vec(),
-        "2.16.840.1.101.3.4.2.2" => Sha384::digest(data).to_vec(),
-        "2.16.840.1.101.3.4.2.3" => Sha512::digest(data).to_vec(),
-        _ => return None,
-    })
+/// What a signature's container shows of who signed and when.
+struct Checked {
+    signer: String,
+    holds: bool,
+    trust: Trust,
+    stamp: Option<TimeStamp>,
 }
 
-/// Whether `signature` over `message` was made with the certificate's key.
-fn made_by(certificate: &Certificate, signer: &SignerInfo, message: &[u8]) -> Option<bool> {
-    let key = certificate.tbs_certificate().subject_public_key_info();
-    let key = key.to_der().ok()?;
-    let signature = signer.signature.as_bytes();
-    let hash = signer.digest_alg.oid.to_string();
-    if let Ok(key) = rsa::PublicKey::from_public_key_der(&key) {
-        let signature = pkcs1v15::Signature::try_from(signature).ok()?;
-        return Some(match hash.as_str() {
-            "2.16.840.1.101.3.4.2.1" => pkcs1v15::VerifyingKey::<Sha256>::new(key)
-                .verify(message, &signature)
-                .is_ok(),
-            "2.16.840.1.101.3.4.2.2" => pkcs1v15::VerifyingKey::<Sha384>::new(key)
-                .verify(message, &signature)
-                .is_ok(),
-            "2.16.840.1.101.3.4.2.3" => pkcs1v15::VerifyingKey::<Sha512>::new(key)
-                .verify(message, &signature)
-                .is_ok(),
-            _ => return None,
-        });
-    }
-    let key = p256::ecdsa::VerifyingKey::from_public_key_der(&key).ok()?;
-    let signature = p256::ecdsa::DerSignature::try_from(signature).ok()?;
-    (hash == "2.16.840.1.101.3.4.2.1").then(|| key.verify(message, &signature).is_ok())
+/// The time stamp on a signature, if it has one that holds.
+fn stamp_of(signer: &SignerInfo, roots: &[Certificate]) -> Option<TimeStamp> {
+    let attributes = signer.unsigned_attrs.as_ref()?;
+    let token = attributes.iter().find(|a| a.oid == TIME_STAMP)?;
+    let token = token.values.iter().next()?.to_der().ok()?;
+    timestamp::read(&token, signer.signature.as_bytes(), roots)
 }
 
-/// The signer's name, and whether the signature holds over `content`.
-fn check(container: &[u8], content: &[u8]) -> Option<(String, bool)> {
+/// Who signed `content`, whether the signature holds over it, and how far to believe it.
+fn check(container: &[u8], content: &[u8], roots: &[Certificate]) -> Option<Checked> {
     let info = ContentInfo::from_der(trimmed(container)?).ok()?;
     let data: SignedData = info.content.decode_as().ok()?;
     let signer = data.signer_infos.0.iter().next()?;
-    let certificates = data.certificates.as_ref()?;
     let attributes = signer.signed_attrs.as_ref()?;
     let claimed = attributes.iter().find(|a| a.oid == MESSAGE_DIGEST)?;
     let claimed = claimed.values.iter().next()?.value();
-    let same = digest(signer.digest_alg.oid, content)? == claimed;
+    let hash = Hash::named(signer.digest_alg.oid)?;
+    let same = hash.of(content) == claimed;
     let message = attributes.to_der().ok()?;
-    let mut name = None;
-    for choice in certificates.0.iter() {
-        let CertificateChoices::Certificate(certificate) = choice else {
-            continue;
-        };
-        if made_by(certificate, signer, &message)? {
-            return Some((common_name(certificate), same));
-        }
-        name.get_or_insert_with(|| common_name(certificate));
-    }
-    Some((name?, false))
+    let all: Vec<Certificate> = data
+        .certificates
+        .as_ref()?
+        .0
+        .iter()
+        .filter_map(|choice| match choice {
+            CertificateChoices::Certificate(certificate) => Some(certificate.clone()),
+            _ => None,
+        })
+        .collect();
+    let signature = signer.signature.as_bytes();
+    let mut checked = false;
+    let made = all.iter().find(|c| {
+        let answer = trust::made_by(c, hash, &message, signature);
+        checked |= answer.is_some();
+        answer == Some(true)
+    });
+    let Some(certificate) = made else {
+        return all.first().filter(|_| checked).map(|c| Checked {
+            signer: common_name(c),
+            holds: false,
+            trust: Trust::Untrusted("The signature does not hold"),
+            stamp: None,
+        });
+    };
+    let stamp = stamp_of(signer, roots);
+    // A trusted stamp says when it was signed; without one, it must hold today.
+    let at = stamp.as_ref().filter(|s| s.trust == Trust::Trusted);
+    let at = at.map_or_else(trust::now, |s| s.seconds);
+    Some(Checked {
+        signer: common_name(certificate),
+        holds: same,
+        trust: trust::judge(certificate, &all, roots, at, Purpose::Document),
+        stamp,
+    })
 }
 
 /// Whether the unsigned gap holds the signature and nothing else. Anything more in it could
@@ -148,7 +156,7 @@ fn covered(doc: &Document, sig: &Dictionary, file: &[u8]) -> Option<(Vec<u8>, bo
     Some((out, rest.iter().all(u8::is_ascii_whitespace)))
 }
 
-fn read(doc: &Document, sig: &Dictionary, file: &[u8]) -> Signature {
+fn read(doc: &Document, sig: &Dictionary, file: &[u8], roots: &[Certificate]) -> Signature {
     let text = |key: &[u8]| {
         let value = sig.get(key).ok();
         value
@@ -159,31 +167,50 @@ fn read(doc: &Document, sig: &Dictionary, file: &[u8]) -> Signature {
     let misplaced = signed.is_none();
     let checked = signed.and_then(|(content, whole)| {
         let container = sig.get(b"Contents").and_then(Object::as_str).ok()?;
-        let (signer, holds) = check(container, &content)?;
-        Some((signer, holds, whole))
+        Some((check(container, &content, roots)?, whole))
     });
-    let (signer, state) = match checked {
-        Some((signer, false, _)) => (signer, State::Broken),
-        Some((signer, true, true)) => (signer, State::Intact),
-        Some((signer, true, false)) => (signer, State::AddedTo),
-        None if misplaced => (text(b"Name"), State::Broken),
-        None => (text(b"Name"), State::Unknown),
+    let (signer, state, trust, stamp) = match checked {
+        Some((found, whole)) => {
+            let state = match (found.holds, whole) {
+                (false, _) => State::Broken,
+                (true, true) => State::Intact,
+                (true, false) => State::AddedTo,
+            };
+            (found.signer, state, Some(found.trust), found.stamp)
+        }
+        None if misplaced => (text(b"Name"), State::Broken, None, None),
+        None => (text(b"Name"), State::Unknown, None, None),
     };
     Signature {
         signer,
         when: text(b"M"),
         state,
+        // A broken signature vouches for nothing, whoever's certificate it carries.
+        trust: trust.filter(|_| state != State::Broken),
+        stamp: stamp.filter(|_| state != State::Broken),
     }
 }
 
 /// Every signature of the file, in no particular order.
 pub fn signatures(doc: &Document, file: &[u8]) -> Vec<Signature> {
+    let mut held = signed(doc).peekable();
+    if held.peek().is_none() {
+        return Vec::new();
+    }
+    let roots = trust::system_roots();
+    held.map(|sig| read(doc, sig, file, roots)).collect()
+}
+
+/// As [`signatures`], trusting `roots` in place of the computer's own authorities.
+pub fn signatures_trusting(doc: &Document, file: &[u8], roots: &[Certificate]) -> Vec<Signature> {
+    signed(doc).map(|sig| read(doc, sig, file, roots)).collect()
+}
+
+fn signed(doc: &Document) -> impl Iterator<Item = &Dictionary> {
     doc.objects
         .values()
         .filter_map(|o| o.as_dict().ok())
         .filter(|d| d.has(b"ByteRange") && d.has(b"Contents"))
-        .map(|sig| read(doc, sig, file))
-        .collect()
 }
 
 #[cfg(test)]

@@ -69,6 +69,8 @@ pub struct App {
     /// The pictures chosen to make a file from.
     pub from_pictures: Vec<PathBuf>,
     pub signer: Signer,
+    /// The address that stamps certificate signatures with the time; empty for none.
+    pub time_server: String,
     pub redline: Redline,
     pub help: Help,
     pub updates: Option<Updates>,
@@ -118,6 +120,7 @@ impl App {
             locked: Vec::new(),
             batch: BatchForm::default(),
             from_pictures: Vec::new(),
+            time_server: stored("time-server").unwrap_or_default(),
             signer: Signer {
                 name: stored("signer-name").unwrap_or_default(),
                 role: stored("signer-role").unwrap_or_default(),
@@ -663,6 +666,7 @@ impl eframe::App for App {
         let two_up = if self.two_up { "yes" } else { "no" };
         storage.set_string("two-up", two_up.to_string());
         storage.set_string("side", side.to_string());
+        storage.set_string("time-server", self.time_server.clone());
         storage.set_string("signer-name", self.signer.name.clone());
         storage.set_string("signer-role", self.signer.role.clone());
     }

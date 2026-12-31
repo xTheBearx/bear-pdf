@@ -73,6 +73,7 @@
 | `crates/bear-pdf/src/start.rs` | What the window shows with no file open: the recent files, then what can be begun. |
 | `crates/bear-pdf/src/tab.rs` | One open file: its versions, what has been read from it and where the person is in it. |
 | `crates/bear-pdf/src/theme.rs` | The colours, sizes and fonts of the Bear design, read from `assets/tokens.json`. |
+| `crates/bear-pdf/src/timeserver.rs` | Asks a time server to stamp a signature. This is done only when an address has been |
 | `crates/bear-pdf/src/toolbar.rs` | The buttons of the page bar: an icon over its name, with like tools in one drop-down. |
 | `crates/bear-pdf/src/toolicons.rs` | The line icons of the page bar's buttons, on the design's 16 by 16 grid. |
 | `crates/bear-pdf/src/tools.rs` | The views, the tools and what the tool in hand is in the middle of. |
@@ -125,7 +126,9 @@
 | `crates/bear-pdf-core/src/stamping.rs` | Page numbers and watermarks, drawn into the pages. |
 | `crates/bear-pdf-core/src/text.rs` | Finds the words on a page and where they are, for search, highlighting and text editing. |
 | `crates/bear-pdf-core/src/textedit.rs` | Changes one run of a page's existing text: the letters written by one text command. |
-| `crates/bear-pdf-core/src/verify.rs` | Checks the signatures of a file: whether what was signed is still as it was. Whether the |
+| `crates/bear-pdf-core/src/timestamp.rs` | Time stamps (RFC 3161): a time server's signed word that a signature existed at a time. |
+| `crates/bear-pdf-core/src/trust.rs` | Whether a signer's certificate leads to an authority this computer trusts. Whether a |
+| `crates/bear-pdf-core/src/verify.rs` | Checks the signatures of a file: whether what was signed is still as it was, who signed |
 | `crates/bear-pdf-core/tests/common/mod.rs` | Builds the small files the tests work on. |
 | `crates/bear-pdf-core/tests/edits.rs` | Changes files as the program does and reads the results back. |
 | `crates/bear-pdf-core/tests/features.rs` | Passwords, compression, new fields, comparison, signatures, text recognition and batches. |

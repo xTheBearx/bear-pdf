@@ -13,6 +13,7 @@ use crate::geometry::{PageGeometry, Point, Rect};
 use crate::lettering;
 use crate::pdf::{array_at, dict_at, load, page_id};
 use crate::render::Source;
+use crate::timestamp::Stamper;
 use crate::{Error, Result, cms_build, images, markup};
 
 /// Room for the signature, in bytes.
@@ -122,12 +123,12 @@ fn appearance(
     ))
 }
 
-fn signature_dictionary(name: &str, reason: &str) -> Dictionary {
+fn signature_dictionary(name: &str, reason: &str, room: usize) -> Dictionary {
     let [y, mo, d, h, mi, s] = now();
     let mut dict = dictionary! {
         "Type" => "Sig", "Filter" => "Adobe.PPKLite", "SubFilter" => "adbe.pkcs7.detached",
         "ByteRange" => vec![0.into(), HOLE.into(), HOLE.into(), HOLE.into()],
-        "Contents" => Object::String(vec![0; ROOM], StringFormat::Hexadecimal),
+        "Contents" => Object::String(vec![0; room], StringFormat::Hexadecimal),
         "Name" => lopdf::text_string(name),
         "M" => Object::string_literal(format!("D:{y:04}{mo:02}{d:02}{h:02}{mi:02}{s:02}Z")),
     };
@@ -150,6 +151,15 @@ pub struct Place {
     pub picture: Option<std::sync::Arc<Vec<u8>>>,
     /// The size of the lettering, or nothing to fill `area`.
     pub size: Option<f32>,
+    /// Asks a time server to stamp the signature, if one is set.
+    pub stamper: Option<Stamper>,
+}
+
+impl Place {
+    /// The space left in the file for the signature.
+    fn room(&self) -> usize {
+        ROOM * if self.stamper.is_some() { 3 } else { 1 }
+    }
 }
 
 /// Adds the signature's objects, with holes for what depends on the finished file.
@@ -185,7 +195,7 @@ fn prepare(
     }
     let picture = place.picture.as_ref().map(|p| p.as_slice());
     let (look, area, size) = appearance(doc, g, place.area, &lines, picture, place.size)?;
-    let value = doc.add_object(signature_dictionary(&name, &place.reason));
+    let value = doc.add_object(signature_dictionary(&name, &place.reason, place.room()));
     let widget = doc.add_object(dictionary! {
         "Type" => "Annot", "Subtype" => "Widget", "FT" => "Sig",
         "T" => Object::string_literal(format!("Signature{}", count + 1)),
@@ -214,8 +224,8 @@ fn find(haystack: &[u8], needle: &[u8], from: usize) -> Result<usize> {
 }
 
 /// Writes the signed range and then the signature into the holes left for them.
-fn fill(out: &mut [u8], after: usize, identity: &Identity) -> Result<()> {
-    let zeros = vec![b'0'; ROOM * 2];
+fn fill(out: &mut [u8], after: usize, identity: &Identity, place: &Place) -> Result<()> {
+    let zeros = vec![b'0'; place.room() * 2];
     let start = find(out, &zeros, after)? - 1;
     let end = start + zeros.len() + 2;
     let at = find(out, b"/ByteRange", after)?;
@@ -229,8 +239,8 @@ fn fill(out: &mut [u8], after: usize, identity: &Identity) -> Result<()> {
     out[open + 1..close].copy_from_slice(format!("{range:<room$}").as_bytes());
     let mut content = out[..start].to_vec();
     content.extend_from_slice(&out[end..]);
-    let signature = cms_build::detached(identity, &content)?;
-    if signature.len() > ROOM {
+    let signature = cms_build::detached(identity, &content, place.stamper.as_ref())?;
+    if signature.len() > place.room() {
         return Err(Error::Refused("The certificate chain is too long to fit."));
     }
     let digits: String = signature.iter().map(|b| format!("{b:02X}")).collect();
@@ -246,6 +256,6 @@ pub fn sign(bytes: &[u8], identity: &Identity, place: &Place) -> Result<Vec<u8>>
     prepare(&mut update, g, identity, place)?;
     let mut out = Vec::new();
     update.save_to(&mut out)?;
-    fill(&mut out, bytes.len(), identity)?;
+    fill(&mut out, bytes.len(), identity, place)?;
     Ok(out)
 }

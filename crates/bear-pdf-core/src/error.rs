@@ -13,6 +13,8 @@ pub enum Error {
     LastPage,
     #[error("The letters {0} cannot be written with this font.")]
     Letters(String),
+    #[error("The time server did not stamp the signature: {0}.")]
+    TimeServer(String),
     #[error("This text cannot be changed: {0}.")]
     NotEditable(&'static str),
     #[error("{0}")]

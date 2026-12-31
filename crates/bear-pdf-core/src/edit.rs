@@ -16,8 +16,8 @@ use crate::render::Source;
 use crate::revisions::{self, Row};
 use crate::stamping::{Numbering, Watermark};
 use crate::{
-    Error, Result, Step, details, forms, images, markup, merge, ocr, pages, paging, redact, sign,
-    stamping, textedit,
+    Error, Result, Step, details, forms, images, markup, merge, ocr, outline, pages, paging,
+    redact, sign, stamping, textedit,
 };
 
 #[derive(Debug, Clone)]
@@ -128,6 +128,19 @@ pub enum Edit {
     },
     /// Takes out the title, author, dates and other details.
     RemoveDetails,
+    /// Adds a bookmark to a page at the end of the table of contents.
+    AddBookmark {
+        page: usize,
+        title: String,
+    },
+    RenameBookmark {
+        id: ObjectId,
+        title: String,
+    },
+    /// Removes a bookmark and those under it.
+    RemoveBookmark {
+        id: ObjectId,
+    },
     PageNumbers(Numbering),
     Watermark(Watermark),
     /// Hides margins of pages: left, top, right and bottom as seen, in points.
@@ -263,7 +276,10 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Resul
         Edit::RemoveField { id } => fields::remove(doc, *id),
         Edit::Recognise => ocr::recognise(doc, source, step),
         Edit::RemoveDetails => details::remove(doc),
-        Edit::PageNumbers(_)
+        Edit::AddBookmark { .. }
+        | Edit::RenameBookmark { .. }
+        | Edit::RemoveBookmark { .. }
+        | Edit::PageNumbers(_)
         | Edit::Watermark(_)
         | Edit::Crop { .. }
         | Edit::PageSize { .. }
@@ -281,9 +297,12 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Resul
     }
 }
 
-/// Numbers, watermarks, cropping and paper size.
+/// Bookmarks, numbers, watermarks, cropping and paper size.
 fn lay_out(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
     match edit {
+        Edit::AddBookmark { page, title } => outline::add(doc, *page, title),
+        Edit::RenameBookmark { id, title } => outline::rename(doc, *id, title),
+        Edit::RemoveBookmark { id } => outline::remove(doc, *id),
         Edit::PageNumbers(what) => stamping::number(doc, source, what),
         Edit::Watermark(what) => stamping::watermark(doc, source, what),
         Edit::Crop { pages, margins } => paging::crop(doc, source, pages, *margins),

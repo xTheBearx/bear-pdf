@@ -14,7 +14,7 @@ use bear_pdf_core::geometry::Rect;
 use bear_pdf_core::stamping::{self, Numbering, Watermark};
 use bear_pdf_core::verify::{self, State};
 use bear_pdf_core::{Error, load, protect};
-use bear_pdf_core::{details, export, pictures, publish};
+use bear_pdf_core::{details, export, outline, pictures, publish};
 use common::{Bytes, file, holds, source, words};
 
 fn done(bytes: &Bytes, edit: Edit) -> Bytes {
@@ -385,4 +385,35 @@ fn a_flattened_copy_keeps_what_the_fields_say() {
     let g = source(&flat).geometry(0).unwrap();
     assert!(forms::list(&load(&flat).unwrap(), g, 0).is_empty());
     assert!(holds(&flat, "<416461>"));
+}
+
+#[test]
+fn bookmarks_are_added_renamed_and_removed() {
+    let two = file(&["one", "two"]);
+    let add = |bytes: &Arc<Vec<u8>>, page, title: &str| {
+        done(
+            bytes,
+            Edit::AddBookmark {
+                page,
+                title: title.to_string(),
+            },
+        )
+    };
+    let both = add(&add(&two, 0, "First"), 1, "Second");
+    let found = outline::read(&both);
+    let seen: Vec<_> = found.iter().map(|h| (h.title.as_str(), h.page)).collect();
+    assert_eq!(seen, [("First", 0), ("Second", 1)]);
+    let renamed = done(
+        &both,
+        Edit::RenameBookmark {
+            id: found[0].id,
+            title: "Start".to_string(),
+        },
+    );
+    let found = outline::read(&renamed);
+    assert_eq!(found[0].title, "Start");
+    let one = done(&renamed, Edit::RemoveBookmark { id: found[0].id });
+    let left = outline::read(&one);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].title, "Second");
 }

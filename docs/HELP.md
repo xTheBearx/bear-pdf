@@ -32,6 +32,8 @@ The things people do most.
 - To go to a page, type its number in the status bar. **Fit width** and **Fit page** beside it size
   the pages to the window.
 - `F11` shows the pages full screen. `Esc` comes back.
+- The **Contents** panel lists the bookmarks. **Bookmark this page** adds one; right click one to
+  rename or remove it.
 - **View → Two pages side by side** lays the pages in pairs. **View → Rotate view** turns them to
   look at, and leaves the file as it is.
 - The files opened lately are listed when no file is open, and each opens at the page you left it

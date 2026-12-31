@@ -8,6 +8,7 @@ use bear_pdf_core::edit::Edit;
 use egui::{Button, TextEdit, Ui};
 
 use crate::app::App;
+use crate::bookmarks::{self, BookmarkForm};
 use crate::dialogs::{Answer, Dialog};
 use crate::exporting::{self, PictureForm};
 use crate::imaging;
@@ -36,6 +37,7 @@ pub enum Sheet {
     /// Page numbers, a watermark, cropping or page size.
     Mark(Box<MarkForm>),
     FromPictures,
+    Bookmark(BookmarkForm),
     /// What the file says about itself, and whether it may be taken out.
     Details(Vec<(&'static str, String)>, bool),
     Note(&'static str, String),
@@ -166,6 +168,10 @@ impl Sheet {
                 "Pictures to PDF",
                 "Each picture becomes a page, in this order.".to_string(),
             ),
+            Sheet::Bookmark(form) => match form.heading {
+                Some(_) => ("Rename bookmark", "The new name:".to_string()),
+                None => ("Add bookmark", format!("To page {}.", form.page + 1)),
+            },
             Sheet::Note(title, text) => (title, text.clone()),
         }
     }
@@ -194,6 +200,10 @@ impl Sheet {
                 _ => &[(Yes, "Change size"), (Cancel, "Cancel")],
             },
             Sheet::FromPictures => &[(Yes, "Make PDF"), (Cancel, "Cancel")],
+            Sheet::Bookmark(form) if form.heading.is_some() => {
+                &[(Yes, "Rename"), (Cancel, "Cancel")]
+            }
+            Sheet::Bookmark(_) => &[(Yes, "Add"), (Cancel, "Cancel")],
         }
     }
 }
@@ -290,6 +300,7 @@ pub fn body(app: &mut App, ui: &mut Ui, sheet: &mut Sheet) {
         Sheet::Pictures(form) => exporting::body(ui, form),
         Sheet::Mark(form) => marking::body(app, ui, form),
         Sheet::FromPictures => imaging::body(app, ui),
+        Sheet::Bookmark(form) => bookmarks::body(ui, form),
         Sheet::Details(details, _) => exporting::details_body(ui, details),
         Sheet::Reduce | Sheet::Note(..) => {}
     }
@@ -322,6 +333,7 @@ pub fn answer(app: &mut App, sheet: Sheet, answer: Answer) {
         Sheet::Pictures(form) => exporting::start(app, form),
         Sheet::Mark(form) => app.apply(form.edit()),
         Sheet::FromPictures => imaging::start(app),
+        Sheet::Bookmark(form) => app.apply(form.edit()),
         Sheet::Details(..) => app.apply(Edit::RemoveDetails),
         Sheet::Note(..) => {}
     }

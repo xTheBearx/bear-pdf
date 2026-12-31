@@ -4,6 +4,7 @@
 
 mod app;
 mod bars;
+mod bookmarks;
 mod canvas;
 mod clock;
 mod command;

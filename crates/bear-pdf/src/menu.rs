@@ -82,6 +82,7 @@ const MENUS: [(&str, Entries); 7] = [
             Some(C::InsertFile),
             Some(C::DeletePages),
             Some(C::Split),
+            Some(C::Bookmark),
             None,
             Some(C::Recognise),
             Some(C::Compare),

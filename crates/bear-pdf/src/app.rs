@@ -211,7 +211,7 @@ impl App {
             C::ReopenTab => !self.closed.is_empty(),
             C::Undo => tab.is_some_and(|t| !t.busy && t.history.can_undo()),
             C::Redo => tab.is_some_and(|t| !t.busy && t.history.can_redo()),
-            C::RotateLeft | C::RotateRight | C::InsertFile => self.can_change(),
+            C::RotateLeft | C::RotateRight | C::InsertFile | C::Bookmark => self.can_change(),
             C::Recognise | C::Reduce | C::PageNumbers | C::Watermark | C::Crop | C::PageSize => {
                 self.can_change()
             }
@@ -312,6 +312,7 @@ impl App {
                 self.run_export(command)
             }
             C::PageNumbers | C::Watermark | C::Crop | C::PageSize => self.run_marking(command),
+            C::Bookmark => self.bookmark_dialog(None),
             C::ExtractPictures => self.take_pictures(),
             C::FromPictures => self.pictures_dialog(),
             C::Recognise | C::Reduce | C::Password | C::Compare | C::Batch => {

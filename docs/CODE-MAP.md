@@ -29,6 +29,7 @@
 | `crates/bear-pdf/build.rs` | Puts the program's icon into the Windows executable. |
 | `crates/bear-pdf/src/app.rs` | The program's state and what happens to it: commands run and finished jobs taken in. |
 | `crates/bear-pdf/src/bars.rs` | The bars round the page: views, tabs, the page's own commands and the status. |
+| `crates/bear-pdf/src/bookmarks.rs` | The table of contents at the left, and adding, renaming and removing its bookmarks. |
 | `crates/bear-pdf/src/canvas.rs` | The pages themselves, and what the mouse does on them with the tool in hand. |
 | `crates/bear-pdf/src/clock.rs` | The computer's own time, as stamps show it and as PDF files write it. |
 | `crates/bear-pdf/src/command.rs` | Every command of the program, with its words and keys: menus, buttons and keys all use these. |
@@ -104,7 +105,7 @@
 | `crates/bear-pdf-core/src/markup.rs` | The drawings of the redline marks: strike-outs, comments, clouds, callouts, stamps, |
 | `crates/bear-pdf-core/src/merge.rs` | Adds the pages of another file, with their form fields. |
 | `crates/bear-pdf-core/src/ocr.rs` | Reads the words off pages that are pictures, and lays them under the picture as |
-| `crates/bear-pdf-core/src/outline.rs` | Reads a file's table of contents. |
+| `crates/bear-pdf-core/src/outline.rs` | A file's table of contents (its bookmarks): reading it, and changing one bookmark |
 | `crates/bear-pdf-core/src/pages.rs` | Changes which pages a file has, in what order and how they are turned. |
 | `crates/bear-pdf-core/src/paging.rs` | Cropping pages and putting them on paper of another size. |
 | `crates/bear-pdf-core/src/pdf.rs` | Small shared steps on the file's object tree: loading, saving, pages and their entries. |

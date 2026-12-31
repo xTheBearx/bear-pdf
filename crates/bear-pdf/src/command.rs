@@ -52,6 +52,7 @@ pub enum Command {
     ExportPictures,
     ExportText,
     Details,
+    Bookmark,
     PageNumbers,
     Watermark,
     Crop,
@@ -247,6 +248,7 @@ impl Command {
             Command::ExportPictures => "Export pages as pictures…",
             Command::ExportText => "Export text…",
             Command::Details => "Document details…",
+            Command::Bookmark => "Bookmark this page…",
             _ => "",
         }
     }

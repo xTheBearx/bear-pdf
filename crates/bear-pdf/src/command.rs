@@ -139,6 +139,25 @@ impl Command {
         }
     }
 
+    /// Whether words being typed on the page must be written before this is done.
+    pub fn waits_for_typing(self) -> bool {
+        !matches!(
+            self,
+            Command::Show(_)
+                | Command::Use(_)
+                | Command::Find
+                | Command::ZoomIn
+                | Command::ZoomOut
+                | Command::ZoomReset
+                | Command::ToggleSide
+                | Command::NextPage
+                | Command::PreviousPage
+                | Command::Theme(_)
+                | Command::Keys
+                | Command::About
+        )
+    }
+
     pub fn shortcut(self) -> Option<KeyboardShortcut> {
         KEYS.iter()
             .find(|k| k.0 == self)

@@ -14,9 +14,11 @@ mod icons;
 mod jobs;
 #[cfg(target_os = "macos")]
 mod macos;
+mod markprops;
 mod menu;
 mod organize;
 mod panels;
+mod pick;
 mod print;
 mod props;
 mod recovery;
@@ -31,6 +33,7 @@ mod theme;
 mod toolbar;
 mod toolicons;
 mod tools;
+mod typing;
 mod widgets;
 
 use std::path::PathBuf;

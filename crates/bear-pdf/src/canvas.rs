@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use bear_pdf_core::annotate::Shape;
 use bear_pdf_core::compare::Kind as ChangeKind;
-use bear_pdf_core::edit::Edit;
 use bear_pdf_core::geometry::{Point, Rect};
 use egui::{
     Color32, Painter, Pos2, Response, ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
@@ -16,7 +15,8 @@ use crate::panels;
 use crate::redline::{self, mark};
 use crate::render_cache::Key;
 use crate::select;
-use crate::tools::{Draft, Drag, Tool, View};
+use crate::tools::{Drag, Tool, View};
+use crate::{pick, typing};
 
 /// Logical pixels in a point of the page at 100 %.
 const PIXELS_PER_POINT: f32 = 96.0 / 72.0;
@@ -29,7 +29,7 @@ pub const NOTE_COLOR: [u8; 3] = [255, 236, 130];
 pub struct Sheet {
     pub page: usize,
     pub rect: egui::Rect,
-    scale: f32,
+    pub scale: f32,
 }
 
 impl Sheet {
@@ -38,7 +38,12 @@ impl Sheet {
         Point::new(d.x, d.y)
     }
 
-    fn to_screen(self, p: Point) -> Pos2 {
+    /// The place on the page nearest to `at`: a mark cannot be put off the paper.
+    pub fn on_page(self, at: Pos2) -> Point {
+        self.to_page(at.clamp(self.rect.min, self.rect.max))
+    }
+
+    pub fn to_screen(self, p: Point) -> Pos2 {
         self.rect.min + vec2(p.x, p.y) * self.scale
     }
 
@@ -112,9 +117,7 @@ fn marks(app: &App, ui: &Ui, sheet: Sheet) {
             StrokeKind::Outside,
         );
     }
-    if let Some(draft) = app.tools.draft.as_ref().filter(|d| d.page == sheet.page) {
-        painter.circle_stroke(sheet.to_screen(draft.at), 5.0, accent);
-    }
+    pick::draw(app, painter, sheet, p.accent);
     if app.view == View::Forms
         && let Some(tab) = app.tab()
     {
@@ -170,13 +173,20 @@ fn preview(app: &App, painter: &Painter, sheet: Sheet) {
 
 fn click(app: &mut App, page: usize, at: Point) {
     match app.tools.tool {
-        Tool::Note | Tool::AddText => {
-            app.tools.draft = Some(Draft {
-                page,
+        Tool::Note => {
+            let shape = Shape::Note {
                 at,
-                tip: None,
                 text: String::new(),
-            });
+            };
+            typing::start(app, page, shape, NOTE_COLOR);
+        }
+        Tool::AddText => {
+            let shape = Shape::Text {
+                at,
+                text: String::new(),
+                size: app.tools.text_size,
+            };
+            typing::start(app, page, shape, app.tools.color);
         }
         Tool::EditText if app.can_change() => {
             app.tools.editing = None;
@@ -200,7 +210,7 @@ fn place_picture(app: &mut App, page: usize, area: Rect) {
     match held {
         Some(data) => {
             let data: Arc<Vec<u8>> = data.clone();
-            app.apply(Edit::AddImage { page, area, data });
+            mark(app, page, Shape::Picture { area, data }, app.tools.color);
         }
         None => app.jobs.pick(if signature {
             Pick::Signature
@@ -247,11 +257,14 @@ fn mouse(app: &mut App, response: &Response, sheet: Sheet) {
     if app.view == View::Forms && app.tools.tool == Tool::Fill {
         return;
     }
+    if pick::mouse(app, response, sheet) {
+        return;
+    }
     if select::handles(app.tools.tool) {
         select::mouse(app, response, sheet);
         return;
     }
-    let pointer = response.interact_pointer_pos().map(|p| sheet.to_page(p));
+    let pointer = response.interact_pointer_pos().map(|p| sheet.on_page(p));
     if response.clicked()
         && let Some(at) = pointer
     {
@@ -375,6 +388,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 ui.add_space(gap);
             }
             select::follow(app, ui, &sheets);
+            typing::show(app, ui, &sheets);
             pan(ui);
             // The page a third of the way down is the one being read.
             if let (None, Some(page), Some(tab)) = (jump, current, app.tab_mut()) {

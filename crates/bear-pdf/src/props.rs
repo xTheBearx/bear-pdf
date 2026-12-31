@@ -1,18 +1,17 @@
 //! The panel at the right: what belongs to the tool in hand, the form or the signature.
 
-use bear_pdf_core::annotate::Shape;
 use bear_pdf_core::edit::Edit;
 use bear_pdf_core::forms::{Field, Kind};
 use egui::{Frame, RichText, ScrollArea, Ui};
 
 use crate::app::App;
-use crate::canvas::NOTE_COLOR;
 use crate::jobs::Pick;
 use crate::panels;
-use crate::redline::{self, mark};
+use crate::redline;
 use crate::theme::Palette;
 use crate::tools::{Tool, View};
 use crate::widgets::{Look, bar_button, heading, option_group};
+use crate::{markprops, pick};
 
 const COLORS: [([u8; 3], &str); 5] = [
     ([217, 48, 37], "Red"),
@@ -22,7 +21,7 @@ const COLORS: [([u8; 3], &str); 5] = [
     ([179, 92, 0], "Orange"),
 ];
 
-fn colors(app: &mut App, ui: &mut Ui) {
+pub fn colors(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.label("Colour");
         option_group(ui, &app.theme, &mut app.tools.color, &COLORS[..3]);
@@ -33,10 +32,11 @@ fn colors(app: &mut App, ui: &mut Ui) {
     });
 }
 
-/// The words of a new note or new text, and the button that puts them on the page.
+/// How the next note or added text will look. Its words are typed on the page.
 fn draft(app: &mut App, ui: &mut Ui, p: &Palette) {
     let note = app.tools.tool == Tool::Note;
     heading(ui, p, if note { "New note" } else { "New text" });
+    ui.label(app.tools.tool.hint());
     if !note {
         ui.horizontal(|ui| {
             ui.label("Size");
@@ -44,28 +44,6 @@ fn draft(app: &mut App, ui: &mut Ui, p: &Palette) {
             ui.add(size.suffix(" pt"));
         });
         colors(app, ui);
-    }
-    let Some(draft) = app.tools.draft.as_mut() else {
-        ui.weak(app.tools.tool.hint());
-        return;
-    };
-    ui.add(egui::TextEdit::multiline(&mut draft.text).desired_width(f32::INFINITY));
-    let ready = !draft.text.trim().is_empty();
-    let (page, at, text) = (draft.page, draft.at, draft.text.clone());
-    let words = if note { "Add note" } else { "Add text" };
-    if bar_button(ui, &app.theme, words, Look::Main, ready).clicked() {
-        if note {
-            mark(app, page, Shape::Note { at, text }, NOTE_COLOR);
-        } else {
-            let (size, color) = (app.tools.text_size, app.tools.color);
-            app.apply(Edit::AddText {
-                page,
-                at,
-                text,
-                size,
-                color,
-            });
-        }
     }
 }
 
@@ -239,7 +217,10 @@ fn sign_view(app: &mut App, ui: &mut Ui, p: &Palette) {
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let note = app.view == View::Read && app.tools.tool == Tool::Note;
+    let chosen = pick::chosen(app).filter(|_| app.view != View::Pages);
+    let chosen = chosen.cloned();
     let shown = note
+        || chosen.is_some()
         || matches!(
             app.view,
             View::Edit | View::Forms | View::Sign | View::Redline
@@ -255,6 +236,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| match app.view {
+                _ if chosen.is_some() => {
+                    if let Some(mark) = &chosen {
+                        markprops::show(app, ui, &p, mark);
+                    }
+                }
                 View::Read => draft(app, ui, &p),
                 View::Edit => edit_view(app, ui, &p),
                 View::Forms => form_view(app, ui, &p),

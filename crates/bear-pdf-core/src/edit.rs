@@ -8,6 +8,7 @@ use crate::annotate::{self, Annotation};
 use crate::appearance::{Color, fill, helvetica, hex, win_ansi};
 use crate::certificate::Identity;
 use crate::compress::{self, Level};
+use crate::editable;
 use crate::fields::{self, NewField};
 use crate::geometry::{Point, Rect};
 use crate::pdf::{add_resource, draw_on_page, load, page_id, save};
@@ -24,6 +25,29 @@ pub enum Edit {
     RemoveAnnotation {
         page: usize,
         index: usize,
+    },
+    /// Draws a mark already there again.
+    ChangeAnnotation {
+        page: usize,
+        index: usize,
+        annotation: Annotation,
+    },
+    MoveAnnotation {
+        page: usize,
+        index: usize,
+        by: Point,
+    },
+    /// Stretches a mark whose drawing cannot be made again.
+    ResizeAnnotation {
+        page: usize,
+        index: usize,
+        area: Rect,
+    },
+    /// The comment a mark carries without showing it.
+    CommentAnnotation {
+        page: usize,
+        index: usize,
+        text: String,
     },
     AddText {
         page: usize,
@@ -152,12 +176,37 @@ fn add_image(
     draw_on_page(doc, id, commands.into_bytes())
 }
 
+/// The edits of marks already in the file.
+fn change_mark(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
+    match edit {
+        Edit::ChangeAnnotation {
+            page,
+            index,
+            annotation,
+        } => editable::change(doc, source.geometry(*page)?, *page, *index, annotation),
+        Edit::MoveAnnotation { page, index, by } => {
+            editable::shift(doc, source.geometry(*page)?, *page, *index, *by)
+        }
+        Edit::ResizeAnnotation { page, index, area } => {
+            editable::resize(doc, source.geometry(*page)?, *page, *index, *area)
+        }
+        Edit::CommentAnnotation { page, index, text } => {
+            editable::comment(doc, *page, *index, text)
+        }
+        _ => Ok(()),
+    }
+}
+
 fn change(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
     match edit {
         Edit::Annotate { page, annotation } => {
             annotate::add(doc, source.geometry(*page)?, *page, annotation)
         }
         Edit::RemoveAnnotation { page, index } => annotate::remove(doc, *page, *index),
+        Edit::ChangeAnnotation { .. }
+        | Edit::MoveAnnotation { .. }
+        | Edit::ResizeAnnotation { .. }
+        | Edit::CommentAnnotation { .. } => change_mark(doc, source, edit),
         Edit::AddText {
             page,
             at,

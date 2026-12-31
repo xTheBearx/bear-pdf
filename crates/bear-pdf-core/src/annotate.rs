@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::appearance::{self, Color, color_array, numbers};
 use crate::geometry::{PageGeometry, Point, Rect};
 use crate::pdf::{array_at, page_id, resolve};
-use crate::{Error, Result, markup};
+use crate::{Error, Result, editable, markup};
 
 const NOTE_SIDE: f32 = 20.0;
 
@@ -65,6 +65,11 @@ pub enum Shape {
         to: Point,
         label: String,
     },
+    /// A picture file's bytes, fitted into `area`.
+    Picture {
+        area: Rect,
+        data: Arc<Vec<u8>>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -90,6 +95,10 @@ pub struct Listed {
     /// The day and minute it was made, as `YYYY-MM-DD HH:MM`, or nothing.
     pub date: String,
     pub rect: Rect,
+    /// What it was drawn from, where that can be known.
+    pub shape: Option<Shape>,
+    pub color: Color,
+    pub width: f32,
 }
 
 /// What an annotation needs written: its kind, its box, its drawing and its own entries.
@@ -293,6 +302,17 @@ fn parts(doc: &mut Document, g: PageGeometry, a: &Annotation) -> Result<(Parts, 
 /// Adds an annotation to page `page`.
 pub fn add(doc: &mut Document, g: PageGeometry, page: usize, a: &Annotation) -> Result<()> {
     let target = page_id(doc, page)?;
+    let annot = dictionary_of(doc, g, target, a)?;
+    attach(doc, target, annot)
+}
+
+/// The dictionary of a mark on the page `target`, with its drawing.
+pub(crate) fn dictionary_of(
+    doc: &mut Document,
+    g: PageGeometry,
+    target: ObjectId,
+    a: &Annotation,
+) -> Result<Dictionary> {
     let (parts, resources) = parts(doc, g, a)?;
     let look = appearance::form(doc, parts.bounds, resources, parts.commands);
     let mut annot = dictionary! {
@@ -306,6 +326,8 @@ pub fn add(doc: &mut Document, g: PageGeometry, page: usize, a: &Annotation) -> 
         "AP" => dictionary! { "N" => look },
     };
     annot.extend(&parts.entries);
+    let record = editable::record(doc, g, &a.shape);
+    annot.set("BearShape", record);
     if !a.author.is_empty() {
         annot.set("T", lopdf::text_string(&a.author));
     }
@@ -313,7 +335,7 @@ pub fn add(doc: &mut Document, g: PageGeometry, page: usize, a: &Annotation) -> 
         annot.set("M", Object::string_literal(a.date.clone()));
         annot.set("CreationDate", Object::string_literal(a.date.clone()));
     }
-    attach(doc, target, annot)
+    Ok(annot)
 }
 
 /// Puts an annotation's dictionary onto a page.
@@ -380,7 +402,32 @@ fn listed(doc: &Document, g: PageGeometry, object: &Object) -> Option<Listed> {
         author: entry(b"T").unwrap_or_default(),
         date: shown_date(&entry(b"M").unwrap_or_default()),
         rect,
+        shape: editable::shape(doc, g, dict),
+        color: color_of(doc, dict),
+        width: width_of(doc, dict),
     })
+}
+
+fn color_of(doc: &Document, dict: &Dictionary) -> Color {
+    let parts: Vec<u8> = array_at(doc, dict, b"C")
+        .iter()
+        .filter_map(|o| o.as_float().ok())
+        .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+        .collect();
+    match parts[..] {
+        [r, g, b] => [r, g, b],
+        [grey] => [grey; 3],
+        _ => [217, 48, 37],
+    }
+}
+
+fn width_of(doc: &Document, dict: &Dictionary) -> f32 {
+    let style = dict.get(b"BS").ok().map(|o| resolve(doc, o));
+    style
+        .and_then(|o| o.as_dict().ok())
+        .and_then(|d| d.get(b"W").ok())
+        .and_then(|w| w.as_float().ok())
+        .unwrap_or(1.0)
 }
 
 /// The lettering size of the first stamp or signature in the file that records one, for

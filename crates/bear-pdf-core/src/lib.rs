@@ -5,12 +5,14 @@
 
 pub mod annotate;
 mod appearance;
+pub use appearance::win_ansi;
 pub mod batch;
 mod certificate;
 mod cms_build;
 pub mod compare;
 pub mod compress;
 pub mod edit;
+pub mod editable;
 mod error;
 pub mod fields;
 pub mod forms;
@@ -28,6 +30,7 @@ pub mod publish;
 mod redact;
 pub mod render;
 pub mod revisions;
+pub mod shape;
 mod sign;
 pub mod text;
 pub mod textedit;

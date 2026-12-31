@@ -437,7 +437,7 @@ impl App {
         }
         tab.busy = true;
         if tab.history.is_unsaved() {
-            let password = tab.password.as_deref();
+            let password = tab.password.as_ref();
             if let Err(e) = recovery::keep(&tab.path, tab.history.current(), password) {
                 self.message = format!("× No recovery copy could be written: {e}");
             }

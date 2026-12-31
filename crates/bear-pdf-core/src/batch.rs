@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::compress::{self, Level};
 use crate::edit::{self, Edit};
+use crate::protect::Protection;
 use crate::{Result, Step, protect};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -34,7 +35,7 @@ pub fn run(bytes: Vec<u8>, action: &Action, step: Step) -> Result<Vec<u8>> {
     match action {
         Action::Compress(level) => compress::compress(&bytes, *level),
         Action::Recognise => edit::apply_watched(&bytes, &Edit::Recognise, step),
-        Action::Protect(password) => protect::protect(&bytes, password),
+        Action::Protect(password) => protect::protect(&bytes, &Protection::new(password)),
         Action::Unprotect(password) => protect::unlock(&bytes, password),
         Action::Rotate(degrees) => {
             let pages = crate::render::Source::new(bytes.clone())?.page_count();

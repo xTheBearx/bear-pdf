@@ -11,9 +11,10 @@ use bear_pdf_core::edit::{self, Edit};
 use bear_pdf_core::fields::{NewField, NewKind};
 use bear_pdf_core::forms;
 use bear_pdf_core::geometry::Rect;
+use bear_pdf_core::protect::{self, Protection, Right};
 use bear_pdf_core::stamping::{self, Numbering, Watermark};
 use bear_pdf_core::verify::{self, State};
-use bear_pdf_core::{Error, load, protect};
+use bear_pdf_core::{Error, load};
 use bear_pdf_core::{details, export, outline, pictures, publish};
 use common::{Bytes, file, holds, source, words};
 
@@ -31,7 +32,7 @@ const AREA: Rect = Rect {
 #[test]
 fn password_protects_and_unlocks() {
     let plain = file(&["Secret plans"]);
-    let locked = Arc::new(protect::protect(&plain, "hunter2").unwrap());
+    let locked = Arc::new(protect::protect(&plain, &Protection::new("hunter2")).unwrap());
     assert!(protect::needs_password(&locked));
     assert!(!protect::needs_password(&plain));
     assert!(!holds(&locked, "Secret plans"));
@@ -416,4 +417,19 @@ fn bookmarks_are_added_renamed_and_removed() {
     let left = outline::read(&one);
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].title, "Second");
+}
+
+#[test]
+fn a_password_keeps_its_limits() {
+    let mut wanted = Protection::new("open");
+    wanted.set(Right::Copy, false);
+    wanted.owner = Some("lift".to_string());
+    let locked = protect::protect(&file(&["one"]), &wanted).unwrap();
+    let found = protect::opened(&locked, "open");
+    assert!(found.allows(Right::Print) && !found.allows(Right::Copy));
+    assert_eq!(found.owner, None, "the other password is not known");
+    let lifted = protect::opened(&locked, "lift");
+    assert_eq!(lifted.owner.as_deref(), Some("lift"));
+    let again = protect::protect(&protect::unlock(&locked, "open").unwrap(), &found).unwrap();
+    assert!(!protect::opened(&again, "open").allows(Right::Copy));
 }

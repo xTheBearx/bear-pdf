@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use bear_pdf_core::batch::Action;
 use bear_pdf_core::compress::Level;
 use bear_pdf_core::edit::Edit;
+use bear_pdf_core::protect::Protection;
 use egui::{Button, TextEdit, Ui};
 
 use crate::app::App;
@@ -14,6 +15,7 @@ use crate::exporting::{self, PictureForm};
 use crate::imaging;
 use crate::jobs::Pick;
 use crate::marking::{self, MarkForm};
+use crate::protecting::{self, ProtectForm};
 use crate::splitting::{self, SplitForm};
 use crate::widgets::{Look, bar_button};
 
@@ -25,11 +27,7 @@ pub enum Sheet {
         wrong: bool,
         typed: String,
     },
-    /// A new password, typed twice.
-    Protect {
-        typed: String,
-        again: String,
-    },
+    Protect(ProtectForm),
     Reduce,
     Batch,
     Split(SplitForm),
@@ -110,11 +108,8 @@ impl Sheet {
         }
     }
 
-    pub fn protect() -> Self {
-        Sheet::Protect {
-            typed: String::new(),
-            again: String::new(),
-        }
+    pub fn protect(now: Option<&Protection>) -> Self {
+        Sheet::Protect(ProtectForm::new(now))
     }
 
     pub fn text(&self) -> (&'static str, String) {
@@ -128,7 +123,7 @@ impl Sheet {
                 };
                 ("Password needed", format!("{name} is protected.{tried}"))
             }
-            Sheet::Protect { .. } => (
+            Sheet::Protect(_) => (
                 "Password",
                 "The file will open only with this password (AES-256). A forgotten password \
                  cannot be recovered."
@@ -180,7 +175,7 @@ impl Sheet {
         use Answer::{Cancel, No, Yes};
         match self {
             Sheet::Unlock { .. } => &[(Yes, "Open"), (Cancel, "Cancel")],
-            Sheet::Protect { .. } => &[
+            Sheet::Protect(_) => &[
                 (Yes, "Set password"),
                 (No, "Remove password"),
                 (Cancel, "Cancel"),
@@ -208,7 +203,7 @@ impl Sheet {
     }
 }
 
-fn secret(ui: &mut Ui, label: &str, typed: &mut String) {
+pub(crate) fn secret(ui: &mut Ui, label: &str, typed: &mut String) {
     ui.label(label);
     let field = ui.add(TextEdit::singleline(typed).password(true));
     // The first password field takes the cursor when the dialog opens.
@@ -291,10 +286,7 @@ fn batch_body(app: &mut App, ui: &mut Ui) {
 pub fn body(app: &mut App, ui: &mut Ui, sheet: &mut Sheet) {
     match sheet {
         Sheet::Unlock { typed, .. } => secret(ui, "Password", typed),
-        Sheet::Protect { typed, again } => {
-            secret(ui, "New password", typed);
-            secret(ui, "Type it again", again);
-        }
+        Sheet::Protect(form) => protecting::body(ui, form),
         Sheet::Batch => batch_body(app, ui),
         Sheet::Split(form) => splitting::body(ui, form),
         Sheet::Pictures(form) => exporting::body(ui, form),
@@ -315,15 +307,11 @@ pub fn answer(app: &mut App, sheet: Sheet, answer: Answer) {
         Sheet::Unlock {
             path, from, typed, ..
         } => app.jobs.read_with(path, from, Some(typed)),
-        Sheet::Protect { .. } if !yes => app.set_password(None),
-        Sheet::Protect { typed, again } => {
-            if typed.is_empty() || typed != again {
-                let why = "The two passwords must be the same and not empty.";
-                app.dialog = Some(Dialog::Error(why.to_string()));
-            } else {
-                app.set_password(Some(typed));
-            }
-        }
+        Sheet::Protect(_) if !yes => app.set_password(None),
+        Sheet::Protect(form) => match form.protection() {
+            Ok(protection) => app.set_password(Some(protection)),
+            Err(why) => app.dialog = Some(Dialog::Error(why.to_string())),
+        },
         Sheet::Reduce => {
             let level = if yes { Level::Light } else { Level::Strong };
             app.apply(Edit::Compress(level));

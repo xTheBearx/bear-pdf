@@ -109,6 +109,9 @@ found and copied. It reads printed English and other Latin-alphabet text, with s
 The **Document** menu compares two versions, reduces the size, and sets or removes a password.
 **Do to many files** in the File menu does this to many at once, and never writes over a file.
 
+To limit what a reader may do, untick **Allow printing**, **Allow copying** or **Allow changes**
+when setting a password, and give a second password that lifts the limits.
+
 ## Taking things out
 
 **Document → Export** writes pages as PNG or JPEG pictures, or the words of the file as plain

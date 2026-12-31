@@ -6,6 +6,7 @@ use bear_pdf_core::Error;
 use bear_pdf_core::edit::Edit;
 use bear_pdf_core::geometry::Rect;
 use bear_pdf_core::history::Bytes;
+use bear_pdf_core::protect::Protection;
 
 use crate::app::App;
 use crate::diagnostics;
@@ -121,7 +122,7 @@ impl App {
         path: PathBuf,
         result: Result<(Bytes, DocInfo), String>,
         recovered: bool,
-        password: Option<String>,
+        password: Option<Protection>,
     ) {
         match result {
             Ok((bytes, info)) => {

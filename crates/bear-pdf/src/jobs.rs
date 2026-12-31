@@ -10,6 +10,7 @@ use bear_pdf_core::compare::{self, Change};
 use bear_pdf_core::edit::{self, Edit};
 use bear_pdf_core::history::Bytes;
 use bear_pdf_core::protect;
+use bear_pdf_core::protect::Protection;
 use bear_pdf_core::publish;
 use bear_pdf_core::render::Source;
 use bear_pdf_core::text;
@@ -45,7 +46,7 @@ pub enum Done {
         path: PathBuf,
         result: Result<(Bytes, DocInfo), String>,
         recovered: bool,
-        password: Option<String>,
+        password: Option<Protection>,
     },
     /// The file opens only with a password; `wrong` says one was tried.
     Locked {
@@ -157,7 +158,7 @@ impl Jobs {
         path: PathBuf,
         base: Bytes,
         change: Edit,
-        password: Option<String>,
+        password: Option<Protection>,
         watch: Option<Watch>,
     ) {
         self.spawn(move || {
@@ -167,7 +168,7 @@ impl Jobs {
             let result = result.and_then(|out| {
                 let info = DocInfo::read(&Arc::new(out.clone()))?;
                 // A full disk must not lose the change that was just made.
-                if let Err(e) = recovery::keep(&path, &out, password.as_deref()) {
+                if let Err(e) = recovery::keep(&path, &out, password.as_ref()) {
                     eprintln!("bear-pdf: no recovery copy could be written: {e}");
                 }
                 Ok((out, info))
@@ -189,9 +190,9 @@ impl Jobs {
         });
     }
 
-    pub fn save(&self, tab: u64, path: PathBuf, bytes: Bytes, password: Option<String>) {
+    pub fn save(&self, tab: u64, path: PathBuf, bytes: Bytes, password: Option<Protection>) {
         self.spawn(move || {
-            let result = write_protected(&path, &bytes, password.as_deref());
+            let result = write_protected(&path, &bytes, password.as_ref());
             Done::Saved {
                 tab,
                 path,
@@ -201,11 +202,17 @@ impl Jobs {
         });
     }
 
-    pub fn export(&self, bytes: Bytes, pages: Vec<usize>, path: PathBuf, password: Option<String>) {
+    pub fn export(
+        &self,
+        bytes: Bytes,
+        pages: Vec<usize>,
+        path: PathBuf,
+        password: Option<Protection>,
+    ) {
         self.spawn(move || {
             let result = edit::extract(&bytes, &pages)
                 .map_err(|e| e.to_string())
-                .and_then(|out| write_protected(&path, &out, password.as_deref()));
+                .and_then(|out| write_protected(&path, &out, password.as_ref()));
             Done::Exported(result.map(|()| Some(path)))
         });
     }
@@ -304,11 +311,11 @@ impl Jobs {
     }
 
     /// Asks where the flattened copy goes and writes it there.
-    pub fn pick_flat(&self, bytes: Bytes, password: Option<String>, suggestion: String) {
+    pub fn pick_flat(&self, bytes: Bytes, password: Option<Protection>, suggestion: String) {
         self.spawn(move || {
             Done::Exported(save_dialog(&suggestion).map_or(Ok(None), |path| {
                 let flat = publish::flatten(&bytes).map_err(|e| e.to_string())?;
-                write_protected(&path, &flat, password.as_deref()).map(|()| Some(path))
+                write_protected(&path, &flat, password.as_ref()).map(|()| Some(path))
             }))
         });
     }
@@ -365,9 +372,10 @@ fn read(path: PathBuf, from: Option<PathBuf>, password: Option<String>) -> Done 
             path,
             result: Err(refused),
             recovered,
-            password,
+            password: None,
         };
     }
+    let mut protection = None;
     let data = match (data, &password) {
         (Ok(data), None) if protect::needs_password(&data) => {
             return Done::Locked {
@@ -377,7 +385,10 @@ fn read(path: PathBuf, from: Option<PathBuf>, password: Option<String>) -> Done 
             };
         }
         (Ok(data), Some(password)) => match protect::unlock(&data, password) {
-            Ok(open) => Ok(Arc::new(open)),
+            Ok(open) => {
+                protection = Some(protect::opened(&data, password));
+                Ok(Arc::new(open))
+            }
             Err(_) => {
                 return Done::Locked {
                     path,
@@ -396,14 +407,14 @@ fn read(path: PathBuf, from: Option<PathBuf>, password: Option<String>) -> Done 
         path,
         result,
         recovered,
-        password,
+        password: protection,
     }
 }
 
 pub(crate) fn write_protected(
     path: &std::path::Path,
     bytes: &[u8],
-    password: Option<&str>,
+    password: Option<&Protection>,
 ) -> Result<(), String> {
     let written = match password {
         Some(password) => {

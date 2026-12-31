@@ -78,9 +78,11 @@ See [DEVELOPMENT.md](DEVELOPMENT.md).
 - Text inside repeated page parts (form objects) cannot be edited.
 - A redacted page becomes a picture, so its words can no longer be selected. The rest of the
   file is not searched for the same words.
-- A protected file is saved with AES-256 under the password you typed. A separate owner
-  password and any limits it set are not kept. A file that opens without a password but
-  limits changes is read only until you give its owner password under **Document → Password**.
+- A protected file is saved with AES-256. It can allow or refuse printing, copying and changes,
+  and the limits of a file are kept when it is saved. Readers are asked to keep them; not every
+  one does. If you opened a limited file without its second password, saving it keeps the limits
+  under a new one that nobody has. A file that opens without a password but limits changes is
+  read only until you give its owner password under **Document → Password**.
 - Certificate signatures use RSA or P-256 keys. The program does not check whether a
   signer's certificate is to be trusted, and adds no timestamp from a time server.
 - Text recognition reads printed English and other Latin-alphabet text, with some mistakes,

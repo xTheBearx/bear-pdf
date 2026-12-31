@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use bear_pdf_core::compare::Change;
 use bear_pdf_core::edit::Edit;
+use bear_pdf_core::protect::Protection;
 use bear_pdf_core::publish;
 
 use crate::app::{App, SideTab};
@@ -73,7 +74,7 @@ impl App {
         let sheet = if tab.info.locked.is_some() {
             Sheet::unlock(tab.path.clone(), None, false)
         } else if tab.info.signatures.is_empty() {
-            Sheet::protect()
+            Sheet::protect(tab.password.as_ref())
         } else {
             let why = "A signed file cannot be given a password without spoiling its signature.";
             return self.dialog = Some(Dialog::Error(why.to_string()));
@@ -82,13 +83,13 @@ impl App {
     }
 
     /// Sets or, with `None`, removes the password of the open file.
-    pub(crate) fn set_password(&mut self, password: Option<String>) {
+    pub(crate) fn set_password(&mut self, password: Option<Protection>) {
         let Some(tab) = self.tab_mut() else {
             return;
         };
         tab.password = password;
         tab.history.mark_unsaved();
-        let kept = recovery::keep(&tab.path, tab.history.current(), tab.password.as_deref());
+        let kept = recovery::keep(&tab.path, tab.history.current(), tab.password.as_ref());
         self.message = match kept {
             Ok(()) => "✓ Save the file to put this into effect".to_string(),
             Err(e) => format!("× No recovery copy could be written: {e}"),

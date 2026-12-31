@@ -32,6 +32,7 @@ mod pick;
 mod print;
 mod progress;
 mod props;
+mod protecting;
 mod recent;
 mod recovery;
 mod redline;

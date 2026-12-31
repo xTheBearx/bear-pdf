@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use bear_pdf_core::history::Bytes;
+use bear_pdf_core::protect::Protection;
 use bear_pdf_core::{Result, edit, split};
 use egui::{TextEdit, Ui};
 
@@ -63,7 +64,7 @@ fn write(
     parts: &[Vec<usize>],
     folder: &std::path::Path,
     stem: &str,
-    password: Option<&str>,
+    password: Option<&Protection>,
     running: &Running,
 ) -> std::result::Result<usize, String> {
     for (done, pages) in parts.iter().enumerate() {
@@ -96,14 +97,7 @@ pub fn start(app: &mut App, form: SplitForm) {
         let Some(folder) = rfd::FileDialog::new().pick_folder() else {
             return Done::Cancelled;
         };
-        let result = write(
-            &bytes,
-            &parts,
-            &folder,
-            &stem,
-            password.as_deref(),
-            &running,
-        );
+        let result = write(&bytes, &parts, &folder, &stem, password.as_ref(), &running);
         Done::Written(result, folder)
     });
 }

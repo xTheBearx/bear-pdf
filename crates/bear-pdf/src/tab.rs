@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use bear_pdf_core::compare::Change;
 use bear_pdf_core::history::{Bytes, History};
+use bear_pdf_core::protect::Protection;
 
 use crate::doc::DocInfo;
 
@@ -36,8 +37,8 @@ pub struct Tab {
     pub turn: u8,
     /// The pages chosen in the Pages view.
     pub chosen_pages: Vec<usize>,
-    /// The password the file is protected with when saved.
-    pub password: Option<String>,
+    /// How the file is protected when saved.
+    pub password: Option<Protection>,
     /// What differs from the file last compared with.
     pub changes: Option<Vec<Change>>,
     /// The person has agreed to changes that end the signatures' validity.

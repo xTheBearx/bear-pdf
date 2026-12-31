@@ -25,6 +25,15 @@ impl App {
         }
     }
 
+    pub(crate) fn run_export(&mut self, command: Command) {
+        match command {
+            Command::ExportMarkups => self.export_markups(),
+            Command::ExportPictures => self.export_pictures(),
+            Command::ExportText => self.export_text(),
+            _ => self.show_details(),
+        }
+    }
+
     /// Writes a copy in which the markups are fixed in the pages.
     pub(crate) fn publish(&mut self) {
         if let Some(tab) = self.tab() {

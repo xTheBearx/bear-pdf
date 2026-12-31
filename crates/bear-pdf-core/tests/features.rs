@@ -13,6 +13,7 @@ use bear_pdf_core::forms;
 use bear_pdf_core::geometry::Rect;
 use bear_pdf_core::verify::{self, State};
 use bear_pdf_core::{Error, load, protect};
+use bear_pdf_core::{details, export};
 use common::{Bytes, file, holds, source, words};
 
 fn done(bytes: &Bytes, edit: Edit) -> Bytes {
@@ -253,4 +254,39 @@ fn batches_act_and_join() {
     assert_eq!(words(&Arc::new(open), 0), "One");
     let joined = batch::join(vec![one.to_vec(), file(&["Two"]).to_vec()]).unwrap();
     assert_eq!(words(&Arc::new(joined), 1), "Two");
+}
+
+#[test]
+fn details_are_read_and_removed_from_the_file() {
+    let mut doc = bear_pdf_core::load(&file(&["one"])).unwrap();
+    let title = lopdf::Object::string_literal("Secret plan");
+    let info = doc.add_object(lopdf::dictionary! { "Title" => title });
+    doc.trailer.set("Info", info);
+    let xmp = lopdf::Stream::new(
+        lopdf::dictionary! {},
+        b"<x:author>Someone</x:author>".to_vec(),
+    );
+    let xmp = doc.add_object(xmp);
+    doc.catalog_mut().unwrap().set("Metadata", xmp);
+    let mut with = Vec::new();
+    doc.save_to(&mut with).unwrap();
+    let details = |bytes: &[u8]| details::read(&bear_pdf_core::load(bytes).unwrap());
+    assert_eq!(details(&with)[0], ("Title", "Secret plan".to_string()));
+    let without = edit::apply(&Arc::new(with), &Edit::RemoveDetails).unwrap();
+    assert!(details(&without).is_empty());
+    for gone in ["Secret plan", "Someone"] {
+        assert!(!holds(&without, gone), "{gone}");
+    }
+}
+
+#[test]
+fn pages_and_words_can_be_taken_out() {
+    let two = file(&["first page", "second page"]);
+    let words = export::words(&source(&two), &|_, _| true).unwrap();
+    assert_eq!(words, "first page\n\nsecond page\n");
+    for jpeg in [false, true] {
+        let out = export::picture(&source(&two), 1, 72.0, jpeg).unwrap();
+        let read = image::load_from_memory(&out).unwrap();
+        assert_eq!((read.width(), read.height()), (595, 842));
+    }
 }

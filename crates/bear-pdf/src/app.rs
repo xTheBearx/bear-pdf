@@ -300,7 +300,9 @@ impl App {
             C::Copy => self.copy(ctx),
             C::Find => self.find.focus = true,
             C::Publish => self.publish(),
-            C::ExportMarkups => self.export_markups(),
+            C::ExportMarkups | C::ExportPictures | C::ExportText | C::Details => {
+                self.run_export(command)
+            }
             C::Recognise | C::Reduce | C::Password | C::Compare | C::Batch => {
                 self.run_extra(command)
             }

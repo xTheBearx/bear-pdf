@@ -47,6 +47,9 @@ pub enum Command {
     Batch,
     Publish,
     ExportMarkups,
+    ExportPictures,
+    ExportText,
+    Details,
     Theme(egui::ThemePreference),
     /// Whether a click on a link in a file follows it.
     FollowLinks,
@@ -211,6 +214,9 @@ impl Command {
             Command::Batch => "Do to many files…",
             Command::Publish => "Publish flattened copy…",
             Command::ExportMarkups => "Export markup list…",
+            Command::ExportPictures => "Export pages as pictures…",
+            Command::ExportText => "Export text…",
+            Command::Details => "Document details…",
             _ => "",
         }
     }

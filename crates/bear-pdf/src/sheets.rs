@@ -9,6 +9,7 @@ use egui::{Button, ScrollArea, TextEdit, Ui};
 
 use crate::app::App;
 use crate::dialogs::{Answer, Dialog};
+use crate::exporting::{self, PictureForm};
 use crate::jobs::Pick;
 use crate::splitting::{self, SplitForm};
 use crate::widgets::{Look, bar_button};
@@ -29,6 +30,9 @@ pub enum Sheet {
     Reduce,
     Batch,
     Split(SplitForm),
+    Pictures(PictureForm),
+    /// What the file says about itself, and whether it may be taken out.
+    Details(Vec<(&'static str, String)>, bool),
     Note(&'static str, String),
 }
 
@@ -136,6 +140,19 @@ impl Sheet {
                 "Split file",
                 "Each part becomes a new file. This one is left as it is.".to_string(),
             ),
+            Sheet::Pictures(_) => (
+                "Export pages as pictures",
+                "Each page becomes a new picture file.".to_string(),
+            ),
+            Sheet::Details(details, _) => {
+                let words = if details.is_empty() {
+                    "This file says nothing about itself."
+                } else {
+                    "What this file says about itself. Removing it can be undone until the \
+                     file is closed."
+                };
+                ("Document details", words.to_string())
+            }
             Sheet::Note(title, text) => (title, text.clone()),
         }
     }
@@ -152,7 +169,11 @@ impl Sheet {
             Sheet::Reduce => &[(Yes, "Keep quality"), (No, "Smallest"), (Cancel, "Cancel")],
             Sheet::Batch => &[(Yes, "Start"), (Cancel, "Cancel")],
             Sheet::Split(_) => &[(Yes, "Choose folder and split"), (Cancel, "Cancel")],
-            Sheet::Note(..) => &[(Cancel, "Close")],
+            Sheet::Pictures(_) => &[(Yes, "Choose folder and export"), (Cancel, "Cancel")],
+            Sheet::Details(details, true) if !details.is_empty() => {
+                &[(Yes, "Remove details"), (Cancel, "Close")]
+            }
+            Sheet::Details(..) | Sheet::Note(..) => &[(Cancel, "Close")],
         }
     }
 }
@@ -238,6 +259,8 @@ pub fn body(app: &mut App, ui: &mut Ui, sheet: &mut Sheet) {
         }
         Sheet::Batch => batch_body(app, ui),
         Sheet::Split(form) => splitting::body(ui, form),
+        Sheet::Pictures(form) => exporting::body(ui, form),
+        Sheet::Details(details, _) => exporting::details_body(ui, details),
         Sheet::Reduce | Sheet::Note(..) => {}
     }
 }
@@ -266,6 +289,8 @@ pub fn answer(app: &mut App, sheet: Sheet, answer: Answer) {
         }
         Sheet::Batch => start_batch(app),
         Sheet::Split(form) => splitting::start(app, form),
+        Sheet::Pictures(form) => exporting::start(app, form),
+        Sheet::Details(..) => app.apply(Edit::RemoveDetails),
         Sheet::Note(..) => {}
     }
 }

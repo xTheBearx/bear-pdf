@@ -102,7 +102,7 @@ pub fn start(app: &mut App, form: SplitForm) {
             password.as_deref(),
             &running,
         );
-        Done::Split(result, folder)
+        Done::Written(result, folder)
     });
 }
 
@@ -111,7 +111,11 @@ impl App {
         self.dialog = Some(Dialog::Form(Sheet::Split(SplitForm::default())));
     }
 
-    pub(crate) fn split_done(&mut self, result: std::result::Result<usize, String>, to: PathBuf) {
+    pub(crate) fn files_written(
+        &mut self,
+        result: std::result::Result<usize, String>,
+        to: PathBuf,
+    ) {
         match result {
             Ok(count) => {
                 let s = if count == 1 { "" } else { "s" };

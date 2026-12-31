@@ -99,6 +99,14 @@ found and copied. It reads printed English and other Latin-alphabet text, with s
 The **Document** menu compares two versions, reduces the size, and sets or removes a password.
 **Do to many files** in the File menu does this to many at once, and never writes over a file.
 
+## Taking things out
+
+The **Document** menu writes pages as PNG or JPEG pictures, or the words of the file as plain
+text. Neither is done for a protected file, as the result would not be protected.
+
+**Document details** shows the title, author, dates and other things the file says about itself.
+**Remove details** takes them all out; save the file to keep that.
+
 ## Long work
 
 Recognising text, comparing and doing something to many files show how far they are in the status

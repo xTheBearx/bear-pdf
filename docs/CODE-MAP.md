@@ -35,6 +35,7 @@
 | `crates/bear-pdf/src/diagnostics.rs` | A short log of what went wrong, kept on this computer. Only the kind of operation and of |
 | `crates/bear-pdf/src/dialogs.rs` | The questions and messages that stop the window until they are answered. |
 | `crates/bear-pdf/src/doc.rs` | What the window needs to know about one version of a file, read in the background. |
+| `crates/bear-pdf/src/exporting.rs` | Writing pages out as pictures or text, and showing what a file says about itself. |
 | `crates/bear-pdf/src/extras.rs` | Commands for whole files: recognition, size, passwords, comparison and batches. |
 | `crates/bear-pdf/src/find.rs` | The find field: the words looked for, the places found and moving between them. |
 | `crates/bear-pdf/src/guard.rs` | Keeps a harmful file out of the window. Before a file is read here, a second copy of the |
@@ -85,9 +86,11 @@
 | `crates/bear-pdf-core/src/cms_build.rs` | The detached CMS signature that goes inside a PDF. |
 | `crates/bear-pdf-core/src/compare.rs` | Finds what differs between two files: the words added and removed, and pages whose |
 | `crates/bear-pdf-core/src/compress.rs` | Makes a file smaller: pictures are sampled down and packed harder, and so is the rest. |
+| `crates/bear-pdf-core/src/details.rs` | What a file says about itself (its title, author, dates and the like), and removing it. |
 | `crates/bear-pdf-core/src/edit.rs` | The one entry point for changing a file: an [`Edit`] applied to its bytes. |
 | `crates/bear-pdf-core/src/editable.rs` | Changing marks already in a file. |
 | `crates/bear-pdf-core/src/error.rs` | The ways an operation on a PDF can fail, worded for the person using the program. |
+| `crates/bear-pdf-core/src/export.rs` | Pages as pictures, and the words of a file as plain text. |
 | `crates/bear-pdf-core/src/fields.rs` | Makes new form fields, and takes fields away. |
 | `crates/bear-pdf-core/src/forms.rs` | Lists the fields of a form and fills them in. |
 | `crates/bear-pdf-core/src/geometry.rs` | Where things are on a page: view coordinates and their link to the file's own coordinates. |

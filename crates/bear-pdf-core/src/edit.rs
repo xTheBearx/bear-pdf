@@ -15,7 +15,7 @@ use crate::pdf::{add_resource, draw_on_page, load, page_id, save};
 use crate::render::Source;
 use crate::revisions::{self, Row};
 use crate::{
-    Error, Result, Step, forms, images, markup, merge, ocr, pages, redact, sign, textedit,
+    Error, Result, Step, details, forms, images, markup, merge, ocr, pages, redact, sign, textedit,
 };
 
 #[derive(Debug, Clone)]
@@ -124,6 +124,8 @@ pub enum Edit {
         from: usize,
         to: usize,
     },
+    /// Takes out the title, author, dates and other details.
+    RemoveDetails,
     Insert {
         data: Arc<Vec<u8>>,
         at: usize,
@@ -245,6 +247,7 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Resul
         }
         Edit::RemoveField { id } => fields::remove(doc, *id),
         Edit::Recognise => ocr::recognise(doc, source, step),
+        Edit::RemoveDetails => details::remove(doc),
         Edit::AddRevision { page, at, row } => revisions::add(doc, source, *page, *at, row),
         // These write the file their own way, in `apply`.
         Edit::Compress(_) | Edit::Sign { .. } => Ok(()),

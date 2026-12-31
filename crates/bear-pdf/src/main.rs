@@ -10,6 +10,7 @@ mod command;
 mod diagnostics;
 mod dialogs;
 mod doc;
+mod exporting;
 mod extras;
 mod find;
 mod guard;

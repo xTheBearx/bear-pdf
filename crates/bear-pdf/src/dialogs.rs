@@ -316,6 +316,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             | Dialog::ConfirmRedact
             | Dialog::BreakSignature(..)
             | Dialog::OpenLink(_)
+            | Dialog::Form(Sheet::Details(..))
     );
     if harmless && ctx.input(|i| i.key_pressed(Key::Enter)) {
         pressed = pressed.or(Some(choices(&dialog)[0].0));

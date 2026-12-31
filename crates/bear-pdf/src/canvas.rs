@@ -382,6 +382,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     );
                     picture(app, ui, sheet);
                     marks(app, ui, sheet);
+                    select::menu(app, &response, sheet);
                     mouse(app, &response, sheet);
                     preview(app, ui.painter(), sheet);
                 }

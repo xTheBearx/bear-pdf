@@ -245,6 +245,8 @@ pub struct ToolState {
     pub typing: Option<Typing>,
     pub editing: Option<Editing>,
     pub selection: Option<Selection>,
+    /// The page whose selected words were last clicked with the right button.
+    pub copy_menu: Option<usize>,
     /// Where the drag that is selecting text began.
     pub anchor: Option<(usize, Point)>,
     pub redactions: Vec<(usize, Rect)>,
@@ -271,6 +273,7 @@ impl Default for ToolState {
             typing: None,
             editing: None,
             selection: None,
+            copy_menu: None,
             anchor: None,
             redactions: Vec::new(),
             picture: None,

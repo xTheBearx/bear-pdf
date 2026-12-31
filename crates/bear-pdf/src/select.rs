@@ -7,6 +7,8 @@ use egui::{PointerButton, Pos2, Response, Ui, vec2};
 
 use crate::app::App;
 use crate::canvas::{HIGHLIGHT, Sheet};
+use crate::command::Command;
+use crate::menu::entry;
 use crate::redline::mark;
 use crate::tools::{Selection, Tool};
 
@@ -19,6 +21,26 @@ fn show(app: &mut App, page: usize, found: Selected) {
         boxes: found.boxes.into_iter().map(|r| (page, r)).collect(),
         text: found.text,
     });
+}
+
+/// A right click on selected words offers to copy them.
+pub fn menu(app: &mut App, response: &Response, sheet: Sheet) {
+    if response.secondary_clicked() {
+        let at = response.interact_pointer_pos().map(|p| sheet.to_page(p));
+        let on = at.is_some_and(|at| {
+            app.tools.selection.as_ref().is_some_and(|s| {
+                s.boxes.iter().any(|(page, r)| {
+                    *page == sheet.page
+                        && (r.x0..=r.x1).contains(&at.x)
+                        && (r.y0..=r.y1).contains(&at.y)
+                })
+            })
+        });
+        app.tools.copy_menu = on.then_some(sheet.page);
+    }
+    if app.tools.copy_menu == Some(sheet.page) && app.tools.selection.is_some() {
+        response.context_menu(|ui| entry(app, ui, Command::Copy));
+    }
 }
 
 /// A press starts a selection; clicks take a word or a line.

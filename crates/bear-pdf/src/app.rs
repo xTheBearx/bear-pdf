@@ -178,6 +178,7 @@ impl App {
         match command {
             C::Open | C::Quit | C::Theme(_) | C::Keys | C::About | C::Batch => true,
             C::ToggleSide | C::Show(_) | C::Use(_) => true,
+            C::Copy => self.tools.selection.is_some(),
             C::ReopenTab => !self.closed.is_empty(),
             C::Undo => tab.is_some_and(|t| !t.busy && t.history.can_undo()),
             C::Redo => tab.is_some_and(|t| !t.busy && t.history.can_redo()),
@@ -192,6 +193,14 @@ impl App {
                 self.can_change() && tab.is_some_and(|t| t.page + 1 < t.info.pages.len())
             }
             _ => tab.is_some(),
+        }
+    }
+
+    /// Puts the selected words on the clipboard.
+    fn copy(&mut self, ctx: &egui::Context) {
+        if let Some(selection) = &self.tools.selection {
+            ctx.copy_text(selection.text.clone());
+            self.message = "✓ Copied".to_string();
         }
     }
 
@@ -239,6 +248,7 @@ impl App {
                 ctx.set_theme(choice);
             }
             C::Keys => self.dialog = Some(Dialog::Keys),
+            C::Copy => self.copy(ctx),
             C::Publish => self.publish(),
             C::ExportMarkups => self.export_markups(),
             C::Recognise | C::Reduce | C::Password | C::Compare | C::Batch => {
@@ -448,9 +458,8 @@ impl App {
             self.run(ctx, command);
         }
         let copy = !typing && ctx.input(|i| i.events.contains(&egui::Event::Copy));
-        if let (true, Some(selection)) = (copy, &self.tools.selection) {
-            ctx.copy_text(selection.text.clone());
-            self.message = "✓ Copied".to_string();
+        if copy {
+            self.copy(ctx);
         }
         let delete = |i: &egui::InputState| {
             i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)

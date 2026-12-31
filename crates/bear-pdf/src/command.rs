@@ -16,6 +16,7 @@ pub enum Command {
     Quit,
     Undo,
     Redo,
+    Copy,
     Find,
     Show(View),
     Use(Tool),
@@ -60,7 +61,7 @@ const CTRL_SHIFT: Modifiers = Modifiers {
 };
 
 /// The commands that have keys. Those with Shift come first so that they are matched first.
-pub const KEYS: [(Command, Modifiers, Key); 25] = [
+pub const KEYS: [(Command, Modifiers, Key); 26] = [
     (Command::SaveAs, CTRL_SHIFT, Key::S),
     (Command::ReopenTab, CTRL_SHIFT, Key::T),
     (Command::Open, CTRL, Key::O),
@@ -70,6 +71,8 @@ pub const KEYS: [(Command, Modifiers, Key); 25] = [
     (Command::Quit, CTRL, Key::Q),
     (Command::Undo, CTRL, Key::Z),
     (Command::Redo, CTRL, Key::Y),
+    // Arrives as a copy event rather than a key: listed for the menus and the key list.
+    (Command::Copy, CTRL, Key::C),
     (Command::Find, CTRL, Key::F),
     (Command::Show(View::Read), CTRL, Key::Num1),
     (Command::Show(View::Edit), CTRL, Key::Num2),
@@ -101,6 +104,7 @@ impl Command {
             Command::Quit => "Quit",
             Command::Undo => "Undo",
             Command::Redo => "Redo",
+            Command::Copy => "Copy",
             Command::Find => "Find",
             Command::Show(view) => view.words(),
             Command::Use(tool) => tool.words(),
@@ -145,6 +149,7 @@ impl Command {
             self,
             Command::Show(_)
                 | Command::Use(_)
+                | Command::Copy
                 | Command::Find
                 | Command::ZoomIn
                 | Command::ZoomOut

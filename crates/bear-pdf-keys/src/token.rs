@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use bear_pdf_core::certificate::{self, Algorithm, Identity, Sign};
 use cryptoki::context::{CInitializeArgs, CInitializeFlags, Pkcs11};
 use cryptoki::mechanism::Mechanism;
-use cryptoki::object::{Attribute, AttributeType, ObjectClass};
+use cryptoki::object::{Attribute, AttributeType, ObjectClass, ObjectHandle};
 use cryptoki::session::{Session, UserType};
 use cryptoki::slot::Slot;
 use cryptoki::types::AuthPin;
@@ -106,13 +106,17 @@ fn by_card(
     let key = *key
         .first()
         .ok_or("the card holds no key for this certificate")?;
-    let (mechanism, data) = match algorithm {
-        Algorithm::Rsa => (Mechanism::Sha256RsaPkcs, message.to_vec()),
-        Algorithm::P256 => (Mechanism::Ecdsa, Sha256::digest(message).to_vec()),
-        Algorithm::P384 => (Mechanism::Ecdsa, Sha384::digest(message).to_vec()),
-        Algorithm::Ed25519 => return Err("Ed25519 keys on cards are not supported".into()),
+    let signature = if asks_each_time(&session, key) {
+        confirmed(&session, key, algorithm, &pin, message)?
+    } else {
+        let (mechanism, data) = match algorithm {
+            Algorithm::Rsa => (Mechanism::Sha256RsaPkcs, message.to_vec()),
+            Algorithm::P256 => (Mechanism::Ecdsa, Sha256::digest(message).to_vec()),
+            Algorithm::P384 => (Mechanism::Ecdsa, Sha384::digest(message).to_vec()),
+            Algorithm::Ed25519 => return Err("Ed25519 keys on cards are not supported".into()),
+        };
+        session.sign(&mechanism, key, &data).map_err(failed)?
     };
-    let signature = session.sign(&mechanism, key, &data).map_err(failed)?;
     Ok(match algorithm {
         Algorithm::Rsa => signature,
         _ => {
@@ -120,6 +124,39 @@ fn by_card(
             der::ecdsa(r, s)
         }
     })
+}
+
+/// Whether the key wants the PIN again for each signature, as signing keys on company and
+/// government cards often do.
+fn asks_each_time(session: &Session, key: ObjectHandle) -> bool {
+    let asked = [AttributeType::AlwaysAuthenticate];
+    let got = session.get_attributes(key, &asked).unwrap_or_default();
+    got.iter()
+        .any(|a| matches!(a, Attribute::AlwaysAuthenticate(true)))
+}
+
+/// Signs with such a key: the PIN is given between starting the signature and making it.
+/// The card does the hashing, as only those ways can be done in the two steps this needs.
+fn confirmed(
+    session: &Session,
+    key: ObjectHandle,
+    algorithm: Algorithm,
+    pin: &AuthPin,
+    message: &[u8],
+) -> Result<Vec<u8>, String> {
+    let failed = |e: cryptoki::error::Error| format!("the card would not sign ({e})");
+    let mechanism = match algorithm {
+        Algorithm::Rsa => Mechanism::Sha256RsaPkcs,
+        Algorithm::P256 => Mechanism::EcdsaSha256,
+        Algorithm::P384 => Mechanism::EcdsaSha384,
+        Algorithm::Ed25519 => return Err("Ed25519 keys on cards are not supported".into()),
+    };
+    session.sign_init(&mechanism, key).map_err(failed)?;
+    session
+        .login(UserType::ContextSpecific, Some(pin))
+        .map_err(|e| format!("the card refused the PIN ({e})"))?;
+    session.sign_update(message).map_err(failed)?;
+    session.sign_final().map_err(failed)
 }
 
 fn offer(

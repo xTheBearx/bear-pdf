@@ -425,7 +425,7 @@ impl App {
         }
         self.take_up(tool);
         if tool == Tool::Certify && self.tools.certificate.is_none() {
-            self.jobs.pick(Pick::Certificate);
+            self.look_for_keys();
         }
         if tool == Tool::Image {
             self.jobs.pick(Pick::Picture);

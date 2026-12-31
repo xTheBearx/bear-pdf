@@ -6,6 +6,7 @@
 |---|---|
 | Add a way of changing a file | `core/edit.rs` `Edit`, then `apply`; a test in `core/tests/` |
 | Passwords, signatures, recognition, size, comparison, batches | `core/protect.rs`, `sign.rs`, `verify.rs`, `ocr.rs`, `compress.rs`, `compare.rs`, `batch.rs`; `app/extras.rs`, `sheets.rs`, `panels.rs` |
+| Moving, reshaping and retyping marks | `core/editable.rs`, `core/shape.rs`, `app/pick.rs`, `app/typing.rs`, `app/markprops.rs` |
 | Selecting text by dragging | `core/text.rs` `span`, `app/select.rs` |
 | Redline marks, stamps, revision table, flattening | `core/markup.rs`, `revisions.rs`, `publish.rs`; `app/redline.rs` |
 | Add a command, menu entry or key | `app/command.rs`, `app/menu.rs` `MENUS`, `app/app.rs` `run` |
@@ -37,9 +38,11 @@
 | `crates/bear-pdf/src/jobs.rs` | Runs slow work, file dialogs included, away from the window's thread. |
 | `crates/bear-pdf/src/macos.rs` | Receives the files that Finder asks the running program to open. |
 | `crates/bear-pdf/src/main.rs` | Starts Bear PDF: opens the window and the files named on the command line. |
+| `crates/bear-pdf/src/markprops.rs` | The panel for a chosen mark: what about it is not changed by dragging or typing. |
 | `crates/bear-pdf/src/menu.rs` | The menu bar: every command with its key. |
 | `crates/bear-pdf/src/organize.rs` | The Pages view: all pages side by side, to choose, move and drag. |
 | `crates/bear-pdf/src/panels.rs` | The panels for new form fields, certificate signatures and the results of a comparison. |
+| `crates/bear-pdf/src/pick.rs` | Taking hold of a mark on the page: choosing it, moving it and stretching it. |
 | `crates/bear-pdf/src/print/windows.rs` | Prints on Windows: asks for the printer, then sends each page as a picture. |
 | `crates/bear-pdf/src/print.rs` | Sends a file to a printer. |
 | `crates/bear-pdf/src/props.rs` | The panel at the right: what belongs to the tool in hand, the form or the signature. |
@@ -55,6 +58,7 @@
 | `crates/bear-pdf/src/toolbar.rs` | The buttons of the page bar: an icon over its name, with like tools in one drop-down. |
 | `crates/bear-pdf/src/toolicons.rs` | The line icons of the page bar's buttons, on the design's 16 by 16 grid. |
 | `crates/bear-pdf/src/tools.rs` | The views, the tools and what the tool in hand is in the middle of. |
+| `crates/bear-pdf/src/typing.rs` | Words typed straight on the page, for new marks and marks already there. |
 | `crates/bear-pdf/src/widgets.rs` | The controls of the Bear design that egui does not have as they are. |
 | `crates/bear-pdf-core/src/annotate.rs` | Adds, lists and removes annotations: highlights, notes, drawings and shapes. |
 | `crates/bear-pdf-core/src/appearance.rs` | Writes PDF drawing commands: colours, the standard font and self-contained drawings. |
@@ -64,6 +68,7 @@
 | `crates/bear-pdf-core/src/compare.rs` | Finds what differs between two files: the words added and removed, and pages whose |
 | `crates/bear-pdf-core/src/compress.rs` | Makes a file smaller: pictures are sampled down and packed harder, and so is the rest. |
 | `crates/bear-pdf-core/src/edit.rs` | The one entry point for changing a file: an [`Edit`] applied to its bytes. |
+| `crates/bear-pdf-core/src/editable.rs` | Changing marks already in a file. |
 | `crates/bear-pdf-core/src/error.rs` | The ways an operation on a PDF can fail, worded for the person using the program. |
 | `crates/bear-pdf-core/src/fields.rs` | Makes new form fields, and takes fields away. |
 | `crates/bear-pdf-core/src/forms.rs` | Lists the fields of a form and fills them in. |
@@ -82,6 +87,7 @@
 | `crates/bear-pdf-core/src/redact.rs` | Removes what lies under marked areas, for good. |
 | `crates/bear-pdf-core/src/render.rs` | Draws pages into pixels with `hayro`. |
 | `crates/bear-pdf-core/src/revisions.rs` | The revision table: one on the drawing, gaining a row for each revision. |
+| `crates/bear-pdf-core/src/shape.rs` | The geometry of a mark: what it covers, where it can be taken hold of, and how it changes |
 | `crates/bear-pdf-core/src/sign.rs` | Signs a file with a certificate. The signature is added after the file's own bytes, so |
 | `crates/bear-pdf-core/src/text.rs` | Finds the words on a page and where they are, for search, highlighting and text editing. |
 | `crates/bear-pdf-core/src/textedit.rs` | Changes one run of a page's existing text: the letters written by one text command. |
@@ -89,6 +95,7 @@
 | `crates/bear-pdf-core/tests/common/mod.rs` | Builds the small files the tests work on. |
 | `crates/bear-pdf-core/tests/edits.rs` | Changes files as the program does and reads the results back. |
 | `crates/bear-pdf-core/tests/features.rs` | Passwords, compression, new fields, comparison, signatures, text recognition and batches. |
+| `crates/bear-pdf-core/tests/marks.rs` | Marks can be moved, reshaped and retyped after they are placed. |
 | `crates/bear-pdf-core/tests/redline.rs` | Redline marks, their authors, the revision table, flattening and the markup list. |
 | `crates/bear-pdf-core/tests/select.rs` | Selecting text by dragging, double and triple clicking. |
 | `tools/code_map.py` | Writes the file list of docs/CODE-MAP.md from each source file's own first sentence. |

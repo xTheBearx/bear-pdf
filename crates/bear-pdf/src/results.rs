@@ -11,6 +11,7 @@ use crate::app::App;
 use crate::dialogs::Dialog;
 use crate::doc::DocInfo;
 use crate::jobs::{Done, Pick};
+use crate::pick;
 use crate::recovery;
 use crate::sheets;
 use crate::tab::Tab;
@@ -155,7 +156,10 @@ impl App {
             Ok((bytes, info)) => {
                 tab.history.push(bytes);
                 tab.refresh(info);
+                // A mark that was moved or changed stays chosen.
+                let kept = self.tools.picked.take();
                 self.tools.clear();
+                self.tools.picked = kept.filter(|_| pick::keeps_numbering(&change));
                 self.message = "✓ Done".to_string();
             }
             Err(Error::Letters(letters))

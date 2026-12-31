@@ -4,6 +4,9 @@ A PDF viewer and editor for Linux, Windows and macOS.
 
 ## What it does
 
+- **Marks stay editable:** click a mark to move it, stretch it by its squares or delete it, and
+  double-click its words to type over them on the page. New text is typed where it goes. The panel
+  at the right holds what the page does not show, such as colour, line width and comments.
 - **Read:** tabs, page thumbnails, table of contents, find, zoom, print, highlights and notes.
   Drag to select text as in a word processor (double-click for a word, triple-click for a line)
   and copy it. Hold the middle mouse button to drag the page about.

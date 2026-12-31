@@ -15,6 +15,7 @@ use crate::tab::Tab;
 use crate::theme::Theme;
 use crate::tools::{Tool, ToolState, View};
 use crate::{bars, canvas, dialogs, menu, organize, print, props, recovery, side};
+use crate::{pick, typing};
 
 const ZOOMS: [f32; 12] = [
     0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0,
@@ -119,7 +120,7 @@ impl App {
     }
 
     pub fn choose_tab(&mut self, index: usize) {
-        if index != self.active {
+        if index != self.active && typing::commit(self) {
             self.active = index;
             self.tools.clear();
             self.find.hits.clear();
@@ -134,6 +135,10 @@ impl App {
     }
 
     pub fn apply(&mut self, edit: Edit) {
+        // Any other change may renumber the marks, so the chosen one is let go.
+        if !pick::keeps_numbering(&edit) {
+            self.tools.picked = None;
+        }
         if !self.can_change() {
             let why = self.tab().and_then(|t| t.info.locked.clone());
             self.message = why.unwrap_or_else(|| "Still working on the last change".to_string());
@@ -192,6 +197,10 @@ impl App {
 
     pub fn run(&mut self, ctx: &egui::Context, command: Command) {
         use Command as C;
+        // The words go into the file first; the command is then asked for again.
+        if command.waits_for_typing() && self.hold_for_typing() {
+            return;
+        }
         if !self.enabled(command) {
             return;
         }
@@ -286,6 +295,10 @@ impl App {
     }
 
     pub fn show(&mut self, view: View) {
+        // Words being typed go into the file before the page changes.
+        if !typing::commit(self) {
+            return;
+        }
         self.view = view;
         self.tools.clear();
         self.redline.calibrating = false;
@@ -372,7 +385,25 @@ impl App {
         }
     }
 
+    /// If words are being typed, writes them and says to ask again.
+    fn hold_for_typing(&mut self) -> bool {
+        let Some(typed) = self.tools.typing.as_ref() else {
+            return false;
+        };
+        if typed.text.trim().is_empty() {
+            self.tools.typing = None;
+            return false;
+        }
+        if typing::commit(self) {
+            self.message = "Your words were placed on the page: choose that again".to_string();
+        }
+        true
+    }
+
     pub fn ask_close(&mut self, index: usize) {
+        if self.hold_for_typing() {
+            return;
+        }
         match self.tabs.get(index) {
             Some(t) if t.history.is_unsaved() => self.dialog = Some(Dialog::ConfirmClose(t.id)),
             Some(_) => self.close(index),
@@ -421,6 +452,12 @@ impl App {
             ctx.copy_text(selection.text.clone());
             self.message = "✓ Copied".to_string();
         }
+        let delete = |i: &egui::InputState| {
+            i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)
+        };
+        if !typing && self.tools.picked.is_some() && ctx.input(delete) {
+            pick::delete(self);
+        }
         if !typing && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.tools.clear();
             self.find.hits.clear();
@@ -442,6 +479,10 @@ impl App {
         });
         for path in dropped {
             self.jobs.read(path, None);
+        }
+        if ctx.input(|i| i.viewport().close_requested()) && self.hold_for_typing() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            return;
         }
         let unsaved = self.tabs.iter().any(|t| t.history.is_unsaved());
         if ctx.input(|i| i.viewport().close_requested()) && unsaved && !self.quitting {

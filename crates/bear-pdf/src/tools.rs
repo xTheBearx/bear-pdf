@@ -1,5 +1,7 @@
 //! The views, the tools and what the tool in hand is in the middle of.
 
+use bear_pdf_core::annotate::Shape;
+use bear_pdf_core::shape::Part;
 use std::sync::Arc;
 
 use bear_pdf_core::geometry::{Point, Rect};
@@ -189,13 +191,35 @@ pub struct Drag {
     pub points: Vec<Point>,
 }
 
-/// Words being typed for a new note or text.
-pub struct Draft {
+/// A mark being dragged by one of its parts.
+pub struct Grab {
+    pub part: Part,
+    pub from: Point,
+    pub to: Point,
+}
+
+/// The mark chosen on the page, and what the panel holds of it until it is written.
+pub struct Picked {
+    pub tab: u64,
     pub page: usize,
-    pub at: Point,
-    /// What a callout points at.
-    pub tip: Option<Point>,
+    pub index: usize,
+    pub grab: Option<Grab>,
+    pub width: f32,
+    pub size: f32,
+    pub comment: String,
+}
+
+/// Words being typed on the page.
+pub struct Typing {
+    pub tab: u64,
+    pub page: usize,
+    /// The mark typed over, or none for a new one.
+    pub over: Option<usize>,
+    pub shape: Shape,
+    pub color: [u8; 3],
     pub text: String,
+    /// Not yet given the keyboard.
+    pub fresh: bool,
 }
 
 /// A run of existing text being changed.
@@ -217,7 +241,8 @@ pub struct ToolState {
     pub width: f32,
     pub text_size: f32,
     pub drag: Option<Drag>,
-    pub draft: Option<Draft>,
+    pub picked: Option<Picked>,
+    pub typing: Option<Typing>,
     pub editing: Option<Editing>,
     pub selection: Option<Selection>,
     /// Where the drag that is selecting text began.
@@ -242,7 +267,8 @@ impl Default for ToolState {
             width: 2.0,
             text_size: 12.0,
             drag: None,
-            draft: None,
+            picked: None,
+            typing: None,
             editing: None,
             selection: None,
             anchor: None,
@@ -262,7 +288,7 @@ impl ToolState {
     /// Drops everything tied to places in the current file.
     pub fn clear(&mut self) {
         self.drag = None;
-        self.draft = None;
+        self.picked = None;
         self.editing = None;
         self.selection = None;
         self.anchor = None;
@@ -272,7 +298,7 @@ impl ToolState {
     pub fn take_up(&mut self, tool: Tool) {
         if self.tool != tool {
             self.tool = tool;
-            self.draft = None;
+            self.picked = None;
             self.editing = None;
             self.drag = None;
             self.field_entries.clear();

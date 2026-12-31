@@ -11,7 +11,8 @@ use crate::clock;
 use crate::jobs::Pick;
 use crate::panels;
 use crate::theme::Palette;
-use crate::tools::{Draft, Tool};
+use crate::tools::Tool;
+use crate::typing;
 use crate::widgets::{Look, bar_button, heading, option_group};
 
 pub const RED: [u8; 3] = [217, 48, 37];
@@ -164,7 +165,7 @@ fn stamp(app: &mut App, page: usize, area: Rect, size: Option<f32>) {
 }
 
 /// How long `points` on the page is in the drawing, in words.
-fn length(app: &App, points: f32) -> String {
+pub fn length(app: &App, points: f32) -> String {
     match app.tab().and_then(|t| t.scale.as_ref()) {
         Some((per_unit, unit)) => format!("{:.2} {unit}", points / per_unit),
         None => format!("{:.1} mm on paper", points * 25.4 / 72.0),
@@ -205,12 +206,12 @@ fn revision_row(app: &mut App, page: usize, at: Point) {
 pub fn click(app: &mut App, page: usize, at: Point) {
     match app.tools.tool {
         Tool::Comment => {
-            app.tools.draft = Some(Draft {
-                page,
+            let shape = Shape::Text {
                 at,
-                tip: None,
                 text: String::new(),
-            });
+                size: app.tools.text_size,
+            };
+            typing::start(app, page, shape, app.tools.color);
         }
         Tool::Stamp => {
             let size = size_of_click(app);
@@ -237,12 +238,13 @@ pub fn drag(app: &mut App, page: usize, first: Point, last: Point) {
         Tool::Stamp => stamp(app, page, area, None),
         Tool::Measure => measure(app, page, first, last),
         Tool::Callout => {
-            app.tools.draft = Some(Draft {
-                page,
+            let shape = Shape::Callout {
+                tip: first,
                 at: last,
-                tip: Some(first),
                 text: String::new(),
-            });
+                size: app.tools.text_size,
+            };
+            typing::start(app, page, shape, app.tools.color);
         }
         _ => {}
     }
@@ -258,29 +260,6 @@ fn colors(app: &mut App, ui: &mut Ui) {
     ui.horizontal(|ui| {
         option_group(ui, &app.theme, &mut app.tools.color, &MEANINGS);
     });
-}
-
-/// The words of a comment or callout and the button that puts them on the page.
-fn words(app: &mut App, ui: &mut Ui) {
-    let Some(draft) = app.tools.draft.as_mut() else {
-        return;
-    };
-    ui.add(egui::TextEdit::multiline(&mut draft.text).desired_width(f32::INFINITY));
-    let ready = !draft.text.trim().is_empty();
-    let (page, at, tip, text) = (draft.page, draft.at, draft.tip, draft.text.clone());
-    if bar_button(ui, &app.theme, "Add to page", Look::Main, ready).clicked() {
-        let size = app.tools.text_size;
-        let shape = match tip {
-            Some(tip) => Shape::Callout {
-                tip,
-                at,
-                text,
-                size,
-            },
-            None => Shape::Text { at, text, size },
-        };
-        mark(app, page, shape, app.tools.color);
-    }
 }
 
 pub fn stamp_panel(app: &mut App, ui: &mut Ui, p: &Palette) {
@@ -376,7 +355,6 @@ pub fn panel(app: &mut App, ui: &mut Ui, p: &Palette) {
                     let size = egui::DragValue::new(&mut app.tools.text_size).range(4.0..=96.0);
                     ui.add(size.suffix(" pt"));
                 });
-                words(app, ui);
             }
         }
     }

@@ -101,6 +101,59 @@ fn strike(rects: &[Rect]) -> Result<Mark> {
     })
 }
 
+/// The box that words take with their top left at `at`, as `block` draws it.
+pub(crate) fn text_box(at: Point, text: &str, size: f32) -> Rect {
+    let wide = text
+        .lines()
+        .map(|l| width_of(l, size).unwrap_or(size * 0.5 * l.chars().count() as f32))
+        .fold(0.0, f32::max);
+    let tall = text.lines().count().max(1) as f32 * size * 1.2;
+    Rect {
+        x0: at.x,
+        y0: at.y,
+        x1: at.x + wide + 2.0 * PAD,
+        y1: at.y + tall + 2.0 * PAD,
+    }
+}
+
+/// A picture fitted into `area` without stretching it.
+fn picture(
+    doc: &mut Document,
+    area: Rect,
+    data: &[u8],
+    resources: &mut Dictionary,
+) -> Result<Mark> {
+    if area.width() < 4.0 || area.height() < 4.0 {
+        return Err(Error::Refused("Drag out a larger area for the picture."));
+    }
+    let image = image::load_from_memory(data)?.to_rgba8();
+    let (w, h) = (image.width() as f32, image.height() as f32);
+    let scale = (area.width() / w).min(area.height() / h);
+    let (w, h) = (w * scale, h * scale);
+    resources.set(
+        "XObject",
+        dictionary! { "Picture" => images::add(doc, &image)? },
+    );
+    Ok(Mark {
+        subtype: "Stamp",
+        kind: "Picture",
+        area: Rect {
+            x0: area.x0,
+            y0: area.y0,
+            x1: area.x0 + w,
+            y1: area.y0 + h,
+        },
+        commands: format!(
+            "q {w} 0 0 {} {} {} cm /Picture Do Q\n",
+            -h,
+            area.x0,
+            area.y0 + h
+        ),
+        contents: String::new(),
+        entries: Dictionary::new(),
+    })
+}
+
 /// The lines of a comment and the box they need with its top left at `at`.
 fn block(at: Point, text: &str, size: f32) -> Result<(Rect, String)> {
     if text.trim().is_empty() {
@@ -441,6 +494,7 @@ fn mark(
             stamp(doc, new, resources)
         }
         Shape::Revision { at, label } => triangle(g, *at, label),
+        Shape::Picture { area, data } => picture(doc, *area, data, resources),
         Shape::Measure { from, to, label } => measure(g, *from, *to, label),
         _ => Err(Error::Refused("This mark cannot be drawn.")),
     }

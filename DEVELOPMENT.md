@@ -11,16 +11,34 @@ cargo run --release -- file.pdf
 On Linux the build also needs `libxkbcommon-dev` and `libwayland-dev` (or your system's
 equivalents). The program uses the desktop's file dialogs (XDG portal) and `lp` (CUPS).
 
-The checks are listed in [AGENTS.md](AGENTS.md).
+## Test
+
+Tests run on your own computer, not on GitHub. Before committing, and before tagging:
+
+```sh
+bash tools/check.sh
+```
+
+The commands it runs are listed in [AGENTS.md](AGENTS.md).
 
 ## Publish a release
 
-1. Raise `version` in `Cargo.toml`, run `cargo build` to update `Cargo.lock`, and merge to `main`.
-2. In **Actions → Release**, choose **Run workflow** on `main`.
+A release is the only thing that runs on GitHub.
 
-The workflow builds every package for x64 and ARM64, installs and removes them on Linux and
-Windows, builds and opens the Mac disk image, then publishes the release with `SHA256SUMS`. A pull request that changes packaging
-runs the same tests and publishes nothing.
+1. Raise `version` in `Cargo.toml`, run `cargo build` to update `Cargo.lock`, and merge to `main`.
+2. Run `bash tools/check.sh`.
+3. Tag the commit with the same version and push the tag:
+
+```sh
+git tag v0.1.0
+```
+
+```sh
+git push origin v0.1.0
+```
+
+The workflow builds every package, checks that each installs on the system it is for, then
+publishes the release with `SHA256SUMS`. If a step fails, nothing is published.
 
 ## Windows signing
 

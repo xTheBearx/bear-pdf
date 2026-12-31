@@ -1,18 +1,10 @@
-# Builds, tests and publishes a release. Start it from the Actions tab on main.
-# A pull request that touches packaging builds and tests the installers, unsigned,
-# and publishes nothing. The version comes from Cargo.toml.
+# Builds and publishes a release. It runs only when a version tag such as v0.1.0 is pushed.
+# Tests of the source are run locally before tagging: tools/check.sh.
 name: Release
 
 on:
-  workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - .cargo/**
-      - Cargo.toml
-      - Cargo.lock
-      - packaging/**
-      - integration/**
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
   contents: read
@@ -51,27 +43,21 @@ jobs:
       - name: Read the version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match version $version in Cargo.toml."
+            exit 1
+          fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup toolchain install stable --profile minimal
           rustup default stable
           rustup target add ${{ matrix.target }} ${{ runner.os == 'macOS' && 'x86_64-apple-darwin' || '' }}
 
       - name: Install Linux tools
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev desktop-file-utils rpm
-
-      - name: Check
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets --target ${{ matrix.target }} -- -D warnings
-
-      - name: Test
-        if: ${{ !matrix.cross }}
-        run: cargo test --locked --target ${{ matrix.target }}
 
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
@@ -160,7 +146,7 @@ jobs:
           retention-days: 7
 
   # Signs and packs the Windows programs. The signing key is available only here, where
-  # no code from the libraries runs, and only for a release from main.
+  # no code from the libraries runs.
   windows:
     needs: build
     runs-on: ubuntu-24.04
@@ -173,7 +159,10 @@ jobs:
       - name: Read the version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match version $version in Cargo.toml."
+            exit 1
+          fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
       - run: sudo apt-get update && sudo apt-get install -y nsis osslsigncode zip
@@ -185,19 +174,16 @@ jobs:
 
       - name: Sign and pack
         env:
-          RELEASE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
-          WINDOWS_CERTIFICATE: ${{ github.ref == 'refs/heads/main' && secrets.WINDOWS_CERTIFICATE || '' }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
           # A release must not go out unsigned because a secret is missing.
-          if [ "$RELEASE" = true ]; then
-            for name in WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD; do
-              if [ -z "${!name}" ]; then
-                echo "::error::The secret $name is missing. See DEVELOPMENT.md."
-                exit 1
-              fi
-            done
-          fi
+          for name in WINDOWS_CERTIFICATE WINDOWS_CERTIFICATE_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The secret $name is missing. See DEVELOPMENT.md."
+              exit 1
+            fi
+          done
           for arch in x64 arm64; do
             mkdir -p "out/$arch"
             bash packaging/windows.sh "$VERSION" "files/windows-$arch/bear-pdf.exe" "$arch" "out/$arch"
@@ -295,7 +281,6 @@ jobs:
           Test-Removed
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [build, windows-test]
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -316,13 +301,9 @@ jobs:
           path: files
           merge-multiple: true
 
-      - name: Create the tag and release
+      - name: Create the release
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-          if git ls-remote --exit-code "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "refs/tags/v$version"; then
-            echo "::error::v$version already exists. Raise the version in Cargo.toml first."
-            exit 1
-          fi
+          version=${GITHUB_REF_NAME#v}
           cd files
           packages=(
             bear-pdf-"$version"-windows-{x64,arm64}{-setup.exe,.zip}
@@ -337,5 +318,5 @@ jobs:
           sed -e "s|@VERSION@|$version|g" -e "s|@DOWNLOAD@|$downloads|g" \
             ../integration/release-notes.md > ../notes.md
           gh release create "v$version" "${packages[@]}" SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Bear PDF $version" --notes-file ../notes.md

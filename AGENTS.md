@@ -20,13 +20,16 @@ Behaviour that must be preserved:
 
 ## Commands
 
+Run tests locally. A GitHub workflow runs only for a tagged release: add no push or pull
+request triggers.
+
 Run from the repository root with a current stable Rust.
 
 | Check | Command |
 |---|---|
 | Run | `cargo run --release -- file.pdf` |
 | One test | `cargo test -p bear-pdf-core redaction` |
-| Full local check | `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` |
+| Full local check | `bash tools/check.sh` |
 | Windows build from Linux | `cargo build --release --target x86_64-pc-windows-gnu` (needs mingw-w64) |
 | Code map | `python tools/code_map.py` |
 | Source checks | `python ../bear-design/tools/check_standard.py . --parsers --native rust` |

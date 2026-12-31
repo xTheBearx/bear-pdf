@@ -5,9 +5,9 @@ use egui::{Frame, Margin, RichText, Sense, Ui, vec2};
 use crate::app::App;
 use crate::command::{CMD, Command};
 use crate::theme::semibold;
-use crate::tools::{Tool, View};
-use crate::widgets::{Look, icon_button, underlined};
-use crate::{dialogs::Dialog, icons, toolicons};
+use crate::tools::View;
+use crate::widgets::{Look, bar_button, underlined};
+use crate::{icons, toolbar};
 
 fn bar(id: &'static str, height: f32, fill: egui::Color32) -> egui::Panel {
     egui::Panel::top(id).exact_size(height).frame(
@@ -113,58 +113,6 @@ pub fn tabs(app: &mut App, ui: &mut Ui) {
     });
 }
 
-fn command_button(app: &mut App, ui: &mut Ui, command: Command, look: Look) {
-    let enabled = app.enabled(command);
-    let icon = toolicons::command(command);
-    let mut response = icon_button(ui, &app.theme, icon, command.words(), look, enabled);
-    if let Some(keys) = command.shortcut() {
-        let text = format!("{} ({})", command.words(), ui.ctx().format_shortcut(&keys));
-        response = response.on_hover_text(text);
-    }
-    if response.clicked() {
-        app.run(ui.ctx(), command);
-    }
-}
-
-fn view_commands(app: &mut App, ui: &mut Ui) {
-    for &tool in app.view.tools() {
-        let look = if app.tools.tool == tool {
-            Look::On
-        } else {
-            Look::Plain
-        };
-        let icon = toolicons::tool(tool);
-        let response = icon_button(ui, &app.theme, icon, tool.words(), look, true);
-        if response.on_hover_text(tool.hint()).clicked() {
-            app.run(ui.ctx(), Command::Use(tool));
-        }
-    }
-    if app.view == View::Pages {
-        for command in [
-            Command::RotateLeft,
-            Command::RotateRight,
-            Command::MoveEarlier,
-            Command::MoveLater,
-            Command::InsertFile,
-            Command::Extract,
-            Command::DeletePages,
-        ] {
-            command_button(app, ui, command, Look::Plain);
-        }
-    }
-    if app.view == View::Edit && app.tools.tool == Tool::Redact {
-        let count = app.tools.redactions.len();
-        let words = format!("Redact {count} marked…");
-        let icon = toolicons::tool(Tool::Redact);
-        if icon_button(ui, &app.theme, icon, &words, Look::Plain, count > 0).clicked() {
-            app.dialog = Some(Dialog::ConfirmRedact);
-        }
-    }
-    ui.separator();
-    command_button(app, ui, Command::Undo, Look::Plain);
-    command_button(app, ui, Command::Redo, Look::Plain);
-}
-
 fn find_field(app: &mut App, ui: &mut Ui) {
     let field = egui::TextEdit::singleline(&mut app.find.query)
         .hint_text(format!("Find  ({CMD}F)"))
@@ -209,13 +157,13 @@ pub fn page_bar(app: &mut App, ui: &mut Ui) {
     panel.show(ui, |ui| {
         // Narrow windows wrap the commands to a second line rather than cut them off.
         ui.horizontal_wrapped(|ui| {
-            view_commands(app, ui);
+            toolbar::view_commands(app, ui);
             ui.separator();
             find_field(app, ui);
             if app.view != View::Pages {
-                command_button(app, ui, Command::Extract, Look::Plain);
+                toolbar::command(app, ui, Command::Extract);
             }
-            command_button(app, ui, Command::Save, Look::Main);
+            toolbar::command(app, ui, Command::Save);
         });
     });
 }
@@ -314,6 +262,9 @@ pub fn start_page(app: &mut App, ui: &mut Ui) {
         ui.add_space(ui.available_height() / 3.0);
         ui.label(RichText::new("No file is open. Open one, or drop it here.").color(p.muted));
         ui.add_space(8.0);
-        command_button(app, ui, Command::Open, Look::Main);
+        let words = Command::Open.words();
+        if bar_button(ui, &app.theme, words, Look::Main, true).clicked() {
+            app.run(ui.ctx(), Command::Open);
+        }
     });
 }

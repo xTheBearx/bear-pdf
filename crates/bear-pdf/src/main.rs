@@ -28,6 +28,7 @@ mod sheets;
 mod side;
 mod tab;
 mod theme;
+mod toolbar;
 mod toolicons;
 mod tools;
 mod widgets;

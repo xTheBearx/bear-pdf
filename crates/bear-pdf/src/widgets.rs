@@ -14,43 +14,88 @@ pub enum Look {
     On,
 }
 
-/// A button of a bar: 28 high, with a divider outline.
-pub fn bar_button(ui: &mut Ui, theme: &Theme, words: &str, look: Look, enabled: bool) -> Response {
-    icon_button(ui, theme, &[], words, look, enabled)
-}
-
-/// A bar button with its icon before the words.
-pub fn icon_button(
-    ui: &mut Ui,
-    theme: &Theme,
-    icon: Strokes,
-    words: &str,
-    look: Look,
-    enabled: bool,
-) -> Response {
-    let p = theme.palette(ui.ctx());
-    let (ink, fill, line) = match look {
+/// The colours of a bar button: its words, its fill and its outline.
+fn colours(p: &Palette, look: Look, enabled: bool) -> (Color32, Color32, Color32) {
+    match look {
         _ if !enabled => (p.disabled, p.button, p.border),
         Look::Plain => (p.text, p.button, p.divider),
         Look::Main => (p.accent, p.button, p.accent),
         Look::On => (p.on_toggle, p.toggle_bg, p.divider),
-    };
-    let text = RichText::new(words).color(ink);
-    let button = if icon.is_empty() {
-        egui::Button::new(text)
-    } else {
-        let side = theme.size("icon-bar");
-        let picture = egui::Atom::paint(vec2(side, side), move |ui, args| {
-            icons::paint(ui.painter(), args.rect, icon, ink);
-        });
-        egui::Button::new((picture, text))
-    };
-    let button = button
+    }
+}
+
+/// A button of a bar: 28 high, with a divider outline.
+pub fn bar_button(ui: &mut Ui, theme: &Theme, words: &str, look: Look, enabled: bool) -> Response {
+    let p = theme.palette(ui.ctx());
+    let (ink, fill, line) = colours(&p, look, enabled);
+    let button = egui::Button::new(RichText::new(words).color(ink))
         .fill(fill)
         .stroke(Stroke::new(1.0, line))
         .corner_radius(CornerRadius::same(theme.size("radius-bar") as u8))
         .min_size(vec2(theme.size("bar-button"), theme.size("bar-button")));
     ui.add_enabled(enabled, button)
+}
+
+/// What a stacked button shows.
+pub struct Face<'a> {
+    pub icon: Strokes,
+    pub words: &'a str,
+    /// Whether the name opens a list, marked with a small pointer after it.
+    pub lists: bool,
+}
+
+/// A bar button with its icon above its name.
+pub fn stacked_button(
+    ui: &mut Ui,
+    theme: &Theme,
+    face: Face,
+    look: Look,
+    enabled: bool,
+) -> Response {
+    let Face { icon, words, lists } = face;
+    let p = theme.palette(ui.ctx());
+    let (ink, fill, line) = colours(&p, look, enabled);
+    let galley = egui::WidgetText::from(RichText::new(words).color(ink)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    let side = theme.size("icon-view");
+    let height = theme.size("bar-button") + side;
+    // The pointer is drawn, since the font has no sign for it.
+    let pointer = if lists { 10.0 } else { 0.0 };
+    let named = galley.size().x + pointer;
+    let width = named + 2.0 * theme.size("bar-button-pad");
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(width.max(height), height), sense);
+    let pointed = enabled && (response.hovered() || response.has_focus());
+    let line = if pointed { p.accent } else { line };
+    let radius = CornerRadius::same(theme.size("radius-bar") as u8);
+    let stroke = Stroke::new(1.0, line);
+    ui.painter()
+        .rect(rect, radius, fill, stroke, egui::StrokeKind::Inside);
+    let top = rect.top() + 6.0;
+    let picture = egui::Rect::from_center_size(
+        egui::pos2(rect.center().x, top + side / 2.0),
+        vec2(side, side),
+    );
+    icons::paint(ui.painter(), picture, icon, ink);
+    let at = egui::pos2(rect.center().x - named / 2.0, picture.bottom() + 3.0);
+    let tip = egui::pos2(at.x + named - 3.0, at.y + galley.size().y / 2.0 + 2.0);
+    ui.painter().galley(at, galley, ink);
+    if lists {
+        let corners = vec![tip, tip + vec2(-3.0, -4.0), tip + vec2(3.0, -4.0)];
+        let shape = egui::Shape::convex_polygon(corners, ink, Stroke::NONE);
+        ui.painter().add(shape);
+    }
+    let name = words.to_string();
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
+    response
 }
 
 /// One of a few: a track with an orange pill on the chosen one.

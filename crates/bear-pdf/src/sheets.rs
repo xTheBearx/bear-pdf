@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use bear_pdf_core::batch::Action;
 use bear_pdf_core::compress::Level;
 use bear_pdf_core::edit::Edit;
-use egui::{Button, ScrollArea, TextEdit, Ui};
+use egui::{Button, TextEdit, Ui};
 
 use crate::app::App;
 use crate::dialogs::{Answer, Dialog};
@@ -187,26 +187,35 @@ fn secret(ui: &mut Ui, label: &str, typed: &mut String) {
     }
 }
 
-/// The files in the order they will be joined, with buttons to change it.
-fn join_order(ui: &mut Ui, files: &mut Vec<PathBuf>) {
+/// The chosen files, each of which can be left out; for joining, in an order that can be
+/// changed. The list scrolls when there are many.
+fn file_list(ui: &mut Ui, files: &mut Vec<PathBuf>, ordered: bool) {
     let count = files.len();
     let (mut swap, mut remove) = (None, None);
-    ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+    crate::widgets::scrolled(ui, "files", |ui| {
         for (i, file) in files.iter().enumerate() {
             ui.horizontal(|ui| {
-                let up = ui.add_enabled(i > 0, Button::new("↑"));
-                if up.on_hover_text("Earlier").clicked() {
-                    swap = Some((i - 1, i));
-                }
-                let down = ui.add_enabled(i + 1 < count, Button::new("↓"));
-                if down.on_hover_text("Later").clicked() {
-                    swap = Some((i, i + 1));
+                if ordered {
+                    let up = ui.add_enabled(i > 0, Button::new("↑"));
+                    if up.on_hover_text("Earlier").clicked() {
+                        swap = Some((i - 1, i));
+                    }
+                    let down = ui.add_enabled(i + 1 < count, Button::new("↓"));
+                    if down.on_hover_text("Later").clicked() {
+                        swap = Some((i, i + 1));
+                    }
                 }
                 if ui.button("×").on_hover_text("Leave out").clicked() {
                     remove = Some(i);
                 }
                 let name = file.file_name().unwrap_or_default().to_string_lossy();
-                ui.label(format!("{}. {name}", i + 1));
+                let number = if ordered {
+                    format!("{}. ", i + 1)
+                } else {
+                    String::new()
+                };
+                let label = egui::Label::new(format!("{number}{name}")).truncate();
+                ui.add(label).on_hover_text(file.display().to_string());
             });
         }
     });
@@ -226,9 +235,8 @@ fn batch_body(app: &mut App, ui: &mut Ui) {
         secret(ui, "Password", &mut app.batch.password);
     }
     ui.add_space(8.0);
-    if app.batch.task == Task::Join {
-        join_order(ui, &mut app.batch.files);
-    }
+    let ordered = app.batch.task == Task::Join;
+    file_list(ui, &mut app.batch.files, ordered);
     let count = app.batch.files.len();
     let folder = app.batch.folder.as_ref().map(|f| f.display().to_string());
     let mut pick = None;

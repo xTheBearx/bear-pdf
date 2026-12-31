@@ -10,7 +10,7 @@ use crate::icons;
 use crate::recovery;
 use crate::sheets::{self, Sheet};
 use crate::update;
-use crate::widgets::{Look, bar_button};
+use crate::widgets::{Look, bar_button, scrolled};
 
 pub enum Dialog {
     Error(String),
@@ -298,7 +298,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let (title, text) = text_of(&dialog);
     let (modal, closed) = popup(app, ctx, title, |app, ui| {
         if !text.is_empty() {
-            ui.label(&text);
+            // A report or a list of files can be long.
+            scrolled(ui, "words", |ui| {
+                ui.label(&text);
+            });
         }
         if let Dialog::Form(sheet) = &mut dialog {
             sheets::body(app, ui, sheet);

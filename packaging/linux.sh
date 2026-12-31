@@ -26,7 +26,8 @@ install -Dm644 packaging/bear-pdf.svg "$icons/scalable/apps/bear-pdf.svg"
 install -Dm644 packaging/bear-pdf.desktop \
   "$root/usr/share/applications/bear-pdf.desktop"
 install -Dm644 README.md "$doc/README.md"
-install -Dm644 -t "$doc" assets/fonts/{Inter-LICENSE,JetBrainsMono-OFL}.txt assets/ocr/OCR-MODELS.md
+install -Dm644 -t "$doc" LICENSE assets/ocr/OCR-MODELS.md \
+  assets/fonts/{Inter-LICENSE,JetBrainsMono-OFL}.txt
 
 # The newest C library features the program uses decide where it can run.
 glibc=$(objdump -T "$binary" | grep -oP 'GLIBC_\K[0-9.]+' | sort -V | tail -1)
@@ -58,7 +59,7 @@ Name: bear-pdf
 Version: $version
 Release: 1
 Summary: $summary
-License: LicenseRef-Unspecified
+License: GPL-3.0-only
 Requires: libEGL.so.1()(64bit), libGL.so.1()(64bit)
 Requires: libwayland-client.so.0()(64bit), libwayland-cursor.so.0()(64bit), \
 libwayland-egl.so.1()(64bit)
@@ -80,6 +81,7 @@ cp -a $root/. %{buildroot}/
 /usr/share/applications/bear-pdf.desktop
 /usr/share/icons/hicolor/*/apps/bear-pdf.*
 %doc /usr/share/doc/bear-pdf/README.md
+%license /usr/share/doc/bear-pdf/LICENSE
 %license /usr/share/doc/bear-pdf/Inter-LICENSE.txt
 %license /usr/share/doc/bear-pdf/JetBrainsMono-OFL.txt
 %license /usr/share/doc/bear-pdf/OCR-MODELS.md
@@ -91,7 +93,7 @@ rpmbuild --quiet -bb --target "$rpm" --define "_topdir $work/rpm" \
 cp "$work"/rpm/RPMS/$rpm/*.rpm "$output/$name.rpm"
 
 mkdir -p "$work/$name/integration" "$work/$name/assets/fonts"
-cp README.md "$work/$name/"
+cp README.md LICENSE "$work/$name/"
 cp packaging/bear-pdf-256.png "$work/$name/assets/bear-pdf.png"
 cp assets/fonts/{Inter-LICENSE,JetBrainsMono-OFL}.txt "$work/$name/assets/fonts/"
 mkdir -p "$work/$name/assets/ocr"

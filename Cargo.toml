@@ -4,6 +4,7 @@ members = ["crates/bear-pdf-core", "crates/bear-pdf"]
 
 [workspace.package]
 version = "0.1.2"
+license = "GPL-3.0-only"
 
 # The models run many times faster optimised.
 [profile.dev.package."*"]

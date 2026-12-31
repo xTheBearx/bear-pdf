@@ -2,8 +2,9 @@
 
 use lopdf::{Dictionary, Document, Object, ObjectId, dictionary};
 
-use crate::appearance::{self, helvetica, hex, win_ansi};
+use crate::appearance;
 use crate::geometry::{PageGeometry, Rect};
+use crate::lettering;
 use crate::pdf::{array_at, dict_at, page_id, resolve};
 use crate::{Error, Result};
 
@@ -146,7 +147,7 @@ pub(crate) fn value(doc: &Document, widget: ObjectId) -> String {
 
 /// Draws the text of a field inside its box.
 fn text_look(doc: &mut Document, widget: ObjectId, text: &str) -> Result<()> {
-    let bytes = win_ansi(text)?;
+    let words = lettering::words(text)?;
     let values: Vec<f32> = array_at(doc, doc.get_dictionary(widget)?, b"Rect")
         .iter()
         .filter_map(|o| o.as_float().ok())
@@ -163,14 +164,14 @@ fn text_look(doc: &mut Document, widget: ObjectId, text: &str) -> Result<()> {
         String::new()
     };
     let commands = format!(
-        "{outline}/Tx BMC q 1 1 {} {} re W n BT /Helv {size} Tf 0 g 2 {} Td {} Tj ET Q EMC",
+        "{outline}/Tx BMC q 1 1 {} {} re W n BT /{} {size} Tf 0 g 2 {} Td {} Tj ET Q EMC",
         w - 2.0,
         h - 2.0,
+        words.font,
         (h - size) / 2.0 + size * 0.22,
-        hex(&bytes),
+        words.hex(),
     );
-    let font = helvetica(doc);
-    let resources = dictionary! { "Font" => dictionary! { "Helv" => font } };
+    let resources = dictionary! { "Font" => lettering::fonts(doc, &commands)? };
     let look = appearance::form(doc, [0.0, 0.0, w, h], resources, commands);
     doc.get_dictionary_mut(widget)?
         .set("AP", dictionary! { "N" => look });

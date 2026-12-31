@@ -3,8 +3,9 @@
 use lopdf::{Dictionary, Document, Object, ObjectId, dictionary};
 
 use crate::annotate;
-use crate::appearance::{self, helvetica, numbers};
+use crate::appearance::{self, numbers};
 use crate::geometry::{Point, Rect};
+use crate::lettering;
 use crate::markup::{as_seen, width_of, words};
 use crate::pdf::{array_at, page_id, resolve};
 use crate::render::Source;
@@ -143,7 +144,7 @@ fn drawn(
     let g = source.geometry(page)?;
     let (area, commands) = drawing(at, rows)?;
     let bounds = g.rect_to_file(area);
-    let resources = dictionary! { "Font" => dictionary! { "Helv" => helvetica(doc) } };
+    let resources = dictionary! { "Font" => lettering::fonts(doc, &commands)? };
     let look = appearance::form(doc, bounds, resources, as_seen(g) + &commands);
     let kept: Vec<Object> = rows
         .iter()

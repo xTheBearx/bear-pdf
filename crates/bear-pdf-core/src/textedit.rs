@@ -8,8 +8,8 @@ use std::collections::HashSet;
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Document, Encoding, Object, ObjectId, StringFormat};
 
-use crate::appearance::{helvetica, win_ansi};
 use crate::geometry::{Point, Rect};
+use crate::lettering;
 use crate::pdf::{add_resource, dict_at, inherited, page_id, resolve, set_content};
 use crate::render::Source;
 use crate::text::{self, Letter};
@@ -303,7 +303,7 @@ fn replacement(old: &Operation, bytes: Vec<u8>) -> Vec<Operation> {
 }
 
 /// Replaces the run starting at letter `glyph`. With `standard_font` the new text is written in
-/// Helvetica, for when the file's font lacks a letter.
+/// Helvetica or Inter, for when the file's font lacks a letter.
 pub fn replace(
     doc: &mut Document,
     source: &Source,
@@ -313,22 +313,22 @@ pub fn replace(
     standard_font: bool,
 ) -> Result<()> {
     let id = page_id(doc, page)?;
+    let other = standard_font.then(|| lettering::words(new)).transpose()?;
     let (mut content, op, bytes, font, size) = {
         let parsed = parse(doc, source, page)?;
         let show = parsed.show_of(glyph)?;
         parsed.checked(show)?;
-        let bytes = if standard_font {
-            win_ansi(new)?
-        } else {
-            parsed.encode(show, new)?
+        let bytes = match &other {
+            Some(words) => words.bytes(),
+            None => parsed.encode(show, new)?,
         };
         let found = (show.op, bytes, show.font.clone(), show.size);
         let (op, bytes, font, size) = found;
         (parsed.content, op, bytes, font, size)
     };
     let mut ops = replacement(&content.operations[op], bytes);
-    if standard_font {
-        let added = helvetica(doc);
+    if let Some(words) = &other {
+        let added = lettering::font(doc, words)?;
         let name = add_resource(doc, id, "Font", added.into())?;
         let choose = |name: Vec<u8>| Operation::new("Tf", vec![Object::Name(name), size.into()]);
         ops.insert(ops.len() - 1, choose(name.into_bytes()));

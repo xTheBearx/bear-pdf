@@ -537,6 +537,7 @@ dependencies = [
  "rten-imageproc",
  "sha2",
  "similar",
+ "skrifa 0.50.0",
  "thiserror 2.0.28",
  "x509-cert",
 ]

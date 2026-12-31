@@ -7,9 +7,10 @@ use lopdf::{
     Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream, StringFormat, dictionary,
 };
 
-use crate::appearance::{helvetica, hex, numbers, text_width, win_ansi};
+use crate::appearance::numbers;
 use crate::certificate::Identity;
 use crate::geometry::{PageGeometry, Point, Rect};
+use crate::lettering;
 use crate::pdf::{array_at, dict_at, load, page_id};
 use crate::render::Source;
 use crate::{Error, Result, cms_build, images, markup};
@@ -61,11 +62,11 @@ fn appearance(
         };
         (iw * scale, ih * scale)
     });
-    let texts: Vec<Vec<u8>> = lines
+    let texts = lines
         .iter()
-        .map(|line| win_ansi(line).unwrap_or_else(|_| b"(signed)".to_vec()))
-        .collect();
-    let widest = texts.iter().map(|t| text_width(t)).fold(0.1, f32::max);
+        .map(|line| lettering::words(line).or_else(|_| lettering::words("(signed)")))
+        .collect::<Result<Vec<_>>>()?;
+    let widest = texts.iter().map(|t| t.width).fold(0.1, f32::max);
     let rows = 1.25 * texts.len() as f32 + 0.3;
     let fitting = ((room.height() - ph - 4.0) / rows)
         .min(inside / widest)
@@ -80,8 +81,8 @@ fn appearance(
     );
     for (i, text) in texts.iter().enumerate() {
         let y = text_height - 2.0 - size * 1.25 * (i as f32 + 1.0);
-        let text = hex(text);
-        commands += &format!("BT /Helv {size} Tf 0 g 4 {y} Td {text} Tj ET\n");
+        let (font, text) = (text.font, text.hex());
+        commands += &format!("BT /{font} {size} Tf 0 g 4 {y} Td {text} Tj ET\n");
     }
     let origin = g.to_file(Point::new(0.0, 0.0));
     let right = g.to_file(Point::new(1.0, 0.0));
@@ -99,12 +100,12 @@ fn appearance(
         commands += &format!("q {pw} 0 0 {ph} 4 {} cm /Sig Do Q\n", text_height - 2.0);
         pictures.set("Sig", images::add(doc, &image)?);
     }
-    let font = helvetica(doc);
+    let fonts = lettering::fonts(doc, &commands)?;
     let dict = dictionary! {
         "Type" => "XObject", "Subtype" => "Form", "BBox" => numbers(&[0.0, 0.0, w, h]),
         "Matrix" => numbers(&turn),
         "Resources" => dictionary! {
-            "Font" => dictionary! { "Helv" => font },
+            "Font" => fonts,
             "XObject" => pictures,
         },
     };

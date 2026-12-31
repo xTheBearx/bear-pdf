@@ -467,3 +467,39 @@ fn the_scale_and_revision_rows_can_be_changed() {
     let gone = done(&changed, Edit::SetRevisions { rows: Vec::new() });
     assert!(revisions::rows(&load(&gone).unwrap()).is_empty());
 }
+
+#[test]
+fn other_scripts_are_written_and_read_back() {
+    let text = "Ωμέγα Проверка";
+    let added = done(
+        &file(&["one"]),
+        Edit::AddText {
+            page: 0,
+            at: Point::new(20.0, 60.0),
+            text: text.to_string(),
+            size: 12.0,
+            color: [0, 0, 0],
+        },
+    );
+    let read = words(&added, 0);
+    assert!(
+        read.contains("Проверка") && read.contains("Ωμέγα"),
+        "{read}"
+    );
+    let noted = done(
+        &added,
+        Edit::Watermark(Watermark {
+            pages: vec![0],
+            text: "Черновик".to_string(),
+            size: 40.0,
+            color: [200, 0, 0],
+            opacity: 0.3,
+            angle: 45.0,
+        }),
+    );
+    // The font is kept once, however often it is used.
+    let fonts = load(&noted).unwrap().objects.into_values();
+    let kept = fonts.filter(|o| o.as_dict().is_ok_and(|d| d.has(b"BearFont")));
+    assert_eq!(kept.count(), 1);
+    assert!(!bear_pdf_core::writable("中文"));
+}

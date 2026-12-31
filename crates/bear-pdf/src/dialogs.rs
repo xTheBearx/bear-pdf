@@ -94,7 +94,7 @@ fn text_of(dialog: &Dialog) -> (&'static str, String) {
             "The font lacks some letters",
             format!(
                 "This file's copy of the font cannot write: {letters}\nThe line can be \
-                 written in Helvetica instead, which will look different."
+                 written in a built-in font instead, which will look different."
             ),
         ),
         Dialog::BreakSignature(..) => (
@@ -130,7 +130,7 @@ fn choices(dialog: &Dialog) -> &'static [(Answer, &'static str)] {
         Dialog::ConfirmDelete(_) => &[(Yes, "Delete"), (Cancel, "Cancel")],
         Dialog::ConfirmClose(_) => &[(Yes, "Save"), (No, "Discard"), (Cancel, "Cancel")],
         Dialog::ConfirmQuit => &[(Yes, "Save all"), (No, "Discard"), (Cancel, "Cancel")],
-        Dialog::OtherFont(..) => &[(Yes, "Use Helvetica"), (Cancel, "Cancel")],
+        Dialog::OtherFont(..) => &[(Yes, "Use built-in font"), (Cancel, "Cancel")],
         Dialog::Recover(_) => &[(Yes, "Recover"), (No, "Discard"), (Cancel, "Later")],
         Dialog::BreakSignature(..) => &[(Yes, "Change it"), (Cancel, "Cancel")],
         Dialog::OpenLink(_) => &[(Yes, "Open"), (Cancel, "Cancel")],

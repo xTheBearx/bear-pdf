@@ -102,6 +102,7 @@
 | `crates/bear-pdf-core/src/history.rs` | Holds the versions of an open file for undo, redo and knowing what is unsaved. |
 | `crates/bear-pdf-core/src/images.rs` | Turns pictures into PDF image objects. |
 | `crates/bear-pdf-core/src/inspect.rs` | Does with a file everything that showing it would do, so that a throwaway process can find |
+| `crates/bear-pdf-core/src/lettering.rs` | Words as they go into a drawing. Western European text uses the standard Helvetica, which |
 | `crates/bear-pdf-core/src/lib.rs` | The rules of Bear PDF: reading, drawing and changing PDF files without a window. |
 | `crates/bear-pdf-core/src/links.rs` | The links on a page: to a web address, or to another page of the same file. Every other |
 | `crates/bear-pdf-core/src/markup.rs` | The drawings of the redline marks: strike-outs, comments, clouds, callouts, stamps, |

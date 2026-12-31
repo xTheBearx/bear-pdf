@@ -6,6 +6,7 @@
 pub mod annotate;
 mod appearance;
 pub use appearance::win_ansi;
+pub use lettering::writable;
 pub mod batch;
 mod certificate;
 mod cms_build;
@@ -22,6 +23,7 @@ pub mod geometry;
 pub mod history;
 mod images;
 pub mod inspect;
+pub mod lettering;
 pub mod links;
 mod markup;
 mod merge;

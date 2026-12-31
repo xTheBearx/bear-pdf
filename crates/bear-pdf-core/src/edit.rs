@@ -5,7 +5,7 @@ use std::sync::Arc;
 use lopdf::{Document, ObjectId};
 
 use crate::annotate::{self, Annotation};
-use crate::appearance::{Color, fill, helvetica, hex, win_ansi};
+use crate::appearance::{Color, fill};
 use crate::certificate::Identity;
 use crate::compress::{self, Level};
 use crate::editable;
@@ -16,8 +16,8 @@ use crate::render::Source;
 use crate::revisions::{self, Row};
 use crate::stamping::{Numbering, Watermark};
 use crate::{
-    Error, Result, Step, details, forms, images, markup, merge, ocr, outline, pages, paging,
-    redact, scale, sign, stamping, textedit,
+    Error, Result, Step, details, forms, images, lettering, markup, merge, ocr, outline, pages,
+    paging, redact, scale, sign, stamping, textedit,
 };
 
 #[derive(Debug, Clone)]
@@ -187,17 +187,18 @@ fn add_text(doc: &mut Document, source: &Source, new: NewText) -> Result<()> {
         return Err(Error::Refused("Type the text to add first."));
     }
     let id = page_id(doc, new.page)?;
-    let lines = new.text.lines().map(win_ansi).collect::<Result<Vec<_>>>()?;
-    let font = helvetica(doc);
-    let name = add_resource(doc, id, "Font", font.into())?;
+    let lines = new.text.lines().map(lettering::words);
+    let lines = lines.collect::<Result<Vec<_>>>()?;
     let mut commands = as_seen(source, new.page)? + &fill(new.color);
     for (i, line) in lines.iter().enumerate() {
         let baseline = new.at.y + new.size * (0.8 + 1.2 * i as f32);
+        let font = lettering::font(doc, line)?;
+        let name = add_resource(doc, id, "Font", font.into())?;
         commands += &format!(
             "BT /{name} {} Tf 1 0 0 -1 {} {baseline} Tm {} Tj ET\n",
             new.size,
             new.at.x,
-            hex(line)
+            line.hex()
         );
     }
     draw_on_page(doc, id, commands.into_bytes())

@@ -51,7 +51,7 @@ The things people do most.
 Open the **Edit** view.
 
 - **Edit text:** click a line, change it in the panel, and apply. Paragraphs do not reflow. A font often
-  holds only the letters the file already uses; Bear PDF offers Helvetica for the others.
+  holds only the letters the file already uses; Bear PDF offers a built-in font for the others.
 - **Add text:** click where it goes and type on the page. Click elsewhere to place it.
 - **Image:** choose a picture, then drag out its place.
 - Added text and pictures can be moved and changed later, and others can remove them.

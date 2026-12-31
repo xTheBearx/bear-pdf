@@ -7,8 +7,9 @@
 use lopdf::{Dictionary, Document, Object, dictionary};
 
 use crate::annotate::{Annotation, Parts, Shape};
-use crate::appearance::{self, Color, helvetica, hex, numbers, text_width, win_ansi};
+use crate::appearance::{self, Color, numbers};
 use crate::geometry::{PageGeometry, Point, Rect};
+use crate::lettering;
 use crate::{Error, Result, images};
 
 /// Where a stamp or signature keeps the size of its lettering.
@@ -36,15 +37,16 @@ pub(crate) fn as_seen(g: PageGeometry) -> String {
 
 /// One line of words with its left end and baseline at `x`, `y`.
 pub(crate) fn words(text: &str, x: f32, y: f32, size: f32) -> Result<String> {
-    let bytes = win_ansi(text)?;
+    let words = lettering::words(text)?;
     Ok(format!(
-        "BT /Helv {size} Tf 1 0 0 -1 {x} {y} Tm {} Tj ET\n",
-        hex(&bytes)
+        "BT /{} {size} Tf 1 0 0 -1 {x} {y} Tm {} Tj ET\n",
+        words.font,
+        words.hex()
     ))
 }
 
 pub(crate) fn width_of(text: &str, size: f32) -> Result<f32> {
-    Ok(text_width(&win_ansi(text)?) * size)
+    Ok(lettering::words(text)?.width * size)
 }
 
 fn frame(r: Rect, paint: &str) -> String {
@@ -516,10 +518,9 @@ pub(crate) fn parts(
     g: PageGeometry,
     a: &Annotation,
 ) -> Result<(Parts, Dictionary)> {
-    let mut resources = dictionary! {
-        "Font" => dictionary! { "Helv" => helvetica(doc) },
-    };
+    let mut resources = Dictionary::new();
     let mark = mark(doc, g, &a.shape, &mut resources)?;
+    resources.set("Font", lettering::fonts(doc, &mark.commands)?);
     let mut entries = mark.entries;
     entries.set("Subj", lopdf::text_string(mark.kind));
     entries.set("Contents", lopdf::text_string(&mark.contents));

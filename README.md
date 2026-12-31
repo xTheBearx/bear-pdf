@@ -74,7 +74,10 @@ See [DEVELOPMENT.md](DEVELOPMENT.md).
 - Text is edited one run at a time, usually a line or part of one. Paragraphs do not reflow.
 - A file often holds only the letters of a font that it uses. To type any other letter, the
   program offers to write the line in Helvetica.
-- Added text is Helvetica and covers Western European letters only.
+- Added text, stamps, comments, page numbers, watermarks and the revision table are Helvetica,
+  or Inter (which is then kept in the file, about 250 KB) for letters Helvetica lacks. That
+  covers Latin, Greek and Cyrillic; Chinese, Japanese, Korean, Arabic, Hebrew and Indian
+  scripts cannot be typed.
 - Text inside repeated page parts (form objects) cannot be edited.
 - A redacted page becomes a picture, so its words can no longer be selected. The rest of the
   file is not searched for the same words.
@@ -90,7 +93,6 @@ See [DEVELOPMENT.md](DEVELOPMENT.md).
 - A stamp records who says they signed; only a certificate signature can show it.
 - The scale for measuring is saved in the file, and Bear PDF reads it back; other programs
   do not. In a signed or read-only file it lasts until the file is closed.
-- Stamps, comments and the revision table cover Western European letters only.
 - Comparing finds changed words, and pages that look different. It does not say what changed
   in a picture or drawing.
 - Pages are drawn by a young library; some unusual files may look different than elsewhere.

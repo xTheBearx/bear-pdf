@@ -10,6 +10,7 @@ use crate::diagnostics;
 use crate::dialogs::Dialog;
 use crate::helpview::{self, Help};
 use crate::jobs::{Done, Jobs, Pick};
+use crate::recent::Recent;
 use crate::redline::{BLUE, GREEN, RED, Redline, Signer};
 use crate::render_cache::RenderCache;
 use crate::sheets::BatchForm;
@@ -17,12 +18,9 @@ use crate::tab::Tab;
 use crate::theme::Theme;
 use crate::tools::{Tool, ToolState, View};
 use crate::updates::{self, Updates};
+use crate::viewing::{self, PageBox};
 use crate::{bars, canvas, dialogs, menu, organize, print, props, recovery, side};
-use crate::{pick, typing};
-
-const ZOOMS: [f32; 12] = [
-    0.25, 0.33, 0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 6.0,
-];
+use crate::{pick, start, typing};
 
 #[derive(Default)]
 pub struct Find {
@@ -50,6 +48,7 @@ pub struct App {
     pub tabs: Vec<Tab>,
     pub active: usize,
     closed: Vec<PathBuf>,
+    pub recent: Recent,
     pub view: View,
     pub tools: ToolState,
     pub jobs: Jobs,
@@ -58,6 +57,7 @@ pub struct App {
     /// What is going on, in words, for the status bar.
     pub message: String,
     pub find: Find,
+    pub page_box: PageBox,
     pub side_tab: SideTab,
     pub side_open: bool,
     /// What is typed in each form field, by its object.
@@ -93,6 +93,10 @@ impl App {
             tabs: Vec::new(),
             active: 0,
             closed: Vec::new(),
+            recent: Recent::read(
+                stored("recent-on").as_deref() != Some("off"),
+                stored("recent").as_deref(),
+            ),
             view: View::Read,
             tools: ToolState::default(),
             jobs: Jobs::new(ctx.clone()),
@@ -100,6 +104,7 @@ impl App {
             dialog: dialogs::Dialog::recovery(recovery::left_over()),
             message: "Ready".to_string(),
             find: Find::default(),
+            page_box: PageBox::default(),
             side_tab: SideTab::Pages,
             side_open: stored("side").as_deref() != Some("closed"),
             typed: Default::default(),
@@ -191,6 +196,8 @@ impl App {
         }
         match command {
             C::Open | C::Quit | C::Theme(_) | C::FollowLinks | C::Batch => true,
+            C::RememberRecent => true,
+            C::FullScreen => true,
             C::Help | C::Diagnostics | C::Updates | C::About => true,
             C::ToggleSide | C::Show(_) | C::Use(_) => true,
             C::Copy => self.tools.selection.is_some(),
@@ -225,7 +232,7 @@ impl App {
         if command.waits_for_typing() && self.hold_for_typing() {
             return;
         }
-        if !self.enabled(command) {
+        if !self.enabled(command) || viewing::run(self, ctx, command) {
             return;
         }
         match command {
@@ -247,7 +254,6 @@ impl App {
             C::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             C::Undo => self.step_history(false),
             C::Redo => self.step_history(true),
-            C::Find => self.find.focus = true,
             C::Show(view) => self.show(view),
             C::Use(tool) => self.use_tool(tool),
             C::ToggleSide => self.side_open = !self.side_open,
@@ -272,9 +278,11 @@ impl App {
                 ctx.set_theme(choice);
             }
             C::FollowLinks => self.follow_links = !self.follow_links,
+            C::RememberRecent => self.recent.switch(),
             C::Help => self.open_help(),
             C::Diagnostics | C::Updates => self.run_help(ctx, command),
             C::Copy => self.copy(ctx),
+            C::Find => self.find.focus = true,
             C::Publish => self.publish(),
             C::ExportMarkups => self.export_markups(),
             C::Recognise | C::Reduce | C::Password | C::Compare | C::Batch => {
@@ -301,23 +309,7 @@ impl App {
             return;
         };
         let page = tab.page;
-        if matches!(command, C::ZoomIn | C::ZoomOut | C::ZoomReset) {
-            tab.fit = false;
-        }
         match command {
-            C::ZoomIn => {
-                tab.zoom = ZOOMS
-                    .into_iter()
-                    .find(|&z| z > tab.zoom + 0.001)
-                    .unwrap_or(6.0)
-            }
-            C::ZoomOut => {
-                let smaller = ZOOMS.into_iter().rev().find(|&z| z < tab.zoom - 0.001);
-                tab.zoom = smaller.unwrap_or(0.25);
-            }
-            C::ZoomReset => tab.zoom = 1.0,
-            C::NextPage => tab.go_to(page + 1),
-            C::PreviousPage => tab.go_to(page.saturating_sub(1)),
             C::RotateLeft => self.apply(Edit::Rotate {
                 pages,
                 degrees: -90,
@@ -477,6 +469,7 @@ impl App {
             return;
         }
         let tab = self.tabs.remove(index);
+        self.recent.leave(&tab.path, tab.page, tab.info.pages.len());
         // Only this tab's own unsaved work is given up: a copy kept from an earlier run stays.
         if tab.history.is_unsaved() {
             recovery::drop_copy(&tab.path);
@@ -525,6 +518,7 @@ impl App {
             pick::delete(self);
         }
         if !typing && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            viewing::set_full_screen(ctx, false);
             self.tools.clear();
             self.find.hits.clear();
         }
@@ -562,7 +556,9 @@ impl App {
 
     /// The panels at the sides and the pages of the file.
     fn show_file(&mut self, ui: &mut egui::Ui) {
-        if self.view != View::Pages {
+        // Full screen is for the pages: the panels beside them stay away.
+        let full = viewing::is_full_screen(ui.ctx());
+        if self.view != View::Pages && !full {
             side::show(self, ui);
             props::show(self, ui);
         }
@@ -570,7 +566,7 @@ impl App {
         let fill = egui::Frame::new().fill(window);
         egui::CentralPanel::default().frame(fill).show(ui, |ui| {
             if self.tab().is_none() {
-                bars::start_page(self, ui);
+                start::show(self, ui);
             } else if self.view == View::Pages {
                 organize::show(self, ui);
             } else {
@@ -590,13 +586,15 @@ impl eframe::App for App {
         if self.dialog.is_none() && self.updates.is_none() {
             self.keys(&ctx);
         }
-        menu::show(self, ui);
-        bars::views(self, ui);
-        // The view's own tools stand right under the views, above the open files.
-        if !self.help.shown {
-            bars::page_bar(self, ui);
+        if !viewing::is_full_screen(&ctx) {
+            menu::show(self, ui);
+            bars::views(self, ui);
+            // The view's own tools stand right under the views, above the open files.
+            if !self.help.shown {
+                bars::page_bar(self, ui);
+            }
+            bars::tabs(self, ui);
         }
-        bars::tabs(self, ui);
         bars::status(self, ui);
         if self.help.shown {
             helpview::show(self, ui);
@@ -618,6 +616,12 @@ impl eframe::App for App {
         storage.set_string("theme", theme.to_string());
         let links = if self.follow_links { "on" } else { "off" };
         storage.set_string("links", links.to_string());
+        for tab in &self.tabs {
+            self.recent.leave(&tab.path, tab.page, tab.info.pages.len());
+        }
+        let on = if self.recent.on { "on" } else { "off" };
+        storage.set_string("recent-on", on.to_string());
+        storage.set_string("recent", self.recent.stored());
         let side = if self.side_open { "open" } else { "closed" };
         storage.set_string("side", side.to_string());
         storage.set_string("signer-name", self.signer.name.clone());

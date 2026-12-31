@@ -26,6 +26,12 @@ pub enum Command {
     ToggleSide,
     NextPage,
     PreviousPage,
+    FirstPage,
+    LastPage,
+    GoToPage,
+    FitWidth,
+    FitPage,
+    FullScreen,
     RotateLeft,
     RotateRight,
     DeletePages,
@@ -42,6 +48,8 @@ pub enum Command {
     Theme(egui::ThemePreference),
     /// Whether a click on a link in a file follows it.
     FollowLinks,
+    /// Whether the files opened lately are remembered.
+    RememberRecent,
     Help,
     Diagnostics,
     Updates,
@@ -65,7 +73,7 @@ const CTRL_SHIFT: Modifiers = Modifiers {
 };
 
 /// The commands that have keys. Those with Shift come first so that they are matched first.
-pub const KEYS: [(Command, Modifiers, Key); 26] = [
+pub const KEYS: [(Command, Modifiers, Key); 30] = [
     (Command::SaveAs, CTRL_SHIFT, Key::S),
     (Command::ReopenTab, CTRL_SHIFT, Key::T),
     (Command::Open, CTRL, Key::O),
@@ -90,6 +98,10 @@ pub const KEYS: [(Command, Modifiers, Key); 26] = [
     (Command::ZoomReset, CTRL, Key::Num0),
     (Command::NextPage, Modifiers::NONE, Key::PageDown),
     (Command::PreviousPage, Modifiers::NONE, Key::PageUp),
+    (Command::FirstPage, Modifiers::NONE, Key::Home),
+    (Command::LastPage, Modifiers::NONE, Key::End),
+    (Command::GoToPage, CTRL, Key::G),
+    (Command::FullScreen, Modifiers::NONE, Key::F11),
     (Command::RotateRight, CTRL, Key::R),
     (Command::RotateLeft, CTRL_SHIFT, Key::R),
     (Command::Help, Modifiers::NONE, Key::F1),
@@ -112,9 +124,23 @@ impl Command {
             Command::Find => "Find",
             Command::Show(view) => view.words(),
             Command::Use(tool) => tool.words(),
-            Command::Theme(_) | Command::FollowLinks => self.setting_words(),
+            Command::Theme(_) | Command::FollowLinks | Command::RememberRecent => {
+                self.setting_words()
+            }
             Command::Help | Command::Diagnostics | Command::Updates => self.help_words(),
             Command::About => "About Bear PDF",
+            Command::ZoomIn
+            | Command::ZoomOut
+            | Command::ZoomReset
+            | Command::ToggleSide
+            | Command::NextPage
+            | Command::PreviousPage
+            | Command::FirstPage
+            | Command::LastPage
+            | Command::GoToPage
+            | Command::FitWidth
+            | Command::FitPage
+            | Command::FullScreen => self.view_words(),
             _ => self.page_words(),
         }
     }
@@ -135,11 +161,13 @@ impl Command {
             Command::Theme(egui::ThemePreference::Dark) => "Dark theme",
             Command::Theme(egui::ThemePreference::Light) => "Light theme",
             Command::Theme(egui::ThemePreference::System) => "Follow system theme",
-            _ => "Clickable links",
+            Command::FollowLinks => "Clickable links",
+            _ => "Remember recent files",
         }
     }
 
-    fn page_words(self) -> &'static str {
+    /// The words of the commands about how the file is shown.
+    fn view_words(self) -> &'static str {
         match self {
             Command::ZoomIn => "Zoom in",
             Command::ZoomOut => "Zoom out",
@@ -147,6 +175,17 @@ impl Command {
             Command::ToggleSide => "Side panel",
             Command::NextPage => "Next page",
             Command::PreviousPage => "Previous page",
+            Command::FirstPage => "First page",
+            Command::LastPage => "Last page",
+            Command::GoToPage => "Go to page…",
+            Command::FitWidth => "Fit width",
+            Command::FitPage => "Fit page",
+            _ => "Full screen",
+        }
+    }
+
+    fn page_words(self) -> &'static str {
+        match self {
             Command::RotateLeft => "Rotate left",
             Command::RotateRight => "Rotate right",
             Command::DeletePages => "Delete pages…",
@@ -178,8 +217,15 @@ impl Command {
                 | Command::ToggleSide
                 | Command::NextPage
                 | Command::PreviousPage
+                | Command::FirstPage
+                | Command::LastPage
+                | Command::GoToPage
+                | Command::FitWidth
+                | Command::FitPage
+                | Command::FullScreen
                 | Command::Theme(_)
                 | Command::FollowLinks
+                | Command::RememberRecent
                 | Command::Help
                 | Command::Diagnostics
                 | Command::Updates
@@ -198,8 +244,10 @@ impl Command {
                 | Command::ReopenTab
                 | Command::Show(_)
                 | Command::Use(_)
+                | Command::FullScreen
                 | Command::Theme(_)
                 | Command::FollowLinks
+                | Command::RememberRecent
                 | Command::Help
                 | Command::Diagnostics
                 | Command::Updates

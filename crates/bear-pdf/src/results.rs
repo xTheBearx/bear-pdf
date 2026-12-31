@@ -128,6 +128,12 @@ impl App {
                 if recovered {
                     tab.history.mark_unsaved();
                 }
+                // Read on from where the file was left.
+                let count = tab.info.pages.len();
+                if let Some(page) = self.recent.page_of(&tab.path) {
+                    tab.go_to(page);
+                }
+                self.recent.add(&tab.path, tab.page, count);
                 self.next_tab += 1;
                 self.tabs.push(tab);
                 self.choose_tab(self.tabs.len() - 1);
@@ -193,6 +199,7 @@ impl App {
             recovery::drop_copy(&tab.path);
             tab.path = path;
             tab.history.mark_saved(&bytes);
+            self.recent.add(&tab.path, tab.page, tab.info.pages.len());
         }
         self.message = "✓ Saved".to_string();
     }

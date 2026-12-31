@@ -16,6 +16,7 @@ use crate::panels;
 use crate::redline::{self, mark};
 use crate::render_cache::Key;
 use crate::select;
+use crate::tab::{Fit, Tab};
 use crate::tools::{Drag, Tool, View};
 use crate::{pick, typing};
 
@@ -330,8 +331,25 @@ fn wheel(app: &mut App, ui: &Ui) {
         && let Some(tab) = app.tab_mut()
     {
         tab.zoom = (tab.zoom * zoom).clamp(0.25, 6.0);
-        tab.fit = false;
+        tab.fit = Fit::No;
     }
+}
+
+/// The zoom that fits the pages to the room there is, if they are being fitted.
+fn fitted(tab: &Tab, room: egui::Vec2) -> Option<f32> {
+    let widest = tab.info.pages.iter().map(|g| g.width).fold(1.0, f32::max);
+    let across = (room.x - 48.0) / (widest * PIXELS_PER_POINT);
+    let zoom = match tab.fit {
+        Fit::No => return None,
+        Fit::Opening => across.min(1.0),
+        Fit::Width => across,
+        Fit::Page => {
+            let page = tab.info.pages.get(tab.page)?;
+            let size = vec2(page.width, page.height) * PIXELS_PER_POINT;
+            ((room.x - 48.0) / size.x).min((room.y - 32.0) / size.y)
+        }
+    };
+    Some(zoom.clamp(0.25, 6.0))
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
@@ -339,11 +357,12 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let Some(tab) = app.tabs.get_mut(app.active) else {
         return;
     };
-    if tab.fit {
-        // Until the person zooms, the page is shown whole across, never larger than it is.
-        let widest = tab.info.pages.iter().map(|g| g.width).fold(1.0, f32::max);
-        let room = ui.available_width() - 48.0;
-        tab.zoom = (room / (widest * PIXELS_PER_POINT)).clamp(0.25, 1.0);
+    if let Some(zoom) = fitted(tab, ui.available_size())
+        && (zoom - tab.zoom).abs() > 0.001
+    {
+        // The window changed size: stay on the page being read.
+        tab.zoom = zoom;
+        tab.scroll_to.get_or_insert(tab.page);
     }
     let scale = tab.zoom * PIXELS_PER_POINT;
     let jump = tab.scroll_to.take();

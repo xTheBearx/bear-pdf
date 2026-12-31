@@ -6,8 +6,8 @@ use crate::app::App;
 use crate::command::{CMD, Command};
 use crate::theme::semibold;
 use crate::tools::View;
-use crate::widgets::{Look, bar_button, underlined};
-use crate::{icons, toolbar};
+use crate::widgets::underlined;
+use crate::{icons, toolbar, viewing};
 
 fn bar(id: &'static str, height: f32, fill: egui::Color32) -> egui::Panel {
     egui::Panel::top(id).exact_size(height).frame(
@@ -208,7 +208,7 @@ fn facts(app: &mut App, ui: &mut Ui) {
     let Some(tab) = app.tab() else {
         return;
     };
-    let (page, count, zoom) = (tab.page, tab.info.pages.len(), tab.zoom);
+    let page = tab.page;
     let size = tab.info.pages.get(page).map(|g| {
         let mm = |points: f32| points * 25.4 / 72.0;
         format!("{:.0} × {:.0} mm", mm(g.width), mm(g.height))
@@ -217,44 +217,7 @@ fn facts(app: &mut App, ui: &mut Ui) {
     let unsaved = tab.history.is_unsaved();
     let locked = tab.info.locked.clone();
     // Laid out from the right.
-    if ui
-        .button("+")
-        .on_hover_text(format!("Zoom in ({CMD}+)"))
-        .clicked()
-    {
-        app.run(ui.ctx(), Command::ZoomIn);
-    }
-    let percent = format!("{:.0} %", zoom * 100.0);
-    if ui
-        .button(percent)
-        .on_hover_text(format!("Actual size ({CMD}0)"))
-        .clicked()
-    {
-        app.run(ui.ctx(), Command::ZoomReset);
-    }
-    if ui
-        .button("−")
-        .on_hover_text(format!("Zoom out ({CMD}−)"))
-        .clicked()
-    {
-        app.run(ui.ctx(), Command::ZoomOut);
-    }
-    ui.separator();
-    if ui
-        .button("›")
-        .on_hover_text("Next page (Page Down)")
-        .clicked()
-    {
-        app.run(ui.ctx(), Command::NextPage);
-    }
-    ui.label(format!("Page {} of {count}", page + 1));
-    if ui
-        .button("‹")
-        .on_hover_text("Previous page (Page Up)")
-        .clicked()
-    {
-        app.run(ui.ctx(), Command::PreviousPage);
-    }
+    viewing::controls(app, ui);
     ui.separator();
     if let Some(size) = size {
         ui.label(size);
@@ -295,18 +258,5 @@ pub fn status(app: &mut App, ui: &mut Ui) {
                 }
             });
         });
-    });
-}
-
-pub fn start_page(app: &mut App, ui: &mut Ui) {
-    let p = app.theme.palette(ui.ctx());
-    ui.vertical_centered(|ui| {
-        ui.add_space(ui.available_height() / 3.0);
-        ui.label(RichText::new("No file is open. Open one, or drop it here.").color(p.muted));
-        ui.add_space(8.0);
-        let words = Command::Open.words();
-        if bar_button(ui, &app.theme, words, Look::Main, true).clicked() {
-            app.run(ui.ctx(), Command::Open);
-        }
     });
 }

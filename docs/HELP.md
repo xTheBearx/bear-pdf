@@ -26,6 +26,12 @@ The things people do most.
 ## Reading
 
 - Drag to select text. A double click takes a word, a triple click a line.
+- To go to a page, type its number in the status bar. **Fit width** and **Fit page** beside it size
+  the pages to the window.
+- `F11` shows the pages full screen. `Esc` comes back.
+- The files opened lately are listed when no file is open, and each opens at the page you left it
+  on. Only their places are kept. **Clear list** empties it; **Settings → Remember recent files**
+  switches it off.
 - Links are off to begin with. Turn on **Settings → Clickable links**, then click one with
   **Select**. A web address is shown first, and opens in your browser only when you say so.
 - **Highlight** marks the words you drag over. **Add note** puts a sticky note where you click.
@@ -120,6 +126,10 @@ On a Mac, use ⌘ where this list says Ctrl.
 | Actual size | `Ctrl+0` |
 | Next page | `Page Down` |
 | Previous page | `Page Up` |
+| First page | `Home` |
+| Last page | `End` |
+| Go to page | `Ctrl+G` |
+| Full screen | `F11` |
 | Rotate right | `Ctrl+R` |
 | Rotate left | `Ctrl+Shift+R` |
 | How to use Bear PDF | `F1` |

@@ -52,6 +52,7 @@
 | `crates/bear-pdf/src/print/windows.rs` | Prints on Windows: asks for the printer, then sends each page as a picture. |
 | `crates/bear-pdf/src/print.rs` | Sends a file to a printer. |
 | `crates/bear-pdf/src/props.rs` | The panel at the right: what belongs to the tool in hand, the form or the signature. |
+| `crates/bear-pdf/src/recent.rs` | The files opened lately, with the page each was left at. Only their places on this |
 | `crates/bear-pdf/src/recovery.rs` | Keeps a copy of unsaved work, to be offered back after a crash. |
 | `crates/bear-pdf/src/redline.rs` | The redline tools: who is marking up, stamps, revisions and measuring. |
 | `crates/bear-pdf/src/render_cache.rs` | Draws pages on a thread of its own and keeps the pictures on the graphics card. |
@@ -59,6 +60,7 @@
 | `crates/bear-pdf/src/select.rs` | Selecting text by dragging over it, for copying, highlighting and striking out. |
 | `crates/bear-pdf/src/sheets.rs` | The dialogs with things to fill in: passwords, file size and batches. |
 | `crates/bear-pdf/src/side.rs` | The panel at the left: page pictures, the table of contents and the notes. |
+| `crates/bear-pdf/src/start.rs` | What the window shows with no file open: the recent files, then what can be begun. |
 | `crates/bear-pdf/src/tab.rs` | One open file: its versions, what has been read from it and where the person is in it. |
 | `crates/bear-pdf/src/theme.rs` | The colours, sizes and fonts of the Bear design, read from `assets/tokens.json`. |
 | `crates/bear-pdf/src/toolbar.rs` | The buttons of the page bar: an icon over its name, with like tools in one drop-down. |
@@ -69,6 +71,7 @@
 | `crates/bear-pdf/src/update/install.rs` | How this copy was installed, and the same way to update it. |
 | `crates/bear-pdf/src/update.rs` | Looks for a newer release and installs it, only when the person asks. |
 | `crates/bear-pdf/src/updates.rs` | The window that looks for an update, fetches it and hands over to it. |
+| `crates/bear-pdf/src/viewing.rs` | Moving about a file and sizing it on the screen: pages, zoom, fitting and full screen. |
 | `crates/bear-pdf/src/widgets.rs` | The controls of the Bear design that egui does not have as they are. |
 | `crates/bear-pdf/tests/harmful_files.rs` | The built program, asked to try files as the window asks it before reading them. |
 | `crates/bear-pdf-core/src/annotate.rs` | Adds, lists and removes annotations: highlights, notes, drawings and shapes. |

@@ -42,6 +42,8 @@ pub struct App {
     closed: Vec<PathBuf>,
     pub recent: Recent,
     pub view: View,
+    /// Pages are shown two side by side.
+    pub two_up: bool,
     pub tools: ToolState,
     pub jobs: Jobs,
     pub pictures: RenderCache,
@@ -109,6 +111,7 @@ impl App {
             page_box: PageBox::default(),
             side_tab: SideTab::Pages,
             side_open: stored("side").as_deref() != Some("closed"),
+            two_up: stored("two-up").as_deref() == Some("yes"),
             typed: Default::default(),
             next_tab: 1,
             quitting: false,
@@ -203,7 +206,7 @@ impl App {
             C::RememberRecent | C::FullScreen => true,
             C::Help | C::Diagnostics | C::Updates | C::About | C::Search | C::ShortcutList => true,
             C::CloseOthers => self.tabs.len() > 1,
-            C::ToggleSide | C::Show(_) | C::Use(_) => true,
+            C::ToggleSide | C::TwoPages | C::Show(_) | C::Use(_) => true,
             C::Copy => self.tools.selection.is_some(),
             C::ReopenTab => !self.closed.is_empty(),
             C::Undo => tab.is_some_and(|t| !t.busy && t.history.can_undo()),
@@ -656,6 +659,8 @@ impl eframe::App for App {
         storage.set_string("recent-on", on.to_string());
         storage.set_string("recent", self.recent.stored());
         let side = if self.side_open { "open" } else { "closed" };
+        let two_up = if self.two_up { "yes" } else { "no" };
+        storage.set_string("two-up", two_up.to_string());
         storage.set_string("side", side.to_string());
         storage.set_string("signer-name", self.signer.name.clone());
         storage.set_string("signer-role", self.signer.role.clone());

@@ -20,24 +20,43 @@ use crate::tab::{Fit, Tab};
 use crate::tools::{Drag, Tool, View};
 use crate::{pick, typing};
 
+/// The space between pages.
+const GAP: f32 = 16.0;
 /// Logical pixels in a point of the page at 100 %.
 const PIXELS_PER_POINT: f32 = 96.0 / 72.0;
 pub const HIGHLIGHT: [u8; 3] = [255, 229, 102];
 /// The colour a new note is given.
 pub const NOTE_COLOR: [u8; 3] = [255, 236, 130];
 
-/// Where one page lies on the screen.
+/// Where one page lies on the screen, and how the view of it is turned.
 #[derive(Clone, Copy)]
 pub struct Sheet {
     pub page: usize,
     pub rect: egui::Rect,
     pub scale: f32,
+    /// Quarter turns clockwise. The file is not changed.
+    pub turn: u8,
 }
 
 impl Sheet {
+    /// The page's width and height in points, the way it is before the view turns it.
+    fn size(self) -> egui::Vec2 {
+        let shown = self.rect.size() / self.scale;
+        match self.turn % 2 {
+            0 => shown,
+            _ => vec2(shown.y, shown.x),
+        }
+    }
+
     pub fn to_page(self, at: Pos2) -> Point {
         let d = (at - self.rect.min) / self.scale;
-        Point::new(d.x, d.y)
+        let s = self.size();
+        match self.turn {
+            1 => Point::new(d.y, s.y - d.x),
+            2 => Point::new(s.x - d.x, s.y - d.y),
+            3 => Point::new(s.x - d.y, d.x),
+            _ => Point::new(d.x, d.y),
+        }
     }
 
     /// The place on the page nearest to `at`: a mark cannot be put off the paper.
@@ -46,14 +65,48 @@ impl Sheet {
     }
 
     pub fn to_screen(self, p: Point) -> Pos2 {
-        self.rect.min + vec2(p.x, p.y) * self.scale
+        let s = self.size();
+        let d = match self.turn {
+            1 => vec2(s.y - p.y, p.x),
+            2 => vec2(s.x - p.x, s.y - p.y),
+            3 => vec2(p.y, s.x - p.x),
+            _ => vec2(p.x, p.y),
+        };
+        self.rect.min + d * self.scale
     }
 
     fn area(self, r: Rect) -> egui::Rect {
-        egui::Rect::from_min_max(
+        egui::Rect::from_two_pos(
             self.to_screen(Point::new(r.x0, r.y0)),
             self.to_screen(Point::new(r.x1, r.y1)),
         )
+    }
+
+    /// Draws the page's picture in its place, turned as the view is.
+    fn paint(self, painter: &Painter, texture: egui::TextureId) {
+        let corners = [
+            self.rect.left_top(),
+            self.rect.right_top(),
+            self.rect.right_bottom(),
+            self.rect.left_bottom(),
+        ];
+        let parts = [
+            pos2(0.0, 0.0),
+            pos2(1.0, 0.0),
+            pos2(1.0, 1.0),
+            pos2(0.0, 1.0),
+        ];
+        let mut mesh = egui::Mesh::with_texture(texture);
+        for (i, pos) in corners.into_iter().enumerate() {
+            let uv = parts[(i + 4 - usize::from(self.turn % 4)) % 4];
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos,
+                uv,
+                color: Color32::WHITE,
+            });
+        }
+        mesh.indices = vec![0, 1, 2, 0, 2, 3];
+        painter.add(mesh);
     }
 }
 
@@ -70,9 +123,7 @@ fn picture(app: &mut App, ui: &Ui, sheet: Sheet) {
     };
     ui.painter().rect_filled(sheet.rect, 0.0, Color32::WHITE);
     if let Some(texture) = app.pictures.get(key, &tab.info.source) {
-        let whole = egui::Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
-        ui.painter()
-            .image(texture.id(), sheet.rect, whole, Color32::WHITE);
+        sheet.paint(ui.painter(), texture.id());
     }
 }
 
@@ -335,86 +386,117 @@ fn wheel(app: &mut App, ui: &Ui) {
     }
 }
 
-/// The zoom that fits the pages to the room there is, if they are being fitted.
-fn fitted(tab: &Tab, room: egui::Vec2) -> Option<f32> {
-    let widest = tab.info.pages.iter().map(|g| g.width).fold(1.0, f32::max);
-    let across = (room.x - 48.0) / (widest * PIXELS_PER_POINT);
+/// Each page's size in points as the view shows it.
+fn shown_sizes(tab: &Tab) -> Vec<egui::Vec2> {
+    let turned = tab.turn % 2 == 1;
+    let size = |g: &bear_pdf_core::geometry::PageGeometry| match turned {
+        false => vec2(g.width, g.height),
+        true => vec2(g.height, g.width),
+    };
+    tab.info.pages.iter().map(size).collect()
+}
+
+/// The zoom that fits the pages, `across` of them side by side, to the room there is, if
+/// they are being fitted.
+fn fitted(tab: &Tab, across: usize, room: egui::Vec2) -> Option<f32> {
+    let sizes = shown_sizes(tab);
+    let row = |pages: &[egui::Vec2]| pages.iter().map(|s| s.x).sum::<f32>();
+    let widest = sizes.chunks(across).map(row).fold(1.0, f32::max);
+    let spare = 48.0 + GAP * (across - 1) as f32;
+    let wide = (room.x - spare) / (widest * PIXELS_PER_POINT);
     let zoom = match tab.fit {
         Fit::No => return None,
-        Fit::Opening => across.min(1.0),
-        Fit::Width => across,
+        Fit::Opening => wide.min(1.0),
+        Fit::Width => wide,
         Fit::Page => {
-            let page = tab.info.pages.get(tab.page)?;
-            let size = vec2(page.width, page.height) * PIXELS_PER_POINT;
-            ((room.x - 48.0) / size.x).min((room.y - 32.0) / size.y)
+            let pages = sizes.chunks(across).nth(tab.page / across)?;
+            let height = pages.iter().map(|s| s.y).fold(1.0, f32::max);
+            let across = (room.x - spare) / (row(pages) * PIXELS_PER_POINT);
+            across.min((room.y - 32.0) / (height * PIXELS_PER_POINT))
         }
     };
     Some(zoom.clamp(0.25, 6.0))
 }
 
+/// Acts on one page that is in sight and draws it.
+fn page_shown(app: &mut App, ui: &mut Ui, sheet: Sheet) {
+    if !ui.is_rect_visible(sheet.rect) {
+        return;
+    }
+    let response = ui.interact(
+        sheet.rect,
+        ui.scope_id().with(("page", sheet.page)),
+        Sense::click_and_drag(),
+    );
+    picture(app, ui, sheet);
+    marks(app, ui, sheet);
+    select::menu(app, &response, sheet);
+    mouse(app, &response, sheet);
+    preview(app, ui.painter(), sheet);
+}
+
 pub fn show(app: &mut App, ui: &mut Ui) {
     wheel(app, ui);
+    let across = if app.two_up { 2 } else { 1 };
     let Some(tab) = app.tabs.get_mut(app.active) else {
         return;
     };
-    if let Some(zoom) = fitted(tab, ui.available_size())
+    if let Some(zoom) = fitted(tab, across, ui.available_size())
         && (zoom - tab.zoom).abs() > 0.001
     {
         // The window changed size: stay on the page being read.
         tab.zoom = zoom;
         tab.scroll_to.get_or_insert(tab.page);
     }
-    let scale = tab.zoom * PIXELS_PER_POINT;
-    let jump = tab.scroll_to.take();
-    let sizes: Vec<egui::Vec2> = tab
-        .info
-        .pages
-        .iter()
-        .map(|g| vec2(g.width, g.height) * scale)
-        .collect();
+    let (scale, turn) = (tab.zoom * PIXELS_PER_POINT, tab.turn);
+    let jump = tab.scroll_to.take().map(|page| page / across);
+    let sizes: Vec<egui::Vec2> = shown_sizes(tab).into_iter().map(|s| s * scale).collect();
     let id = tab.id;
-    let widest = sizes.iter().map(|s| s.x).fold(0.0, f32::max);
+    let row_width =
+        |row: &[egui::Vec2]| row.iter().map(|s| s.x).sum::<f32>() + GAP * (row.len() - 1) as f32;
+    let widest = sizes.chunks(across).map(row_width).fold(0.0, f32::max);
     ScrollArea::both()
         .id_salt(("pages", id))
         .auto_shrink(false)
         .show(ui, |ui| {
-            let gap = 16.0;
-            let width = ui.available_width().max(widest + 2.0 * gap);
+            let width = ui.available_width().max(widest + 2.0 * GAP);
             let top = ui.clip_rect().top() + ui.clip_rect().height() / 3.0;
             let mut current = None;
-            ui.add_space(gap);
+            ui.add_space(GAP);
             let mut sheets = Vec::new();
-            for (page, size) in sizes.into_iter().enumerate() {
-                let (row, _) = ui.allocate_exact_size(vec2(width, size.y), Sense::hover());
-                let rect = egui::Rect::from_center_size(row.center(), size);
-                if jump == Some(page) {
-                    ui.scroll_to_rect(rect, Some(egui::Align::TOP));
+            for (row, pages) in sizes.chunks(across).enumerate() {
+                let height = pages.iter().map(|s| s.y).fold(0.0, f32::max);
+                let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+                if jump == Some(row) {
+                    ui.scroll_to_rect(area, Some(egui::Align::TOP));
                 }
-                if rect.top() <= top {
-                    current = Some(page);
+                if area.top() <= top {
+                    current = Some(row);
                 }
-                let sheet = Sheet { page, rect, scale };
-                sheets.push(sheet);
-                if ui.is_rect_visible(rect) {
-                    let response = ui.interact(
+                let mut left = area.center().x - row_width(pages) / 2.0;
+                for (at, &size) in pages.iter().enumerate() {
+                    let rect = egui::Rect::from_min_size(pos2(left, area.top()), size);
+                    left += size.x + GAP;
+                    let sheet = Sheet {
+                        page: row * across + at,
                         rect,
-                        ui.scope_id().with(("page", page)),
-                        Sense::click_and_drag(),
-                    );
-                    picture(app, ui, sheet);
-                    marks(app, ui, sheet);
-                    select::menu(app, &response, sheet);
-                    mouse(app, &response, sheet);
-                    preview(app, ui.painter(), sheet);
+                        scale,
+                        turn,
+                    };
+                    sheets.push(sheet);
+                    page_shown(app, ui, sheet);
                 }
-                ui.add_space(gap);
+                ui.add_space(GAP);
             }
             select::follow(app, ui, &sheets);
             typing::show(app, ui, &sheets);
             pan(ui);
-            // The page a third of the way down is the one being read.
-            if let (None, Some(page), Some(tab)) = (jump, current, app.tab_mut()) {
-                tab.page = page;
+            // The row a third of the way down is the one being read. A page chosen in it
+            // stays the one chosen.
+            if let (None, Some(row), Some(tab)) = (jump, current, app.tab_mut())
+                && tab.page / across != row
+            {
+                tab.page = row * across;
             }
         });
 }

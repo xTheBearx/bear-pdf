@@ -32,6 +32,8 @@ pub struct Tab {
     pub page: usize,
     pub scroll_to: Option<usize>,
     pub fit: Fit,
+    /// Quarter turns clockwise the pages are looked at with. The file is not changed.
+    pub turn: u8,
     /// The pages chosen in the Pages view.
     pub chosen_pages: Vec<usize>,
     /// The password the file is protected with when saved.
@@ -57,6 +59,7 @@ impl Tab {
             page: 0,
             scroll_to: None,
             fit: Fit::Opening,
+            turn: 0,
             chosen_pages: Vec::new(),
             password: None,
             changes: None,

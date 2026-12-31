@@ -5,6 +5,7 @@
 mod app;
 mod bars;
 mod canvas;
+mod clock;
 mod command;
 mod dialogs;
 mod doc;
@@ -19,6 +20,7 @@ mod panels;
 mod print;
 mod props;
 mod recovery;
+mod redline;
 mod render_cache;
 mod results;
 mod sheets;

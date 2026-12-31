@@ -8,7 +8,9 @@ use bear_pdf_core::verify::State;
 use egui::{RichText, TextEdit, Ui};
 
 use crate::app::App;
+use crate::clock;
 use crate::jobs::Pick;
+use crate::redline;
 use crate::theme::Palette;
 use crate::tools::Tool;
 use crate::widgets::{Look, bar_button, heading};
@@ -65,11 +67,12 @@ pub fn certificate(app: &mut App, ui: &mut Ui, p: &Palette) {
     ui.add(password.desired_width(f32::INFINITY));
     ui.label("Reason (optional)");
     ui.add(TextEdit::singleline(&mut app.tools.reason).desired_width(f32::INFINITY));
+    redline::size_choice(app, ui);
     ui.add_space(12.0);
     ui.weak("Sign last: any later change makes the signature invalid. Then save the file.");
 }
 
-pub fn place_signature(app: &mut App, page: usize, area: Rect) {
+pub fn place_signature(app: &mut App, page: usize, area: Rect, size: Option<f32>) {
     let Some((_, certificate)) = app.tools.certificate.clone() else {
         return app.jobs.pick(Pick::Certificate);
     };
@@ -83,6 +86,14 @@ pub fn place_signature(app: &mut App, page: usize, area: Rect) {
         certificate,
         password: app.tools.certificate_password.clone(),
         reason: app.tools.reason.clone(),
+        role: app.signer.role.trim().to_string(),
+        time: clock::shown(clock::now()),
+        picture: app
+            .redline
+            .with_picture
+            .then(|| app.tools.signature.clone())
+            .flatten(),
+        size,
     });
 }
 

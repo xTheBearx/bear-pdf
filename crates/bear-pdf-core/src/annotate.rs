@@ -4,10 +4,12 @@
 
 use lopdf::{Dictionary, Document, Object, ObjectId, dictionary};
 
+use std::sync::Arc;
+
 use crate::appearance::{self, Color, color_array, numbers};
 use crate::geometry::{PageGeometry, Point, Rect};
 use crate::pdf::{array_at, page_id, resolve};
-use crate::{Error, Result};
+use crate::{Error, Result, markup};
 
 const NOTE_SIDE: f32 = 20.0;
 
@@ -26,6 +28,43 @@ pub enum Shape {
         from: Point,
         to: Point,
     },
+    /// Lines through words, one box per line.
+    StrikeOut(Vec<Rect>),
+    /// Words written straight on the page, from their top left.
+    Text {
+        at: Point,
+        text: String,
+        size: f32,
+    },
+    /// A revision cloud around an area.
+    Cloud(Rect),
+    /// Words in a box with a leader line to what they are about.
+    Callout {
+        tip: Point,
+        at: Point,
+        text: String,
+        size: f32,
+    },
+    /// A boxed heading with lines under it and perhaps a picture, as for approvals.
+    Stamp {
+        area: Rect,
+        title: String,
+        lines: Vec<String>,
+        picture: Option<Arc<Vec<u8>>>,
+        /// The size of the lettering, or nothing to fill `area`.
+        size: Option<f32>,
+    },
+    /// The numbered triangle that marks what a revision changed.
+    Revision {
+        at: Point,
+        label: String,
+    },
+    /// A measured length with its value.
+    Measure {
+        from: Point,
+        to: Point,
+        label: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -34,6 +73,10 @@ pub struct Annotation {
     pub color: Color,
     /// The width of drawn lines, in points.
     pub width: f32,
+    /// Who made it, or nothing.
+    pub author: String,
+    /// When, as a PDF date (`D:YYYYMMDDHHmmSS…`), or nothing.
+    pub date: String,
 }
 
 /// An annotation found in a file.
@@ -43,15 +86,18 @@ pub struct Listed {
     pub index: usize,
     pub kind: String,
     pub text: String,
+    pub author: String,
+    /// The day and minute it was made, as `YYYY-MM-DD HH:MM`, or nothing.
+    pub date: String,
     pub rect: Rect,
 }
 
 /// What an annotation needs written: its kind, its box, its drawing and its own entries.
-struct Parts {
-    subtype: &'static str,
-    bounds: [f32; 4],
-    commands: String,
-    entries: Dictionary,
+pub(crate) struct Parts {
+    pub subtype: &'static str,
+    pub bounds: [f32; 4],
+    pub commands: String,
+    pub entries: Dictionary,
 }
 
 fn bounds_of(points: &[(f32, f32)], margin: f32) -> [f32; 4] {
@@ -224,9 +270,9 @@ fn arrow(g: PageGeometry, from: Point, to: Point, color: Color, width: f32) -> P
     }
 }
 
-fn parts(g: PageGeometry, a: &Annotation) -> Result<Parts> {
+fn parts(doc: &mut Document, g: PageGeometry, a: &Annotation) -> Result<(Parts, Dictionary)> {
     let (color, width) = (a.color, a.width);
-    Ok(match &a.shape {
+    let plain = match &a.shape {
         Shape::Highlight(rects) if rects.is_empty() => {
             return Err(Error::Refused("There is nothing to highlight here."));
         }
@@ -236,16 +282,18 @@ fn parts(g: PageGeometry, a: &Annotation) -> Result<Parts> {
         Shape::Rectangle(r) => rectangle(g, *r, color, width),
         Shape::Ellipse(r) => ellipse(g, *r, color, width),
         Shape::Arrow { from, to } => arrow(g, *from, *to, color, width),
-    })
+        _ => return markup::parts(doc, g, a),
+    };
+    let resources = dictionary! {
+        "ExtGState" => dictionary! { "Multiply" => dictionary! { "BM" => "Multiply" } },
+    };
+    Ok((plain, resources))
 }
 
 /// Adds an annotation to page `page`.
 pub fn add(doc: &mut Document, g: PageGeometry, page: usize, a: &Annotation) -> Result<()> {
     let target = page_id(doc, page)?;
-    let parts = parts(g, a)?;
-    let resources = dictionary! {
-        "ExtGState" => dictionary! { "Multiply" => dictionary! { "BM" => "Multiply" } },
-    };
+    let (parts, resources) = parts(doc, g, a)?;
     let look = appearance::form(doc, parts.bounds, resources, parts.commands);
     let mut annot = dictionary! {
         "Type" => "Annot",
@@ -258,6 +306,18 @@ pub fn add(doc: &mut Document, g: PageGeometry, page: usize, a: &Annotation) -> 
         "AP" => dictionary! { "N" => look },
     };
     annot.extend(&parts.entries);
+    if !a.author.is_empty() {
+        annot.set("T", lopdf::text_string(&a.author));
+    }
+    if !a.date.is_empty() {
+        annot.set("M", Object::string_literal(a.date.clone()));
+        annot.set("CreationDate", Object::string_literal(a.date.clone()));
+    }
+    attach(doc, target, annot)
+}
+
+/// Puts an annotation's dictionary onto a page.
+pub(crate) fn attach(doc: &mut Document, target: ObjectId, annot: Dictionary) -> Result<()> {
     let id = doc.add_object(annot);
     let mut annots = array_at(doc, doc.get_dictionary(target)?, b"Annots");
     annots.push(id.into());
@@ -277,24 +337,63 @@ fn kind_of(subtype: &[u8]) -> Option<&'static str> {
         b"StrikeOut" => "Strike-out",
         b"FreeText" => "Text box",
         b"Stamp" => "Stamp",
+        b"Polygon" | b"PolyLine" => "Shape",
         _ => return None,
     })
 }
 
-fn listed(doc: &Document, g: PageGeometry, object: &Object) -> Option<(String, String, Rect)> {
+/// `D:YYYYMMDDHHmm…` as `YYYY-MM-DD HH:MM`.
+fn shown_date(date: &str) -> String {
+    let digits = date.strip_prefix("D:").unwrap_or(date);
+    let part = |from, to| digits.get(from..to).unwrap_or_default();
+    if digits.len() < 12 || !digits.bytes().take(12).all(|b| b.is_ascii_digit()) {
+        return String::new();
+    }
+    format!(
+        "{}-{}-{} {}:{}",
+        part(0, 4),
+        part(4, 6),
+        part(6, 8),
+        part(8, 10),
+        part(10, 12)
+    )
+}
+
+fn listed(doc: &Document, g: PageGeometry, object: &Object) -> Option<Listed> {
     let dict = resolve(doc, object).as_dict().ok()?;
     let kind = kind_of(dict.get(b"Subtype").and_then(Object::as_name).ok()?)?;
-    let text = dict
-        .get(b"Contents")
-        .ok()
-        .and_then(|o| lopdf::decode_text_string(resolve(doc, o)).ok())
-        .unwrap_or_default();
+    let entry = |key: &[u8]| {
+        let value = dict.get(key).ok();
+        value.and_then(|o| lopdf::decode_text_string(resolve(doc, o)).ok())
+    };
     let values: Vec<f32> = array_at(doc, dict, b"Rect")
         .iter()
         .filter_map(|o| o.as_float().ok())
         .collect();
     let rect = g.rect_to_view(values.try_into().ok()?);
-    Some((kind.to_string(), text, rect))
+    Some(Listed {
+        page: 0,
+        index: 0,
+        // What this program made says its kind more exactly than the PDF's own types do.
+        kind: entry(b"Subj").unwrap_or_else(|| kind.to_string()),
+        text: entry(b"Contents").unwrap_or_default(),
+        author: entry(b"T").unwrap_or_default(),
+        date: shown_date(&entry(b"M").unwrap_or_default()),
+        rect,
+    })
+}
+
+/// The lettering size of the first stamp or signature in the file that records one, for
+/// later ones to match.
+pub fn stamp_size(doc: &Document) -> Option<f32> {
+    doc.get_pages().into_values().find_map(|page| {
+        let dict = doc.get_dictionary(page).ok()?;
+        array_at(doc, dict, b"Annots").iter().find_map(|a| {
+            let annot = resolve(doc, a).as_dict().ok()?;
+            let size = annot.get(markup::SIZE_KEY.as_bytes()).ok()?;
+            size.as_float().ok()
+        })
+    })
 }
 
 /// The annotations on a page that a person can see and remove.
@@ -306,13 +405,11 @@ pub fn list(doc: &Document, g: PageGeometry, page: usize) -> Vec<Listed> {
         .iter()
         .enumerate()
         .filter_map(|(index, object)| {
-            let (kind, text, rect) = listed(doc, g, object)?;
+            let found = listed(doc, g, object)?;
             Some(Listed {
                 page,
                 index,
-                kind,
-                text,
-                rect,
+                ..found
             })
         })
         .collect()

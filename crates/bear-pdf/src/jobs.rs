@@ -10,6 +10,7 @@ use bear_pdf_core::compare::{self, Change};
 use bear_pdf_core::edit::{self, Edit};
 use bear_pdf_core::history::Bytes;
 use bear_pdf_core::protect;
+use bear_pdf_core::publish;
 use bear_pdf_core::render::Source;
 use bear_pdf_core::text;
 use bear_pdf_core::textedit::{self, Run};
@@ -263,6 +264,26 @@ impl Jobs {
                 Some(action) => each(&files, &folder, &action),
                 None => joined(&files, &folder),
             })
+        });
+    }
+
+    /// Asks where the flattened copy goes and writes it there.
+    pub fn pick_flat(&self, bytes: Bytes, password: Option<String>, suggestion: String) {
+        self.spawn(move || {
+            Done::Exported(save_dialog(&suggestion).map_or(Ok(()), |path| {
+                let flat = publish::flatten(&bytes).map_err(|e| e.to_string())?;
+                write_protected(&path, &flat, password.as_deref())
+            }))
+        });
+    }
+
+    pub fn pick_csv(&self, list: String, suggestion: String) {
+        self.spawn(move || {
+            let dialog = rfd::FileDialog::new().add_filter("CSV", &["csv"]);
+            let chosen = dialog.set_file_name(&suggestion).save_file();
+            Done::Exported(chosen.map_or(Ok(()), |path| {
+                write_safely(&path, list.as_bytes()).map_err(|e| e.to_string())
+            }))
         });
     }
 

@@ -87,6 +87,8 @@ fn merges_another_file_where_asked() {
 fn adds_lists_and_removes_annotations() {
     let bytes = file(&["Hello"]);
     let note = Annotation {
+        author: String::new(),
+        date: String::new(),
         shape: Shape::Note {
             at: Point::new(300.0, 300.0),
             text: "Check".into(),

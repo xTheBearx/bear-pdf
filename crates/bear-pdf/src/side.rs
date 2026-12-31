@@ -96,11 +96,25 @@ fn notes(app: &mut App, ui: &mut Ui) {
     };
     if tab.info.notes.is_empty() {
         ui.weak("There are no notes or marks in this file.");
+        return;
     }
+    ui.add(egui::TextEdit::singleline(&mut app.redline.filter).hint_text("Filter"));
+    let wanted = app.redline.filter.to_lowercase();
     let (mut go, mut remove) = (None, None);
     for note in &tab.info.notes {
+        let all = format!("{} {} {} {}", note.kind, note.author, note.date, note.text);
+        if !all.to_lowercase().contains(&wanted) {
+            continue;
+        }
         ui.horizontal(|ui| {
-            let text = format!("{} · page {} {}", note.kind, note.page + 1, note.text);
+            let by = [note.author.as_str(), &note.date].join(" ");
+            let text = format!(
+                "{} · page {} {}\n{}",
+                note.kind,
+                note.page + 1,
+                note.text.replace('\n', " · "),
+                by.trim()
+            );
             let cross = egui::Button::new("×").frame(false);
             if ui
                 .add_enabled(can_change, cross)
@@ -109,7 +123,7 @@ fn notes(app: &mut App, ui: &mut Ui) {
             {
                 remove = Some((note.page, note.index));
             }
-            let label = egui::Button::selectable(false, text).truncate();
+            let label = egui::Button::selectable(false, text.trim_end()).wrap();
             if ui.add(label).clicked() {
                 go = Some(note.page);
             }
@@ -117,6 +131,9 @@ fn notes(app: &mut App, ui: &mut Ui) {
     }
     if let Some(page) = go {
         tab.go_to(page);
+    }
+    if ui.button("Export list…").clicked() {
+        app.export_markups();
     }
     if let Some((page, index)) = remove {
         app.apply(Edit::RemoveAnnotation { page, index });
@@ -137,7 +154,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             for (which, words) in [
                 (SideTab::Pages, "PAGES"),
                 (SideTab::Contents, "CONTENTS"),
-                (SideTab::Notes, "NOTES"),
+                (SideTab::Notes, "MARKUPS"),
                 (SideTab::Changes, "CHANGES"),
             ] {
                 let text = RichText::new(words).small().extra_letter_spacing(1.0);

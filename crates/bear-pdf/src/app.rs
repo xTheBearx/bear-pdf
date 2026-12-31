@@ -8,6 +8,7 @@ use bear_pdf_core::geometry::Rect;
 use crate::command::{Command, KEYS};
 use crate::dialogs::Dialog;
 use crate::jobs::{Done, Jobs, Pick};
+use crate::redline::{BLUE, GREEN, RED, Redline, Signer};
 use crate::render_cache::RenderCache;
 use crate::sheets::BatchForm;
 use crate::tab::Tab;
@@ -60,6 +61,8 @@ pub struct App {
     /// Files waiting for their password: the file and any recovered copy of it.
     pub locked: Vec<(PathBuf, Option<PathBuf>, bool)>,
     pub batch: BatchForm,
+    pub signer: Signer,
+    pub redline: Redline,
 }
 
 impl App {
@@ -95,6 +98,11 @@ impl App {
             quitting: false,
             locked: Vec::new(),
             batch: BatchForm::default(),
+            signer: Signer {
+                name: stored("signer-name").unwrap_or_default(),
+                role: stored("signer-role").unwrap_or_default(),
+            },
+            redline: Redline::default(),
         };
         for file in files {
             app.jobs.read(file, None);
@@ -222,6 +230,8 @@ impl App {
                 ctx.set_theme(choice);
             }
             C::Keys => self.dialog = Some(Dialog::Keys),
+            C::Publish => self.publish(),
+            C::ExportMarkups => self.export_markups(),
             C::Recognise | C::Reduce | C::Password | C::Compare | C::Batch => {
                 self.run_extra(command)
             }
@@ -278,19 +288,33 @@ impl App {
     pub fn show(&mut self, view: View) {
         self.view = view;
         self.tools.clear();
+        self.redline.calibrating = false;
         if let Some(&first) = view.tools().first() {
-            self.tools.take_up(first);
+            self.take_up(first);
         }
+    }
+
+    /// Takes a tool in hand, in the Redline view with the colour its marks usually have.
+    fn take_up(&mut self, tool: Tool) {
+        if self.view == View::Redline && self.tools.tool != tool {
+            self.tools.color = match tool {
+                Tool::Strike => GREEN,
+                Tool::Comment => BLUE,
+                _ => RED,
+            };
+        }
+        self.tools.take_up(tool);
     }
 
     fn use_tool(&mut self, tool: Tool) {
         let home = View::ALL.into_iter().find(|v| v.tools().contains(&tool));
+        // A tool that several views share stays in the view it was chosen in.
         if let Some(view) = home
-            && view != self.view
+            && !self.view.tools().contains(&tool)
         {
             self.show(view);
         }
-        self.tools.take_up(tool);
+        self.take_up(tool);
         if tool == Tool::Certify && self.tools.certificate.is_none() {
             self.jobs.pick(Pick::Certificate);
         }
@@ -473,5 +497,7 @@ impl eframe::App for App {
         storage.set_string("theme", theme.to_string());
         let side = if self.side_open { "open" } else { "closed" };
         storage.set_string("side", side.to_string());
+        storage.set_string("signer-name", self.signer.name.clone());
+        storage.set_string("signer-role", self.signer.role.clone());
     }
 }

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use bear_pdf_core::compare::Change;
 use bear_pdf_core::edit::Edit;
+use bear_pdf_core::publish;
 
 use crate::app::{App, SideTab};
 use crate::command::Command;
@@ -22,6 +23,27 @@ impl App {
             Command::Batch => self.dialog = Some(Dialog::Form(Sheet::Batch)),
             _ => {}
         }
+    }
+
+    /// Writes a copy in which the markups are fixed in the pages.
+    pub(crate) fn publish(&mut self) {
+        if let Some(tab) = self.tab() {
+            let name = format!("{}-published.pdf", tab.name().trim_end_matches(".pdf"));
+            let bytes = tab.history.current().clone();
+            self.jobs.pick_flat(bytes, tab.password.clone(), name);
+        }
+    }
+
+    pub(crate) fn export_markups(&mut self) {
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        if tab.password.is_some() {
+            let why = "The list would not be protected, so it is not written for a protected file.";
+            return self.dialog = Some(Dialog::Error(why.to_string()));
+        }
+        let name = format!("{}-markups.csv", tab.name().trim_end_matches(".pdf"));
+        self.jobs.pick_csv(publish::csv(&tab.info.notes), name);
     }
 
     /// Unlocks a file that can only be read, or else sets the password it is saved with.

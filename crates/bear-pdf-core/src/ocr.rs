@@ -5,7 +5,7 @@ use ocrs::{ImageSource, OcrEngine, OcrEngineParams, TextItem};
 
 use lopdf::Document;
 
-use crate::appearance::{helvetica, hex, win_ansi};
+use crate::appearance::{helvetica, hex, text_width, win_ansi};
 use crate::pdf::{add_resource, draw_on_page, page_id};
 use crate::render::Source;
 use crate::{Error, Result, edit, text};
@@ -15,15 +15,6 @@ const RECOGNITION: &[u8] = include_bytes!("../../../assets/ocr/text-recognition.
 /// Pixels per point at which pages are read, about 130 dots per inch. The models read
 /// ordinary print best near this size; finer pictures made them drop letters.
 const SCALE: f32 = 1.8;
-
-/// Widths of Helvetica's characters from space to tilde, in thousandths of the size.
-const WIDTHS: [u16; 95] = [
-    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
-    556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
-    611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
-    667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
-    222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
-];
 
 struct Word {
     text: Vec<u8>,
@@ -84,15 +75,6 @@ fn words_of(engine: &OcrEngine, source: &Source, page: usize) -> Result<Vec<Word
     Ok(out)
 }
 
-/// How wide Helvetica writes `text` at size 1.
-fn width_of(text: &[u8]) -> f32 {
-    let one = |&b: &u8| {
-        let i = (b as usize).wrapping_sub(32);
-        f32::from(WIDTHS.get(i).copied().unwrap_or(556)) / 1000.0
-    };
-    text.iter().map(one).sum()
-}
-
 fn write(doc: &mut Document, source: &Source, page: usize, words: &[Word]) -> Result<()> {
     let id = page_id(doc, page)?;
     let font = helvetica(doc);
@@ -100,7 +82,7 @@ fn write(doc: &mut Document, source: &Source, page: usize, words: &[Word]) -> Re
     let mut commands = edit::as_seen(source, page)?;
     for word in words {
         let [x, y, w, h] = word.place;
-        let natural = width_of(&word.text) * h;
+        let natural = text_width(&word.text) * h;
         if natural <= 0.0 {
             continue;
         }

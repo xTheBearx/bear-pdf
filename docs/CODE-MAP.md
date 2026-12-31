@@ -6,6 +6,7 @@
 |---|---|
 | Add a way of changing a file | `core/edit.rs` `Edit`, then `apply`; a test in `core/tests/` |
 | Passwords, signatures, recognition, size, comparison, batches | `core/protect.rs`, `sign.rs`, `verify.rs`, `ocr.rs`, `compress.rs`, `compare.rs`, `batch.rs`; `app/extras.rs`, `sheets.rs`, `panels.rs` |
+| Redline marks, stamps, revision table, flattening | `core/markup.rs`, `revisions.rs`, `publish.rs`; `app/redline.rs` |
 | Add a command, menu entry or key | `app/command.rs`, `app/menu.rs` `MENUS`, `app/app.rs` `run` |
 | Add a tool | `app/tools.rs` `Tool`, `app/canvas.rs` `release`, `app/props.rs` |
 | Change what happens after a background job | `app/jobs.rs` `Done`, `app/results.rs` `take_done` |
@@ -26,6 +27,7 @@
 | `crates/bear-pdf/src/app.rs` | The program's state and what happens to it: commands run and finished jobs taken in. |
 | `crates/bear-pdf/src/bars.rs` | The bars round the page: views, tabs, the page's own commands and the status. |
 | `crates/bear-pdf/src/canvas.rs` | The pages themselves, and what the mouse does on them with the tool in hand. |
+| `crates/bear-pdf/src/clock.rs` | The computer's own time, as stamps show it and as PDF files write it. |
 | `crates/bear-pdf/src/command.rs` | Every command of the program, with its words and keys: menus, buttons and keys all use these. |
 | `crates/bear-pdf/src/dialogs.rs` | The questions and messages that stop the window until they are answered. |
 | `crates/bear-pdf/src/doc.rs` | What the window needs to know about one version of a file, read in the background. |
@@ -41,6 +43,7 @@
 | `crates/bear-pdf/src/print.rs` | Sends a file to a printer. |
 | `crates/bear-pdf/src/props.rs` | The panel at the right: what belongs to the tool in hand, the form or the signature. |
 | `crates/bear-pdf/src/recovery.rs` | Keeps a copy of unsaved work, to be offered back after a crash. |
+| `crates/bear-pdf/src/redline.rs` | The redline tools: who is marking up, stamps, revisions and measuring. |
 | `crates/bear-pdf/src/render_cache.rs` | Draws pages on a thread of its own and keeps the pictures on the graphics card. |
 | `crates/bear-pdf/src/results.rs` | Takes in what the background jobs finished: files read, changes made, things saved. |
 | `crates/bear-pdf/src/sheets.rs` | The dialogs with things to fill in: passwords, file size and batches. |
@@ -64,14 +67,17 @@
 | `crates/bear-pdf-core/src/history.rs` | Holds the versions of an open file for undo, redo and knowing what is unsaved. |
 | `crates/bear-pdf-core/src/images.rs` | Turns pictures into PDF image objects. |
 | `crates/bear-pdf-core/src/lib.rs` | The rules of Bear PDF: reading, drawing and changing PDF files without a window. |
+| `crates/bear-pdf-core/src/markup.rs` | The drawings of the redline marks: strike-outs, comments, clouds, callouts, stamps, |
 | `crates/bear-pdf-core/src/merge.rs` | Adds the pages of another file, with their form fields. |
 | `crates/bear-pdf-core/src/ocr.rs` | Reads the words off pages that are pictures, and lays them under the picture as |
 | `crates/bear-pdf-core/src/outline.rs` | Reads a file's table of contents. |
 | `crates/bear-pdf-core/src/pages.rs` | Changes which pages a file has, in what order and how they are turned. |
 | `crates/bear-pdf-core/src/pdf.rs` | Small shared steps on the file's object tree: loading, saving, pages and their entries. |
 | `crates/bear-pdf-core/src/protect.rs` | Passwords: opening a protected file, and protecting one with AES-256. |
+| `crates/bear-pdf-core/src/publish.rs` | What leaves the program about its markups: a flattened copy of a file, and the list of |
 | `crates/bear-pdf-core/src/redact.rs` | Removes what lies under marked areas, for good. |
 | `crates/bear-pdf-core/src/render.rs` | Draws pages into pixels with `hayro`. |
+| `crates/bear-pdf-core/src/revisions.rs` | The revision table: one on the drawing, gaining a row for each revision. |
 | `crates/bear-pdf-core/src/sign.rs` | Signs a file with a certificate. The signature is added after the file's own bytes, so |
 | `crates/bear-pdf-core/src/text.rs` | Finds the words on a page and where they are, for search, highlighting and text editing. |
 | `crates/bear-pdf-core/src/textedit.rs` | Changes one run of a page's existing text: the letters written by one text command. |
@@ -79,4 +85,5 @@
 | `crates/bear-pdf-core/tests/common/mod.rs` | Builds the small files the tests work on. |
 | `crates/bear-pdf-core/tests/edits.rs` | Changes files as the program does and reads the results back. |
 | `crates/bear-pdf-core/tests/features.rs` | Passwords, compression, new fields, comparison, signatures, text recognition and batches. |
+| `crates/bear-pdf-core/tests/redline.rs` | Redline marks, their authors, the revision table, flattening and the markup list. |
 | `tools/code_map.py` | Writes the file list of docs/CODE-MAP.md from each source file's own first sentence. |

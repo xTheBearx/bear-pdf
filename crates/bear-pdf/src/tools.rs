@@ -12,10 +12,18 @@ pub enum View {
     Pages,
     Forms,
     Sign,
+    Redline,
 }
 
 impl View {
-    pub const ALL: [View; 5] = [View::Read, View::Edit, View::Pages, View::Forms, View::Sign];
+    pub const ALL: [View; 6] = [
+        View::Read,
+        View::Edit,
+        View::Pages,
+        View::Forms,
+        View::Sign,
+        View::Redline,
+    ];
 
     pub fn words(self) -> &'static str {
         match self {
@@ -24,6 +32,7 @@ impl View {
             View::Pages => "Pages",
             View::Forms => "Forms",
             View::Sign => "Sign",
+            View::Redline => "Redline",
         }
     }
 
@@ -49,7 +58,18 @@ impl View {
                 Tool::RadioButton,
                 Tool::ListField,
             ],
-            View::Sign => &[Tool::Signature, Tool::Certify],
+            View::Sign => &[Tool::Signature, Tool::Stamp, Tool::Certify],
+            View::Redline => &[
+                Tool::Cloud,
+                Tool::Strike,
+                Tool::Comment,
+                Tool::Callout,
+                Tool::Arrow,
+                Tool::Stamp,
+                Tool::RevisionMark,
+                Tool::RevisionTable,
+                Tool::Measure,
+            ],
         }
     }
 }
@@ -74,6 +94,14 @@ pub enum Tool {
     RadioButton,
     ListField,
     Certify,
+    Stamp,
+    Cloud,
+    Strike,
+    Comment,
+    Callout,
+    RevisionMark,
+    RevisionTable,
+    Measure,
 }
 
 impl Tool {
@@ -97,6 +125,21 @@ impl Tool {
             Tool::RadioButton => "New round button",
             Tool::ListField => "New list",
             Tool::Certify => "Sign with certificate",
+            _ => self.redline_words(),
+        }
+    }
+
+    fn redline_words(self) -> &'static str {
+        match self {
+            Tool::Stamp => "Stamp",
+            Tool::Cloud => "Revision cloud",
+            Tool::Strike => "Strike out",
+            Tool::Comment => "Comment",
+            Tool::Callout => "Callout",
+            Tool::RevisionMark => "Revision mark",
+            Tool::RevisionTable => "Revision table",
+            Tool::Measure => "Measure",
+            _ => "",
         }
     }
 
@@ -120,7 +163,22 @@ impl Tool {
                 "Name the field, then drag out its box."
             }
             Tool::RadioButton => "Buttons with the same name form one group.",
-            Tool::Certify => "Choose a certificate, then drag out where the signature shows.",
+            Tool::Certify => "Choose a certificate, then click or drag where the signature shows.",
+            _ => self.redline_hint(),
+        }
+    }
+
+    fn redline_hint(self) -> &'static str {
+        match self {
+            Tool::Stamp => "Click to use the size above, or drag for your own.",
+            Tool::Cloud => "Drag around what changed.",
+            Tool::Strike => "Drag over what is to be deleted.",
+            Tool::Comment => "Click where the comment starts.",
+            Tool::Callout => "Drag from what you mean to where the words go.",
+            Tool::RevisionMark => "Click beside the change.",
+            Tool::RevisionTable => "Click where the table goes. Later rows are added to it.",
+            Tool::Measure => "Drag along the length to measure.",
+            _ => "",
         }
     }
 }
@@ -135,6 +193,8 @@ pub struct Drag {
 pub struct Draft {
     pub page: usize,
     pub at: Point,
+    /// What a callout points at.
+    pub tip: Option<Point>,
     pub text: String,
 }
 

@@ -491,6 +491,7 @@ name = "bear-pdf"
 version = "0.1.0"
 dependencies = [
  "bear-pdf-core",
+ "chrono",
  "dirs",
  "eframe",
  "egui",

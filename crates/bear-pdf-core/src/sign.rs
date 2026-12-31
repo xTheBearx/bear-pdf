@@ -7,12 +7,12 @@ use lopdf::{
     Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream, StringFormat, dictionary,
 };
 
-use crate::appearance::{helvetica, hex, numbers, win_ansi};
+use crate::appearance::{helvetica, hex, numbers, text_width, win_ansi};
 use crate::certificate::Identity;
 use crate::geometry::{PageGeometry, Point, Rect};
 use crate::pdf::{array_at, dict_at, load, page_id};
 use crate::render::Source;
-use crate::{Error, Result, cms_build};
+use crate::{Error, Result, cms_build, images, markup};
 
 /// Room for the signature, in bytes.
 const ROOM: usize = 16 * 1024;
@@ -37,25 +37,50 @@ fn now() -> [u64; 6] {
     [year, month, day, rest / 3600, rest / 60 % 60, rest % 60]
 }
 
-/// The words shown in the signature's box, upright however the page is turned.
+/// The words shown in the signature's box, upright however the page is turned. `room` is
+/// the most the box may take; it closes round what it shows.
 fn appearance(
     doc: &mut Document,
     g: PageGeometry,
-    area: Rect,
+    room: Rect,
     lines: &[String],
-) -> Result<ObjectId> {
-    let (w, h) = (area.width(), area.height());
-    let size = (h / (lines.len() as f32 * 1.3))
-        .min(w / 16.0)
-        .clamp(4.0, 14.0);
+    picture: Option<&[u8]>,
+    fixed: Option<f32>,
+) -> Result<(ObjectId, Rect, f32)> {
+    let image = match picture {
+        Some(data) => Some(image::load_from_memory(data)?.to_rgba8()),
+        None => None,
+    };
+    let inside = room.width() - 8.0;
+    // A picture of a signature takes the upper part.
+    let (pw, ph) = image.as_ref().map_or((0.0, 0.0), |i| {
+        let (iw, ih) = (i.width() as f32, i.height() as f32);
+        let scale = match fixed {
+            Some(size) => size * 4.0 / ih,
+            None => (inside / iw).min((room.height() / 2.0 - 4.0) / ih),
+        };
+        (iw * scale, ih * scale)
+    });
+    let texts: Vec<Vec<u8>> = lines
+        .iter()
+        .map(|line| win_ansi(line).unwrap_or_else(|_| b"(signed)".to_vec()))
+        .collect();
+    let widest = texts.iter().map(|t| text_width(t)).fold(0.1, f32::max);
+    let rows = 1.25 * texts.len() as f32 + 0.3;
+    let fitting = ((room.height() - ph - 4.0) / rows)
+        .min(inside / widest)
+        .max(4.0);
+    let size = fixed.unwrap_or(fitting);
+    let text_height = size * rows + 4.0;
+    let (w, h) = ((widest * size).max(pw) + 8.0, text_height + ph);
     let mut commands = format!(
         "q 0.7 0.15 0.12 RG 1 w 0.5 0.5 {} {} re S Q\n",
         w - 1.0,
         h - 1.0
     );
-    for (i, line) in lines.iter().enumerate() {
-        let y = h - size * 1.25 * (i as f32 + 1.0);
-        let text = hex(&win_ansi(line).unwrap_or_else(|_| b"(signed)".to_vec()));
+    for (i, text) in texts.iter().enumerate() {
+        let y = text_height - 2.0 - size * 1.25 * (i as f32 + 1.0);
+        let text = hex(text);
         commands += &format!("BT /Helv {size} Tf 0 g 4 {y} Td {text} Tj ET\n");
     }
     let origin = g.to_file(Point::new(0.0, 0.0));
@@ -69,13 +94,31 @@ fn appearance(
         0.0,
         0.0,
     ];
+    let mut pictures = Dictionary::new();
+    if let Some(image) = image {
+        commands += &format!("q {pw} 0 0 {ph} 4 {} cm /Sig Do Q\n", text_height - 2.0);
+        pictures.set("Sig", images::add(doc, &image)?);
+    }
     let font = helvetica(doc);
     let dict = dictionary! {
         "Type" => "XObject", "Subtype" => "Form", "BBox" => numbers(&[0.0, 0.0, w, h]),
         "Matrix" => numbers(&turn),
-        "Resources" => dictionary! { "Font" => dictionary! { "Helv" => font } },
+        "Resources" => dictionary! {
+            "Font" => dictionary! { "Helv" => font },
+            "XObject" => pictures,
+        },
     };
-    Ok(doc.add_object(Stream::new(dict, commands.into_bytes())))
+    let used = Rect {
+        x0: room.x0,
+        y0: room.y0,
+        x1: room.x0 + w,
+        y1: room.y0 + h,
+    };
+    Ok((
+        doc.add_object(Stream::new(dict, commands.into_bytes())),
+        used,
+        size,
+    ))
 }
 
 fn signature_dictionary(name: &str, reason: &str) -> Dictionary {
@@ -98,6 +141,14 @@ pub struct Place {
     pub page: usize,
     pub area: Rect,
     pub reason: String,
+    /// The signer's role, or nothing.
+    pub role: String,
+    /// The local time to show, or nothing for the time in UTC.
+    pub time: String,
+    /// A picture of a signature to show with the words.
+    pub picture: Option<std::sync::Arc<Vec<u8>>>,
+    /// The size of the lettering, or nothing to fill `area`.
+    pub size: Option<f32>,
 }
 
 /// Adds the signature's objects, with holes for what depends on the finished file.
@@ -119,21 +170,28 @@ fn prepare(
     let doc = &mut update.new_document;
     let name = identity.name();
     let [y, mo, d, h, mi, _] = now();
-    let mut lines = vec![
-        format!("Signed by {name}"),
-        format!("{y}-{mo:02}-{d:02} {h:02}:{mi:02} UTC"),
-    ];
+    let time = if place.time.is_empty() {
+        format!("{y}-{mo:02}-{d:02} {h:02}:{mi:02} UTC")
+    } else {
+        place.time.clone()
+    };
+    let mut lines = vec![format!("Signed by {name}"), time];
+    if !place.role.trim().is_empty() {
+        lines.insert(1, place.role.clone());
+    }
     if !place.reason.trim().is_empty() {
         lines.push(place.reason.clone());
     }
-    let look = appearance(doc, g, place.area, &lines)?;
+    let picture = place.picture.as_ref().map(|p| p.as_slice());
+    let (look, area, size) = appearance(doc, g, place.area, &lines, picture, place.size)?;
     let value = doc.add_object(signature_dictionary(&name, &place.reason));
     let widget = doc.add_object(dictionary! {
         "Type" => "Annot", "Subtype" => "Widget", "FT" => "Sig",
         "T" => Object::string_literal(format!("Signature{}", count + 1)),
         "V" => value, "P" => page, "F" => 132,
-        "Rect" => numbers(&g.rect_to_file(place.area)),
+        "Rect" => numbers(&g.rect_to_file(area)),
         "AP" => dictionary! { "N" => look },
+        markup::SIZE_KEY => Object::Real(size.into()),
     });
     fields.push(widget.into());
     annots.push(widget.into());

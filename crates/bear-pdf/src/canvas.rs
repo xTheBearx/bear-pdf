@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bear_pdf_core::annotate::{Annotation, Shape};
+use bear_pdf_core::annotate::Shape;
 use bear_pdf_core::compare::Kind as ChangeKind;
 use bear_pdf_core::edit::Edit;
 use bear_pdf_core::geometry::{Point, Rect};
@@ -14,6 +14,7 @@ use egui::{
 use crate::app::App;
 use crate::jobs::Pick;
 use crate::panels;
+use crate::redline::{self, mark};
 use crate::render_cache::Key;
 use crate::tools::{Draft, Drag, Selection, Tool, View};
 
@@ -163,6 +164,9 @@ fn preview(app: &App, painter: &Painter, sheet: Sheet) {
         Tool::Rectangle => {
             painter.rect_stroke(area, 0.0, stroke, StrokeKind::Middle);
         }
+        Tool::Callout | Tool::Measure => {
+            painter.line_segment([sheet.to_screen(first), sheet.to_screen(last)], stroke);
+        }
         _ => {
             painter.rect_stroke(area, 0.0, thin, StrokeKind::Middle);
         }
@@ -175,6 +179,7 @@ fn click(app: &mut App, page: usize, at: Point) {
             app.tools.draft = Some(Draft {
                 page,
                 at,
+                tip: None,
                 text: String::new(),
             });
         }
@@ -187,7 +192,7 @@ fn click(app: &mut App, page: usize, at: Point) {
             }
         }
         Tool::Select => app.tools.selection = None,
-        _ => {}
+        _ => redline::click(app, page, at),
     }
 }
 
@@ -216,16 +221,6 @@ fn select(app: &mut App, page: usize, area: Rect) {
     });
 }
 
-fn annotate(app: &mut App, page: usize, shape: Shape, color: [u8; 3]) {
-    let width = app.tools.width;
-    let annotation = Annotation {
-        shape,
-        color,
-        width,
-    };
-    app.apply(Edit::Annotate { page, annotation });
-}
-
 fn highlight(app: &mut App, page: usize, area: Rect) {
     let Some(tab) = app.tab() else {
         return;
@@ -235,7 +230,7 @@ fn highlight(app: &mut App, page: usize, area: Rect) {
         // A scanned page has no words: mark the area itself.
         boxes.push(area);
     }
-    annotate(app, page, Shape::Highlight(boxes), HIGHLIGHT);
+    mark(app, page, Shape::Highlight(boxes), HIGHLIGHT);
 }
 
 fn place_picture(app: &mut App, page: usize, area: Rect) {
@@ -267,13 +262,14 @@ fn release(app: &mut App, drag: Drag) {
     let area = Rect::from_corners(first, last);
     let tiny = area.width() < 3.0 && area.height() < 3.0;
     match app.tools.tool {
-        Tool::Draw if drag.points.len() > 1 => annotate(app, page, Shape::Ink(drag.points), color),
+        Tool::Draw if drag.points.len() > 1 => mark(app, page, Shape::Ink(drag.points), color),
+        // A still hand on a stamp is a click, which has its own size.
         _ if tiny => {}
         Tool::Select => select(app, page, area),
         Tool::Highlight => highlight(app, page, area),
-        Tool::Rectangle => annotate(app, page, Shape::Rectangle(area), color),
-        Tool::Ellipse => annotate(app, page, Shape::Ellipse(area), color),
-        Tool::Arrow => annotate(
+        Tool::Rectangle => mark(app, page, Shape::Rectangle(area), color),
+        Tool::Ellipse => mark(app, page, Shape::Ellipse(area), color),
+        Tool::Arrow => mark(
             app,
             page,
             Shape::Arrow {
@@ -287,8 +283,8 @@ fn release(app: &mut App, drag: Drag) {
         Tool::TextField | Tool::CheckBox | Tool::RadioButton | Tool::ListField => {
             panels::place_field(app, page, area);
         }
-        Tool::Certify => panels::place_signature(app, page, area),
-        _ => {}
+        Tool::Certify => panels::place_signature(app, page, area, None),
+        _ => redline::drag(app, page, first, last),
     }
 }
 

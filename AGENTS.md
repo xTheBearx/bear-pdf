@@ -16,7 +16,9 @@ Behaviour that must be preserved:
 - No C or C++ PDF library.
 - Every file from outside is tried by `guard::check` before the window reads it. What the window
   comes to read of a file, `inspect.rs` reads too.
-- A file's scripts, actions, links and attachments are never run, followed or opened.
+- A file's scripts, actions and attachments are never run or opened. A link goes only to a page of
+  the file, or to a web address that is shown and confirmed first (`links.rs`). Links are not
+  clickable until the person turns that on in Settings.
 
 ## Standards
 

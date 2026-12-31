@@ -85,6 +85,8 @@ const MENUS: [(&str, Entries); 7] = [
             Some(C::Theme(egui::ThemePreference::System)),
             Some(C::Theme(egui::ThemePreference::Dark)),
             Some(C::Theme(egui::ThemePreference::Light)),
+            None,
+            Some(C::FollowLinks),
         ],
     ),
     (
@@ -103,6 +105,7 @@ fn checked(app: &App, command: Command) -> bool {
         C::Show(view) => app.view == view,
         C::Use(tool) => app.tools.tool == tool && app.view.tools().contains(&tool),
         C::Theme(choice) => app.theme_choice == choice,
+        C::FollowLinks => app.follow_links,
         C::ToggleSide => app.side_open,
         _ => false,
     }

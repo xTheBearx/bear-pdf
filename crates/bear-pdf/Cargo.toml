@@ -7,7 +7,7 @@ edition = "2024"
 bear-pdf-core = { version = "0.1.1", path = "../bear-pdf-core" }
 chrono = { version = "0.4.40", default-features = false, features = ["clock"] }
 dirs = "6"
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "persistence", "wayland", "x11"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "persistence", "wayland", "x11"] }
 egui = "0.38"
 image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = "0.18"

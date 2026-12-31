@@ -8,6 +8,7 @@ use bear_pdf_core::annotate::{self, Listed};
 use bear_pdf_core::forms::{self, Field};
 use bear_pdf_core::geometry::PageGeometry;
 use bear_pdf_core::history::Bytes;
+use bear_pdf_core::links::{self, Link};
 use bear_pdf_core::outline::{self, Heading};
 use bear_pdf_core::render::Source;
 use bear_pdf_core::text::{self, Line};
@@ -22,6 +23,7 @@ pub struct DocInfo {
     pub stamp_size: Option<f32>,
     pub fields: Vec<(usize, Field)>,
     pub signatures: Vec<Signature>,
+    pub links: Vec<(usize, Link)>,
     pub version: String,
     /// Why the file cannot be changed, if it cannot.
     pub locked: Option<String>,
@@ -47,11 +49,15 @@ impl DocInfo {
         let mut fields = Vec::new();
         let mut signatures = Vec::new();
         let mut stamp_size = None;
+        let mut found = Vec::new();
         let loaded = bear_pdf_core::load(bytes);
         if let Ok(doc) = &loaded {
             signatures = verify::signatures(doc, bytes);
             stamp_size = annotate::stamp_size(doc);
+            let numbers = links::page_numbers(doc);
             for (page, &g) in pages.iter().enumerate() {
+                let on_page = links::list(doc, g, page, &numbers);
+                found.extend(on_page.into_iter().map(|l| (page, l)));
                 notes.extend(annotate::list(doc, g, page));
                 fields.extend(forms::list(doc, g, page).into_iter().map(|f| (page, f)));
             }
@@ -66,6 +72,7 @@ impl DocInfo {
             stamp_size,
             fields,
             signatures,
+            links: found,
             lines: RefCell::default(),
         })
     }

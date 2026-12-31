@@ -41,6 +41,7 @@
 | `crates/bear-pdf/src/helpview.rs` | The help tab: its contents and search at the left, the chosen topic beside them. |
 | `crates/bear-pdf/src/icons.rs` | The line icons of the views bar, on the design's 16 by 16 grid. |
 | `crates/bear-pdf/src/jobs.rs` | Runs slow work, file dialogs included, away from the window's thread. |
+| `crates/bear-pdf/src/links.rs` | Following a link clicked on the page, if the person has turned that on. Another page is |
 | `crates/bear-pdf/src/macos.rs` | Receives the files that Finder asks the running program to open. |
 | `crates/bear-pdf/src/main.rs` | Starts Bear PDF: opens the window and the files named on the command line. |
 | `crates/bear-pdf/src/markprops.rs` | The panel for a chosen mark: what about it is not changed by dragging or typing. |
@@ -87,6 +88,7 @@
 | `crates/bear-pdf-core/src/images.rs` | Turns pictures into PDF image objects. |
 | `crates/bear-pdf-core/src/inspect.rs` | Does with a file everything that showing it would do, so that a throwaway process can find |
 | `crates/bear-pdf-core/src/lib.rs` | The rules of Bear PDF: reading, drawing and changing PDF files without a window. |
+| `crates/bear-pdf-core/src/links.rs` | The links on a page: to a web address, or to another page of the same file. Every other |
 | `crates/bear-pdf-core/src/markup.rs` | The drawings of the redline marks: strike-outs, comments, clouds, callouts, stamps, |
 | `crates/bear-pdf-core/src/merge.rs` | Adds the pages of another file, with their form fields. |
 | `crates/bear-pdf-core/src/ocr.rs` | Reads the words off pages that are pictures, and lays them under the picture as |
@@ -106,6 +108,7 @@
 | `crates/bear-pdf-core/tests/common/mod.rs` | Builds the small files the tests work on. |
 | `crates/bear-pdf-core/tests/edits.rs` | Changes files as the program does and reads the results back. |
 | `crates/bear-pdf-core/tests/features.rs` | Passwords, compression, new fields, comparison, signatures, text recognition and batches. |
+| `crates/bear-pdf-core/tests/links.rs` | Which of a file's links are offered, and where they lead. |
 | `crates/bear-pdf-core/tests/marks.rs` | Marks can be moved, reshaped and retyped after they are placed. |
 | `crates/bear-pdf-core/tests/redline.rs` | Redline marks, their authors, the revision table, flattening and the markup list. |
 | `crates/bear-pdf-core/tests/select.rs` | Selecting text by dragging, double and triple clicking. |

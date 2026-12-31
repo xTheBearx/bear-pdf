@@ -30,8 +30,10 @@ when you choose **Help → Check for updates**. Press F1 for [help](docs/HELP.md
 
 ## Harmful files
 
-- Scripts, actions, links and attachments in a file are never run, followed or opened. They stay
-  in the file when you save it, so another program may still act on them.
+- Scripts, actions and attachments in a file are never run or opened. They stay in the file when
+  you save it, so another program may still act on them.
+- Links do nothing until you turn on **Settings → Clickable links**. A link to a web address then
+  shows the address and asks before your browser opens it.
 - Before a file opens, a second copy of Bear PDF reads it with a limit on memory and time. A file
   that fails is refused.
 - This is not a sandbox. A flaw that let a file run code would not be contained.

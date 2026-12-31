@@ -45,6 +45,8 @@ pub enum SideTab {
 pub struct App {
     pub theme: Theme,
     pub theme_choice: egui::ThemePreference,
+    /// Off until the person turns it on.
+    pub follow_links: bool,
     pub tabs: Vec<Tab>,
     pub active: usize,
     closed: Vec<PathBuf>,
@@ -87,6 +89,7 @@ impl App {
         let app = Self {
             theme,
             theme_choice,
+            follow_links: stored("links").as_deref() == Some("on"),
             tabs: Vec::new(),
             active: 0,
             closed: Vec::new(),
@@ -187,7 +190,7 @@ impl App {
             return false;
         }
         match command {
-            C::Open | C::Quit | C::Theme(_) | C::Batch => true,
+            C::Open | C::Quit | C::Theme(_) | C::FollowLinks | C::Batch => true,
             C::Help | C::Diagnostics | C::Updates | C::About => true,
             C::ToggleSide | C::Show(_) | C::Use(_) => true,
             C::Copy => self.tools.selection.is_some(),
@@ -268,6 +271,7 @@ impl App {
                 self.theme_choice = choice;
                 ctx.set_theme(choice);
             }
+            C::FollowLinks => self.follow_links = !self.follow_links,
             C::Help => self.open_help(),
             C::Diagnostics | C::Updates => self.run_help(ctx, command),
             C::Copy => self.copy(ctx),
@@ -612,6 +616,8 @@ impl eframe::App for App {
             egui::ThemePreference::System => "system",
         };
         storage.set_string("theme", theme.to_string());
+        let links = if self.follow_links { "on" } else { "off" };
+        storage.set_string("links", links.to_string());
         let side = if self.side_open { "open" } else { "closed" };
         storage.set_string("side", side.to_string());
         storage.set_string("signer-name", self.signer.name.clone());

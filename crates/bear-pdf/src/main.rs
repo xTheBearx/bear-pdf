@@ -16,6 +16,7 @@ mod help;
 mod helpview;
 mod icons;
 mod jobs;
+mod links;
 #[cfg(target_os = "macos")]
 mod macos;
 mod markprops;

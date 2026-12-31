@@ -26,6 +26,8 @@ The things people do most.
 ## Reading
 
 - Drag to select text. A double click takes a word, a triple click a line.
+- Links are off to begin with. Turn on **Settings → Clickable links**, then click one with
+  **Select**. A web address is shown first, and opens in your browser only when you say so.
 - **Highlight** marks the words you drag over. **Add note** puts a sticky note where you click.
 - The panel at the left shows the pages, the contents list, the markups and the changes.
 - A file is tried before it opens. One that would take too much memory or time, or break the

@@ -81,11 +81,6 @@ const MENUS: [(&str, Entries); 7] = [
             Some(C::DeletePages),
             Some(C::Split),
             None,
-            Some(C::PageNumbers),
-            Some(C::Watermark),
-            Some(C::Crop),
-            Some(C::PageSize),
-            None,
             Some(C::Recognise),
             Some(C::Compare),
             Some(C::Reduce),
@@ -93,11 +88,6 @@ const MENUS: [(&str, Entries); 7] = [
             None,
             Some(C::Details),
             None,
-            Some(C::ExportPictures),
-            Some(C::ExportText),
-            Some(C::ExtractPictures),
-            Some(C::ExportMarkups),
-            Some(C::Publish),
         ],
     ),
     // Filled by `tool_menus`: too many tools for one list.
@@ -128,14 +118,35 @@ const MENUS: [(&str, Entries); 7] = [
 pub fn commands() -> Vec<Command> {
     let listed = MENUS.iter().flat_map(|menu| menu.1).flatten().copied();
     let tools = View::ALL.into_iter().flat_map(View::tools);
+    let grouped = GROUPS.iter().flat_map(|group| group.2).copied();
     let mut all = Vec::new();
-    for command in listed.chain(tools.map(|&tool| C::Use(tool))) {
+    for command in listed.chain(grouped).chain(tools.map(|&tool| C::Use(tool))) {
         if command != C::Search && !all.contains(&command) {
             all.push(command);
         }
     }
     all
 }
+
+/// Lists that open from the foot of a menu: the menu, the list's name and its commands.
+const GROUPS: [(&str, &str, &[Command]); 2] = [
+    (
+        "Document",
+        "Add to pages",
+        &[C::PageNumbers, C::Watermark, C::Crop, C::PageSize],
+    ),
+    (
+        "Document",
+        "Export",
+        &[
+            C::ExportPictures,
+            C::ExportText,
+            C::ExtractPictures,
+            C::ExportMarkups,
+            C::Publish,
+        ],
+    ),
+];
 
 fn checked(app: &App, command: Command) -> bool {
     match command {
@@ -176,24 +187,33 @@ fn tool_menus(app: &mut App, ui: &mut Ui) {
     }
 }
 
+fn menu_of(app: &mut App, ui: &mut Ui, title: &str, entries: Entries) {
+    if title == "Tools" {
+        tool_menus(app, ui);
+    }
+    for command in entries {
+        match command {
+            Some(command) => entry(app, ui, *command),
+            None => {
+                ui.separator();
+            }
+        }
+    }
+    for (_, name, commands) in GROUPS.iter().filter(|group| group.0 == title) {
+        ui.menu_button(*name, |ui| {
+            for &command in *commands {
+                entry(app, ui, command);
+            }
+        });
+    }
+}
+
 pub fn show(app: &mut App, ui: &mut Ui) {
     let height = app.theme.size("menu-bar");
     egui::Panel::top("menu").exact_size(height).show(ui, |ui| {
         egui::MenuBar::new().ui(ui, |ui| {
             for (title, entries) in MENUS {
-                ui.menu_button(title, |ui| {
-                    if title == "Tools" {
-                        tool_menus(app, ui);
-                    }
-                    for command in entries {
-                        match command {
-                            Some(command) => entry(app, ui, *command),
-                            None => {
-                                ui.separator();
-                            }
-                        }
-                    }
-                });
+                ui.menu_button(title, |ui| menu_of(app, ui, title, entries));
             }
         });
     });

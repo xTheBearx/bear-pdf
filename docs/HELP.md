@@ -51,7 +51,7 @@ Open the **Edit** view.
 - **Add text:** click where it goes and type on the page. Click elsewhere to place it.
 - **Image:** choose a picture, then drag out its place.
 - Added text and pictures can be moved and changed later, and others can remove them.
-  **Publish flattened copy** in the Document menu fixes them, and filled fields, in place.
+  **Document → Export → Publish flattened copy** fixes them, and filled fields, in place.
 
 ## Marking up drawings
 
@@ -76,8 +76,8 @@ file**; the arrows set the order.
 
 ### Numbers, watermarks and paper
 
-The **Document** menu adds **Page numbers** or a **Watermark**, **Crop pages** and changes the
-**Page size**, for all pages or the chosen ones. Each shows the page as it will be. Cropping only
+**Document → Add to pages** adds **Page numbers** or a **Watermark**, **Crop pages** and changes
+the **Page size**, for all pages or the chosen ones. Each shows the page as it will be. Cropping only
 hides what is outside; to remove it, use **Redact**. Undo takes any of these back.
 
 ## Redaction
@@ -107,7 +107,7 @@ The **Document** menu compares two versions, reduces the size, and sets or remov
 
 ## Taking things out
 
-The **Document** menu writes pages as PNG or JPEG pictures, or the words of the file as plain
+**Document → Export** writes pages as PNG or JPEG pictures, or the words of the file as plain
 text. Neither is done for a protected file, as the result would not be protected.
 
 **Extract pictures** saves the pictures shown on the pages. **Pictures to PDF** in the File menu

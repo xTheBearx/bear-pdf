@@ -7,11 +7,13 @@ A PDF viewer and editor for Linux, Windows and macOS.
 - **Marks stay editable:** click a mark to move it, stretch it by its squares or delete it, and
   double-click its words to type over them on the page. New text is typed where it goes. The panel
   at the right holds what the page does not show, such as colour, line width and comments.
-- **Read:** tabs, page thumbnails, table of contents, find, zoom, print, highlights and notes.
+- **Read:** tabs, page thumbnails, table of contents, find, zoom, fit, full screen, recent
+  files, print, highlights and notes. Ctrl+K finds any command.
   Drag to select text as in a word processor (double-click for a word, triple-click for a line)
   and copy it, with Ctrl+C or a right click. Hold the middle mouse button to drag the page about.
 - **Edit:** change a line of text, add text and pictures, draw, shapes, redact.
-- **Pages:** reorder, rotate, delete, insert another PDF and extract pages.
+- **Pages:** reorder, rotate, delete, insert another PDF, extract and split; add page numbers
+  or a watermark, crop and change the paper size.
 - **Forms:** fill in fields, and make text fields, tick boxes, round buttons and lists.
 - **Sign:** place a picture of your signature, or sign with a certificate (`.p12` or `.pfx`)
   and see whether a file's signatures still hold. Stamp your name, role and the time, with
@@ -20,6 +22,8 @@ A PDF viewer and editor for Linux, Windows and macOS.
 - **Redline:** revision clouds, strike-outs, comments, callouts, revision marks, a revision
   table and measuring to scale. Each mark records who made it and when.
 - **Review:** filter the list of markups, export it as CSV, and publish a flattened copy.
+- **In and out:** pages as pictures or text, pictures to a PDF and back out, and see or remove
+  the title, author and other details.
 - **Scans:** recognise the text of pictured pages, so that it can be found and copied.
 - **Whole files:** compare two versions, reduce the size, set or remove a password, and do
   these to many files at once.

@@ -7,9 +7,12 @@ mod bars;
 mod canvas;
 mod clock;
 mod command;
+mod diagnostics;
 mod dialogs;
 mod doc;
 mod extras;
+mod help;
+mod helpview;
 mod icons;
 mod jobs;
 #[cfg(target_os = "macos")]
@@ -34,6 +37,8 @@ mod toolbar;
 mod toolicons;
 mod tools;
 mod typing;
+mod update;
+mod updates;
 mod widgets;
 
 use std::path::PathBuf;
@@ -52,6 +57,9 @@ fn icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result {
+    diagnostics::watch_for_panics();
+    // What an earlier update left behind.
+    update::clean_up();
     let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -62,10 +70,13 @@ fn main() -> eframe::Result {
             .with_icon(icon()),
         ..Default::default()
     };
-    run(
+    let ended = run(
         options,
         Box::new(|creation| Ok(Box::new(app::App::new(creation, files)))),
-    )
+    );
+    // Only after the window has closed and everything is saved.
+    update::start_successor();
+    ended
 }
 
 #[cfg(not(target_os = "macos"))]

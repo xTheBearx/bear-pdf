@@ -1,0 +1,121 @@
+# Bear PDF help
+
+## Start here
+
+The things people do most.
+
+### Keys and mouse
+
+| To | Do this |
+|---|---|
+| Open a file | `Ctrl+O`, or drop it on the window |
+| Save | `Ctrl+S` |
+| Find text | `Ctrl+F`, then Enter for the next place |
+| Select and copy | drag over the words, then `Ctrl+C` or right click |
+| Zoom | `Ctrl` and the mouse wheel |
+| Drag the page about | hold the middle mouse button |
+| Undo | `Ctrl+Z` |
+
+### Mark up a drawing
+
+1. Open the **Redline** view.
+2. Pick **Mark**, **Note** or **Stamp**, then click or drag on the page.
+3. Click a mark to move it. Double-click its words to type over them.
+4. Save with `Ctrl+S`.
+
+## Reading
+
+- Drag to select text. A double click takes a word, a triple click a line.
+- **Highlight** marks the words you drag over. **Add note** puts a sticky note where you click.
+- The panel at the left shows the pages, the contents list, the markups and the changes.
+
+## Editing text and pictures
+
+Open the **Edit** view.
+
+- **Edit text:** click a line, change it in the panel, and apply. Paragraphs do not reflow. A font often
+  holds only the letters the file already uses; Bear PDF offers Helvetica for the others.
+- **Add text:** click where it goes and type on the page. Click elsewhere to place it.
+- **Image:** choose a picture, then drag out its place.
+- Added text and pictures can be moved and changed later, and others can remove them.
+  **Publish flattened copy** in the Document menu fixes them in place.
+
+## Marking up drawings
+
+The **Redline** view has revision clouds, strike-outs, arrows, comments, callouts, stamps,
+revision marks, a revision table and measuring.
+
+- Type your name in the panel first, so that each mark says who made it.
+- Click or drag a mark to move it. Drag its squares to change its size or ends.
+- Press `Delete` to remove the chosen mark.
+- While typing on the page, click elsewhere or press `Ctrl+Enter` to keep the words; Esc drops them.
+- To measure, set the scale of the drawing first.
+
+## Pages
+
+The **Pages** view shows every page. Choose pages, then rotate, move, delete or extract them.
+**Insert file** in the Document menu adds another PDF.
+
+## Redaction
+
+1. In the **Edit** view choose **Redact** and drag over what must go.
+2. Press **Redact** in the panel.
+
+What is under the black is removed from the file, and each such page becomes a picture. The rest of
+the file is not searched for the same words.
+
+## Forms and signing
+
+- **Forms** view: fill in fields in the panel, or add new ones by dragging out their boxes.
+- **Sign** view: place a picture of your signature, or sign with a certificate.
+- A stamp says who signed; only a certificate signature can show it. Stamp before you sign with a
+  certificate. Changing a signed file makes its signatures invalid, and Bear PDF asks first.
+
+## Scans
+
+**Recognise text (OCR)** in the Document menu reads pages that are pictures, so their words can be
+found and copied. It reads printed English and other Latin-alphabet text, with some mistakes.
+
+## Whole files
+
+The **Document** menu compares two versions, reduces the size, and sets or removes a password.
+**Do to many files** in the File menu does this to many at once, and never writes over a file.
+
+## Updates and problems
+
+- **Check for updates** in the Help menu looks on GitHub, only when you choose it. A new version is
+  downloaded, compared with the released checksum and installed. Your files are never sent anywhere.
+- **Open diagnostics folder** shows a short log of things that went wrong. It holds no file names or
+  contents.
+
+## All keys
+
+On a Mac, use ⌘ where this list says Ctrl.
+
+| Command | Key |
+|---|---|
+| Open | `Ctrl+O` |
+| Save | `Ctrl+S` |
+| Save a copy | `Ctrl+Shift+S` |
+| Print | `Ctrl+P` |
+| Close tab | `Ctrl+W` |
+| Open closed tab again | `Ctrl+Shift+T` |
+| Quit | `Ctrl+Q` |
+| Undo | `Ctrl+Z` |
+| Redo | `Ctrl+Y` |
+| Copy | `Ctrl+C` |
+| Find | `Ctrl+F` |
+| Read | `Ctrl+1` |
+| Edit | `Ctrl+2` |
+| Pages | `Ctrl+3` |
+| Forms | `Ctrl+4` |
+| Sign | `Ctrl+5` |
+| Redline | `Ctrl+6` |
+| Zoom in | `Ctrl++` |
+| Zoom out | `Ctrl+-` |
+| Actual size | `Ctrl+0` |
+| Next page | `Page Down` |
+| Previous page | `Page Up` |
+| Rotate right | `Ctrl+R` |
+| Rotate left | `Ctrl+Shift+R` |
+| How to use Bear PDF | `F1` |

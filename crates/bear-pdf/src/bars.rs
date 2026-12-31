@@ -43,7 +43,7 @@ pub fn views(app: &mut App, ui: &mut Ui) {
 fn tab_label(app: &App, ui: &mut Ui, index: usize) -> (bool, bool) {
     let p = app.theme.palette(ui.ctx());
     let tab = &app.tabs[index];
-    let on = index == app.active;
+    let on = index == app.active && !app.help.shown;
     let mut chosen = false;
     let mut closed = false;
     let fill = if on { p.chrome } else { p.tab_bar };
@@ -82,8 +82,41 @@ fn tab_label(app: &App, ui: &mut Ui, index: usize) -> (bool, bool) {
     (chosen, closed)
 }
 
+/// The help tab, after the files. It is closed like them.
+fn help_tab(app: &mut App, ui: &mut Ui) {
+    let p = app.theme.palette(ui.ctx());
+    let on = app.help.shown;
+    let fill = if on { p.chrome } else { p.tab_bar };
+    let shown = Frame::new()
+        .fill(fill)
+        .inner_margin(Margin::symmetric(10, 2))
+        .show(ui, |ui| {
+            ui.horizontal_centered(|ui| {
+                let color = if on { p.text } else { p.muted };
+                let click = |words: RichText| {
+                    egui::Label::new(words)
+                        .selectable(false)
+                        .sense(Sense::click())
+                };
+                let name = ui.add(click(RichText::new("Help").color(color)));
+                let cross = ui.add(click(RichText::new("×")));
+                let cross = cross.on_hover_text(format!("Close ({CMD}W)"));
+                if cross.clicked() || name.middle_clicked() {
+                    app.close_help();
+                } else if name.clicked() {
+                    app.open_help();
+                }
+            })
+        });
+    if on {
+        let rect = shown.response.rect;
+        let line = egui::Stroke::new(2.0, p.accent);
+        ui.painter().hline(rect.x_range(), rect.top() + 1.0, line);
+    }
+}
+
 pub fn tabs(app: &mut App, ui: &mut Ui) {
-    if app.tabs.is_empty() {
+    if app.tabs.is_empty() && !app.help.open {
         return;
     }
     let p = app.theme.palette(ui.ctx());
@@ -107,6 +140,9 @@ pub fn tabs(app: &mut App, ui: &mut Ui) {
                 }
                 if let Some(index) = close {
                     app.ask_close(index);
+                }
+                if app.help.open {
+                    help_tab(app, ui);
                 }
             });
         });
@@ -253,8 +289,10 @@ pub fn status(app: &mut App, ui: &mut Ui) {
                 // Right to left, so the version is in the corner, with or without a file.
                 let version = concat!("v", env!("CARGO_PKG_VERSION"));
                 ui.label(RichText::new(version).color(p.muted));
-                ui.separator();
-                facts(app, ui);
+                if !app.help.shown {
+                    ui.separator();
+                    facts(app, ui);
+                }
             });
         });
     });

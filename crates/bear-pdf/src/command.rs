@@ -40,7 +40,9 @@ pub enum Command {
     Publish,
     ExportMarkups,
     Theme(egui::ThemePreference),
-    Keys,
+    Help,
+    Diagnostics,
+    Updates,
     About,
 }
 
@@ -88,7 +90,7 @@ pub const KEYS: [(Command, Modifiers, Key); 26] = [
     (Command::PreviousPage, Modifiers::NONE, Key::PageUp),
     (Command::RotateRight, CTRL, Key::R),
     (Command::RotateLeft, CTRL_SHIFT, Key::R),
-    (Command::Keys, Modifiers::NONE, Key::F1),
+    (Command::Help, Modifiers::NONE, Key::F1),
 ];
 
 impl Command {
@@ -111,9 +113,19 @@ impl Command {
             Command::Theme(egui::ThemePreference::Dark) => "Dark theme",
             Command::Theme(egui::ThemePreference::Light) => "Light theme",
             Command::Theme(egui::ThemePreference::System) => "Follow system theme",
-            Command::Keys => "Keyboard shortcuts",
+            Command::Help | Command::Diagnostics | Command::Updates => self.help_words(),
             Command::About => "About Bear PDF",
             _ => self.page_words(),
+        }
+    }
+
+    /// The words of the Help menu's commands.
+    fn help_words(self) -> &'static str {
+        match self {
+            Command::Help => "How to use Bear PDF",
+            Command::Diagnostics => "Open diagnostics folder",
+            Command::Updates => "Check for updates…",
+            _ => "",
         }
     }
 
@@ -158,7 +170,28 @@ impl Command {
                 | Command::NextPage
                 | Command::PreviousPage
                 | Command::Theme(_)
-                | Command::Keys
+                | Command::Help
+                | Command::Diagnostics
+                | Command::Updates
+                | Command::About
+        )
+    }
+
+    /// Whether the command can be given while the help tab hides the file.
+    pub fn works_over_help(self) -> bool {
+        matches!(
+            self,
+            Command::Open
+                | Command::Quit
+                | Command::Batch
+                | Command::CloseTab
+                | Command::ReopenTab
+                | Command::Show(_)
+                | Command::Use(_)
+                | Command::Theme(_)
+                | Command::Help
+                | Command::Diagnostics
+                | Command::Updates
                 | Command::About
         )
     }

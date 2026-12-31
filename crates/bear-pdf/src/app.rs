@@ -6,7 +6,9 @@ use bear_pdf_core::edit::Edit;
 use bear_pdf_core::geometry::Rect;
 
 use crate::command::{Command, KEYS};
+use crate::diagnostics;
 use crate::dialogs::Dialog;
+use crate::helpview::{self, Help};
 use crate::jobs::{Done, Jobs, Pick};
 use crate::redline::{BLUE, GREEN, RED, Redline, Signer};
 use crate::render_cache::RenderCache;
@@ -14,6 +16,7 @@ use crate::sheets::BatchForm;
 use crate::tab::Tab;
 use crate::theme::Theme;
 use crate::tools::{Tool, ToolState, View};
+use crate::updates::{self, Updates};
 use crate::{bars, canvas, dialogs, menu, organize, print, props, recovery, side};
 use crate::{pick, typing};
 
@@ -64,6 +67,8 @@ pub struct App {
     pub batch: BatchForm,
     pub signer: Signer,
     pub redline: Redline,
+    pub help: Help,
+    pub updates: Option<Updates>,
 }
 
 impl App {
@@ -104,6 +109,8 @@ impl App {
                 role: stored("signer-role").unwrap_or_default(),
             },
             redline: Redline::default(),
+            help: Help::default(),
+            updates: None,
         };
         for file in files {
             app.jobs.read(file, None);
@@ -120,6 +127,7 @@ impl App {
     }
 
     pub fn choose_tab(&mut self, index: usize) {
+        self.help.shown = false;
         if index != self.active && typing::commit(self) {
             self.active = index;
             self.tools.clear();
@@ -175,8 +183,12 @@ impl App {
     pub fn enabled(&self, command: Command) -> bool {
         use Command as C;
         let tab = self.tab();
+        if self.help.shown && !command.works_over_help() {
+            return false;
+        }
         match command {
-            C::Open | C::Quit | C::Theme(_) | C::Keys | C::About | C::Batch => true,
+            C::Open | C::Quit | C::Theme(_) | C::Batch => true,
+            C::Help | C::Diagnostics | C::Updates | C::About => true,
             C::ToggleSide | C::Show(_) | C::Use(_) => true,
             C::Copy => self.tools.selection.is_some(),
             C::ReopenTab => !self.closed.is_empty(),
@@ -223,7 +235,7 @@ impl App {
             }
             C::Extract => self.extract(),
             C::Print => self.print(),
-            C::CloseTab => self.ask_close(self.active),
+            C::CloseTab => self.close_front(),
             C::ReopenTab => {
                 if let Some(path) = self.closed.pop() {
                     self.jobs.read(path, None);
@@ -240,6 +252,15 @@ impl App {
         }
     }
 
+    /// Closes what is in front: the help, or else the file.
+    fn close_front(&mut self) {
+        if self.help.shown {
+            self.close_help();
+        } else {
+            self.ask_close(self.active);
+        }
+    }
+
     fn run_other(&mut self, ctx: &egui::Context, command: Command) {
         use Command as C;
         match command {
@@ -247,7 +268,8 @@ impl App {
                 self.theme_choice = choice;
                 ctx.set_theme(choice);
             }
-            C::Keys => self.dialog = Some(Dialog::Keys),
+            C::Help => self.open_help(),
+            C::Diagnostics | C::Updates => self.run_help(ctx, command),
             C::Copy => self.copy(ctx),
             C::Publish => self.publish(),
             C::ExportMarkups => self.export_markups(),
@@ -256,6 +278,15 @@ impl App {
             }
             C::About => self.dialog = Some(Dialog::About),
             _ => self.run_page_command(command),
+        }
+    }
+
+    /// The Help menu's commands that reach outside the window.
+    fn run_help(&mut self, ctx: &egui::Context, command: Command) {
+        if command == Command::Updates {
+            self.updates = Some(Updates::new(ctx));
+        } else if diagnostics::open().is_err() {
+            self.message = "× The folder could not be opened".to_string();
         }
     }
 
@@ -304,11 +335,26 @@ impl App {
         }
     }
 
+    /// Shows the help tab over the file, opening it first if need be.
+    pub fn open_help(&mut self) {
+        if typing::commit(self) {
+            self.tools.picked = None;
+            self.help.open = true;
+            self.help.shown = true;
+        }
+    }
+
+    pub fn close_help(&mut self) {
+        self.help.open = false;
+        self.help.shown = false;
+    }
+
     pub fn show(&mut self, view: View) {
         // Words being typed go into the file before the page changes.
         if !typing::commit(self) {
             return;
         }
+        self.help.shown = false;
         self.view = view;
         self.tools.clear();
         self.redline.calibrating = false;
@@ -458,6 +504,13 @@ impl App {
             self.run(ctx, command);
         }
         let copy = !typing && ctx.input(|i| i.events.contains(&egui::Event::Copy));
+        // The file is hidden behind the help, so no key may act on it.
+        if self.help.shown {
+            if !typing && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.close_help();
+            }
+            return;
+        }
         if copy {
             self.copy(ctx);
         }
@@ -502,29 +555,15 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
-}
 
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        for done in self.jobs.take() {
-            self.take_done(done);
-        }
-        self.window_events(&ctx);
-        if self.dialog.is_none() {
-            self.keys(&ctx);
-        }
-        menu::show(self, ui);
-        bars::views(self, ui);
-        // The view's own tools stand right under the views, above the open files.
-        bars::page_bar(self, ui);
-        bars::tabs(self, ui);
-        bars::status(self, ui);
+    /// The panels at the sides and the pages of the file.
+    fn show_file(&mut self, ui: &mut egui::Ui) {
         if self.view != View::Pages {
             side::show(self, ui);
             props::show(self, ui);
         }
-        let fill = egui::Frame::new().fill(self.theme.palette(&ctx).window);
+        let window = self.theme.palette(ui.ctx()).window;
+        let fill = egui::Frame::new().fill(window);
         egui::CentralPanel::default().frame(fill).show(ui, |ui| {
             if self.tab().is_none() {
                 bars::start_page(self, ui);
@@ -534,8 +573,35 @@ impl eframe::App for App {
                 canvas::show(self, ui);
             }
         });
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        for done in self.jobs.take() {
+            self.take_done(done);
+        }
+        self.window_events(&ctx);
+        if self.dialog.is_none() && self.updates.is_none() {
+            self.keys(&ctx);
+        }
+        menu::show(self, ui);
+        bars::views(self, ui);
+        // The view's own tools stand right under the views, above the open files.
+        if !self.help.shown {
+            bars::page_bar(self, ui);
+        }
+        bars::tabs(self, ui);
+        bars::status(self, ui);
+        if self.help.shown {
+            helpview::show(self, ui);
+        } else {
+            self.show_file(ui);
+        }
         self.ask_password();
         dialogs::show(self, &ctx);
+        updates::show(self, &ctx);
         self.pictures.end_frame(&ctx);
     }
 

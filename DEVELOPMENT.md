@@ -37,6 +37,9 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
+**Check for updates** in the program finds these files by their names and `SHA256SUMS`, so keep
+both unchanged.
+
 The workflow builds every package, checks that each installs on the system it is for, then
 publishes the release with `SHA256SUMS`. If a step fails, nothing is published.
 

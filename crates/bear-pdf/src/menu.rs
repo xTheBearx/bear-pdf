@@ -87,7 +87,15 @@ const MENUS: [(&str, Entries); 7] = [
             Some(C::Theme(egui::ThemePreference::Light)),
         ],
     ),
-    ("Help", &[Some(C::Keys), Some(C::About)]),
+    (
+        "Help",
+        &[
+            Some(C::Help),
+            Some(C::Diagnostics),
+            Some(C::Updates),
+            Some(C::About),
+        ],
+    ),
 ];
 
 fn checked(app: &App, command: Command) -> bool {

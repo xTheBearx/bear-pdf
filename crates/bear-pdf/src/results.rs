@@ -8,6 +8,7 @@ use bear_pdf_core::geometry::Rect;
 use bear_pdf_core::history::Bytes;
 
 use crate::app::App;
+use crate::diagnostics;
 use crate::dialogs::Dialog;
 use crate::doc::DocInfo;
 use crate::jobs::{Done, Pick};
@@ -94,6 +95,7 @@ impl App {
         match result {
             Ok(()) => self.message = good.to_string(),
             Err(e) => {
+                diagnostics::record("file", bad);
                 self.message = format!("× {bad}");
                 self.dialog = Some(Dialog::Error(e));
             }
@@ -132,6 +134,7 @@ impl App {
                 self.message = "Ready".to_string();
             }
             Err(e) => {
+                diagnostics::record("open", "a file could not be opened");
                 let text = format!("{} could not be opened.\n{e}", path.display());
                 self.dialog = Some(Dialog::Error(text));
             }

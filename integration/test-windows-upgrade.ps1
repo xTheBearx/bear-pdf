@@ -1,5 +1,4 @@
-# Run on a disposable Windows release runner before the fresh-install tests.
-# Check an in-place installer upgrade without starting a graphical session.
+# Exercise signed upgrades on a clean, disposable Windows release runner.
 param(
     [Parameter(Mandatory)][ValidateSet('x64', 'arm64')][string]$Arch,
     [Parameter(Mandatory)][version]$Version
@@ -9,11 +8,10 @@ if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Use a clean, hosted Windows runner for the installation test.'
 }
 
-# Digests of the two official setup programs from the v0.1.4 release.
-$previous = '0.1.4'
+$previous = '0.1.5'
 $digests = @{
-    x64 = 'f17f7da4cf7f7d0f50a1cf989c996e652cbcf2d0eb8f5d758176d44a9045679f'
-    arm64 = 'bf8e213e2a863482e7dce02aeca67970965fe1f683912fe4bffa232ad8086f6f'
+    x64 = 'f1472d04a3f8f53af071e1256918a3c3fa178987c22506ccb2170acfb4ad2bca'
+    arm64 = 'd72f94874176d6ae8202699bf10a632ea8cb56140170f38390bacf8171e2877d'
 }
 if ($Version -le [version]$previous) {
     throw 'The candidate must be newer than the upgrade fixture.'
@@ -21,10 +19,160 @@ if ($Version -le [version]$previous) {
 
 $dir = "$env:LOCALAPPDATA\Programs\Bear PDF"
 $exe = "$dir\bear-pdf.exe"
+$remove = "$dir\uninstall.exe"
 $settings = "$env:APPDATA\bear-pdf\data\app.ron"
-$draft = "$env:LOCALAPPDATA\bear-pdf\recovery\0123456789abcdef.pdf"
-$uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BearPDF'
+$entries = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+$uninstall = "$entries\BearPDF"
 $classes = 'HKCU:\Software\Classes'
+$current = "bear-pdf-$Version-windows-$Arch"
+$setup = (Get-Item -LiteralPath "files\$current-setup.exe").FullName
+$pin = Join-Path $PSScriptRoot '..\packaging\Bear-Windows.cer'
+$pinHash = (Get-FileHash -LiteralPath $pin).Hash
+
+function Assert-Signed([string]$File) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $File
+    $sha256 = [Security.Cryptography.HashAlgorithmName]::SHA256
+    if ($signature.Status -ne 'Valid' -or
+        -not $signature.TimeStamperCertificate -or
+        $signature.SignerCertificate.GetCertHashString($sha256) -ne $pinHash) {
+        throw "Wrong signer, missing timestamp or invalid signature on $File"
+    }
+}
+
+function Get-PreviousSetup {
+    $name = "bear-pdf-$previous-windows-$Arch-setup.exe"
+    $downloads = 'https://github.com/xTheBearx/bear-pdf/releases/download'
+    $old = Join-Path $env:RUNNER_TEMP $name
+    $retry = @{ MaximumRetryCount = 2; RetryIntervalSec = 5 }
+    Invoke-WebRequest -Uri "$downloads/v$previous/$name" -OutFile $old @retry
+    if ((Get-FileHash -LiteralPath $old).Hash -ne $digests[$Arch]) {
+        throw "Unexpected v$previous $Arch installer digest"
+    }
+    return $old
+}
+
+function Get-PortableHash {
+    $zip = Get-Item -LiteralPath "files\$current.zip"
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
+    try {
+        $stream = $archive.GetEntry("$current/bear-pdf.exe").Open()
+        try { return (Get-FileHash -InputStream $stream).Hash }
+        finally { $stream.Dispose() }
+    }
+    finally { $archive.Dispose() }
+}
+
+function Assert-Version([string]$Expected) {
+    $actual = (Get-Item -LiteralPath $uninstall).GetValue('DisplayVersion')
+    if ($actual -ne $Expected) { throw "Expected $Expected, found $actual" }
+    if (Test-Path -LiteralPath "$dir\.setup") {
+        throw 'Setup left a staging folder'
+    }
+    Assert-Registered
+}
+
+function Start-Setup([string]$File, [string]$Options = '/S', [int]$Code = 0) {
+    # Wait for just the installer. /UPDATE also starts the GUI.
+    $run = Start-Process -FilePath $File -ArgumentList $Options -PassThru
+    try {
+        if (-not $run.WaitForExit(90000)) { throw 'Setup timed out' }
+        if ($run.ExitCode -ne $Code) {
+            throw "Expected exit $Code, got $($run.ExitCode) for $File"
+        }
+        return $run.Id
+    }
+    finally { $run.Dispose() }
+}
+
+function Uninstall-App {
+    $run = Start-Process -FilePath $remove -ArgumentList '/S' -Wait -PassThru
+    if ($run.ExitCode) { throw "Uninstall failed with $($run.ExitCode)" }
+    $limit = [Diagnostics.Stopwatch]::StartNew()
+    while (Test-Path -LiteralPath $dir) {
+        if ($limit.Elapsed.TotalSeconds -ge 30) {
+            throw 'Upgraded program remains installed'
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    if (Test-Path -LiteralPath $uninstall) { throw 'Uninstall entry remains' }
+}
+
+function Test-Rollback {
+    $before = Get-ChildItem -LiteralPath $dir -File | Get-FileHash
+    # Interrupt setup after replacing a support file. Recovery must run first,
+    # even if the next attempt fails while switching the program.
+    $stage = New-Item -ItemType Directory -Path "$dir\.setup"
+    $backup = "$stage\old-LICENSE.txt"
+    Copy-Item -LiteralPath "$dir\LICENSE.txt" -Destination $backup
+    New-Item -ItemType File -Path "$stage\pending" | Out-Null
+    Set-Content -LiteralPath "$dir\LICENSE.txt" -Value 'interrupted'
+
+    # Permit backup but deny the last rename, after the uninstaller changed.
+    $lock = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+    try { $null = Start-Setup $setup -Code 2 }
+    finally { $lock.Dispose() }
+    foreach ($file in $before) {
+        if ((Get-FileHash -LiteralPath $file.Path).Hash -ne $file.Hash) {
+            throw "Rollback changed $($file.Path)"
+        }
+    }
+    Assert-Version $previous
+}
+
+function Test-Restart {
+    # A second real upgrade keeps GUI writes out of the profile checks.
+    # Observe creation even if no graphics driver is available.
+    $null = Start-Setup $old
+    Assert-Version $previous
+    $id = 'BearSetupRestart'
+    $query = "SELECT * FROM Win32_ProcessStartTrace WHERE " +
+        "ProcessName = 'bear-pdf.exe'"
+    Register-CimIndicationEvent -Query $query -SourceIdentifier $id | Out-Null
+    try {
+        $installer = Start-Setup $setup '/S /UPDATE'
+        $event = Wait-Event -SourceIdentifier $id -Timeout 15
+        $started = $event.SourceEventArgs.NewEvent
+        if (-not $started -or $started.ParentProcessID -ne $installer) {
+            throw 'The updater did not restart the installed app'
+        }
+        $app = Get-Process -Id $started.ProcessID -ErrorAction SilentlyContinue
+        if ($app -and -not $app.HasExited) {
+            if ($app.Path -ne $exe) { throw 'Wrong program restarted' }
+            if (-not $app.WaitForExit(3000)) {
+                $app.Kill()
+                $app.WaitForExit()
+            }
+        }
+    }
+    finally {
+        Unregister-Event -SourceIdentifier $id
+        Remove-Event -SourceIdentifier $id -ErrorAction SilentlyContinue
+    }
+    Assert-Candidate
+    Uninstall-App
+}
+
+function Assert-Candidate {
+    Assert-Version ($Version.ToString())
+    if ((Get-FileHash -LiteralPath $exe).Hash -ne $expectedHash) {
+        throw 'Wrong program after upgrade'
+    }
+    Assert-Signed $exe
+    Assert-Signed $remove
+}
+
+function Assert-Preserved {
+    foreach ($file in $saved) {
+        if ((Get-FileHash -LiteralPath $file.Path).Hash -ne $file.Hash) {
+            throw "Changed user data at $($file.Path)"
+        }
+    }
+    Assert-Associations
+}
+
+$draft = "$env:LOCALAPPDATA\bear-pdf\recovery\0123456789abcdef.pdf"
+$sidecar = [IO.Path]::ChangeExtension($draft, '.path')
+$extraPaths = @($draft, $sidecar)
 $offers = "$classes\.pdf\OpenWithProgids"
 $other = 'UpgradeTest.Document'
 $explorer = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer'
@@ -35,14 +183,9 @@ function Get-PdfDefault {
         return (Get-Item -LiteralPath $choice).GetValue('ProgId')
     }
 }
+$defaultHandler = Get-PdfDefault
 
-function Install-BearSetup([string]$File, [string]$Expected) {
-    $run = Start-Process -FilePath $File -ArgumentList '/S' -Wait -PassThru
-    if ($run.ExitCode) { throw "Setup failed with exit code $($run.ExitCode)" }
-    $installed = (Get-Item -LiteralPath $uninstall).GetValue('DisplayVersion')
-    if ($installed -ne $Expected) {
-        throw "Expected $Expected, found $installed"
-    }
+function Assert-Registered {
     $open = Get-Item -LiteralPath "$classes\BearPDF.Document\shell\open\command"
     $command = '"{0}" "%1"' -f $exe
     if ($open.GetValue('') -ne $command) { throw 'Wrong PDF command' }
@@ -53,80 +196,69 @@ function Install-BearSetup([string]$File, [string]$Expected) {
     if ((Get-PdfDefault) -ne $defaultHandler) { throw 'PDF default changed' }
 }
 
-function Test-Preserved {
-    if ((Get-FileHash -LiteralPath $settings).Hash -ne $settingsHash) {
-        throw 'Settings changed'
-    }
-    if ((Get-FileHash -LiteralPath $draft).Hash -ne $draftHash) {
-        throw 'Recovery data changed'
-    }
+function Assert-Associations {
     if ((Get-Item -LiteralPath $offers).GetValueNames() -notcontains $other) {
         throw 'The other PDF handler was removed'
     }
     if ((Get-PdfDefault) -ne $defaultHandler) { throw 'PDF default changed' }
 }
 
-foreach ($path in $dir, $uninstall, $settings, $draft) {
+function New-UserData {
+    foreach ($file in $settings, $draft) {
+        New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
+    }
+    $preferences = '{"theme":"dark","two-up":"yes"}'
+    Set-Content -LiteralPath $settings -Value $preferences -Encoding utf8
+    $original = "$PSScriptRoot\sample.pdf"
+    Copy-Item -LiteralPath $original -Destination $draft
+    Set-Content -LiteralPath $sidecar -Value $original -NoNewline
+    $handler = @{ Path = $offers; Name = $other; PropertyType = 'String' }
+    New-ItemProperty @handler -Value '' | Out-Null
+    Get-FileHash -LiteralPath $settings, $draft, $sidecar
+}
+
+function Remove-UserData {
+    Remove-ItemProperty -LiteralPath $offers -Name $other
+    Remove-Item -LiteralPath $settings, $draft, $sidecar
+}
+
+foreach ($path in (@($dir, $uninstall, $settings) + $extraPaths)) {
     if (Test-Path -LiteralPath $path) { throw "Not a clean runner at $path" }
 }
-$defaultHandler = Get-PdfDefault
-$current = "bear-pdf-$Version-windows-$Arch"
-$setup = Get-Item -LiteralPath "files\$current-setup.exe"
-$name = "bear-pdf-$previous-windows-$Arch-setup.exe"
-$downloads = 'https://github.com/xTheBearx/bear-pdf/releases/download'
-$url = "$downloads/v$previous/$name"
-$old = Join-Path $env:RUNNER_TEMP $name
-$retry = @{ MaximumRetryCount = 2; RetryIntervalSec = 5 }
-Invoke-WebRequest -Uri $url -OutFile $old @retry
-$digest = (Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash
-if ($digest -ne $digests[$Arch]) {
-    throw 'Unexpected v0.1.4 installer digest'
-}
+$old = Get-PreviousSetup
+$expectedHash = Get-PortableHash
 
-Install-BearSetup $old $previous
-$oldHash = (Get-FileHash -LiteralPath $exe).Hash
-# Seed real eframe settings and a local recovery PDF after the old install.
-New-Item -ItemType Directory -Force -Path (Split-Path $settings) | Out-Null
-New-Item -ItemType Directory -Force -Path (Split-Path $draft) | Out-Null
-$preferences = '{"theme":"dark","two-up":"yes"}'
-Set-Content -LiteralPath $settings -Value $preferences -Encoding utf8
-Copy-Item -LiteralPath "$PSScriptRoot\sample.pdf" -Destination $draft
-$settingsHash = (Get-FileHash -LiteralPath $settings).Hash
-$draftHash = (Get-FileHash -LiteralPath $draft).Hash
-$handler = @{ Path = $offers; Name = $other; PropertyType = 'String' }
-New-ItemProperty @handler -Value '' | Out-Null
-
-# No uninstall between the two versions. A same-version reinstall cannot pass.
-# /UPDATE would also launch the GUI and could rewrite app.ron. The hosted
-# runner may have no graphics driver, so exercise the in-place setup with /S.
-Install-BearSetup $setup.FullName ($Version.ToString())
-$currentHash = (Get-FileHash -LiteralPath $exe).Hash
-if ($currentHash -eq $oldHash) {
-    throw 'Upgrade left the previous executable in place'
-}
-$zip = Get-Item -LiteralPath "files\$current.zip"
-$archive = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
+# Trust the checked-in self-signed leaf only on this disposable runner while
+# Windows validates the Authenticode signatures and timestamps.
+$certificate = Get-PfxCertificate -FilePath $pin
+$trusted = "Cert:\LocalMachine\Root\$($certificate.Thumbprint)"
+$addPin = -not (Test-Path -LiteralPath $trusted)
 try {
-    $stream = $archive.GetEntry("$current/bear-pdf.exe").Open()
-    try { $expectedHash = (Get-FileHash -InputStream $stream).Hash }
-    finally { $stream.Dispose() }
-}
-finally { $archive.Dispose() }
-if ($currentHash -ne $expectedHash) { throw 'Wrong program after upgrade' }
-Test-Preserved
-
-$remove = "$dir\uninstall.exe"
-$run = Start-Process -FilePath $remove -ArgumentList '/S' -Wait -PassThru
-if ($run.ExitCode) { throw "Uninstall failed with exit code $($run.ExitCode)" }
-$limit = [Diagnostics.Stopwatch]::StartNew()
-while (Test-Path -LiteralPath $dir) {
-    if ($limit.Elapsed.TotalSeconds -ge 30) {
-        throw 'Upgraded program remains installed'
+    if ($addPin) {
+        $root = 'Cert:\LocalMachine\Root'
+        Import-Certificate -FilePath $pin -CertStoreLocation $root | Out-Null
     }
-    Start-Sleep -Milliseconds 250
+    Assert-Signed $setup
+    $null = Start-Setup $old
+    Assert-Version $previous
+    if ((Get-FileHash -LiteralPath $exe).Hash -eq $expectedHash) {
+        throw 'Upgrade fixture already has the new executable'
+    }
+    $saved = New-UserData
+    Test-Rollback
+    Assert-Preserved
+    $null = Start-Setup $setup
+    Assert-Candidate
+    Assert-Preserved
+    Uninstall-App
+    Assert-Preserved
+    Remove-UserData
+    Test-Restart
 }
-if (Test-Path -LiteralPath $uninstall) { throw 'Uninstall entry remains' }
-Test-Preserved
-Remove-ItemProperty -LiteralPath $offers -Name $other
-Remove-Item -LiteralPath $settings, $draft, $old
+finally {
+    if ($addPin -and (Test-Path -LiteralPath $trusted)) {
+        Remove-Item -LiteralPath $trusted
+    }
+}
+Remove-Item -LiteralPath $old
 Write-Host "Windows $Arch upgrade from $previous to $Version passed."

@@ -2,15 +2,18 @@ Bear PDF @VERSION@ views and edits PDF files on Linux, Windows and macOS.
 
 ## What’s new
 
-- On desktop, click a toolbar button to reuse your current tool or click
-  its arrow to choose another. Each part highlights separately. You can
-  also reach both parts with the keyboard.
-- The Windows and Linux portable downloads include the desktop help guide.
+- The Windows installer checks the replacement before switching versions.
+  Close Bear PDF first and save open documents. Settings are kept.
+- Windows builds now use the same self-signed certificate as Bear Torrent.
+  Windows may still warn that it cannot verify the publisher. Compare the
+  [fingerprint](https://github.com/xTheBearx/bear-pdf/blob/v@VERSION@/DEVELOPMENT.md#windows-signing)
+  if you are unsure. PDF document signing is unchanged.
+- **Help** shows the version, architecture, publisher and release notes.
+  When installing future updates, Bear PDF checks the signature on the
+  download list as well as the downloaded file. You can cancel before
+  installation begins.
 - The [phone and tablet preview](https://github.com/xTheBearx/bear-pdf/blob/v@VERSION@/docs/MOBILE.md)
-  is available from source for Android, iPhone and iPad. It reads CCITT,
-  JBIG2 and JPEG 2000 scans and Brotli-compressed pages within mobile limits.
-  The reader checks image sizes and decompression budgets, limits processing
-  time and offers recovery of unsaved edits. All downloads below are for desktop.
+  is available from source. This release includes desktop downloads only.
 
 ## Choose your download
 
@@ -27,7 +30,7 @@ On macOS, open the disk image and drag Bear PDF to Applications. The app is not 
 
 On Linux, open the DEB or RPM in your package manager. For an archive, extract it and run `bash integration/install.sh bear-pdf` inside the extracted folder.
 
-[Installing](https://github.com/xTheBearx/bear-pdf/blob/v@VERSION@/README.md#install-on-desktop) · [SHA-256 checksums][checksums]
+[Installing](https://github.com/xTheBearx/bear-pdf/blob/v@VERSION@/README.md#install-on-desktop) · [SHA-256 checksums][checksums] · [Signature][signature]
 
 [win-x64]: @DOWNLOAD@/bear-pdf-@VERSION@-windows-x64-setup.exe
 [win-arm64]: @DOWNLOAD@/bear-pdf-@VERSION@-windows-arm64-setup.exe
@@ -41,3 +44,4 @@ On Linux, open the DEB or RPM in your package manager. For an archive, extract i
 [linux-arm64]: @DOWNLOAD@/bear-pdf-@VERSION@-linux-arm64.tar.gz
 [mac]: @DOWNLOAD@/bear-pdf-@VERSION@-macos.dmg
 [checksums]: @DOWNLOAD@/SHA256SUMS
+[signature]: @DOWNLOAD@/SHA256SUMS.sig

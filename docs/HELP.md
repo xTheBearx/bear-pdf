@@ -181,8 +181,16 @@ After saving, extracting or a batch, **Open file** and **Show in folder** stand 
 
 ## Updates and problems
 
-- **Check for updates** in the Help menu looks on GitHub, only when you choose it. A new version is
-  downloaded, compared with the released checksum and installed. Your files are never sent anywhere.
+- On desktop, **Help**, **About Bear PDF** shows your version and processor architecture.
+  **Signing details** shows the expected publisher, xTheBearx. **Copy fingerprint** copies the
+  SHA-256 fingerprint of the certificate used to sign release checksums and Windows installers.
+- **Help**, **Check for updates…** contacts GitHub only when you ask. **Release notes** opens
+  that version in your browser. Copies installed without a setup or package can use that page
+  for manual downloads.
+- Before installing, Bear PDF checks the publisher's signature on the release checksums and compares
+  the download with its checksum. If a check fails, the update stops. Check your connection and try
+  again later. You can cancel until installation starts. Bear PDF asks about unsaved files before it
+  closes. Your documents stay on your computer.
 - **Open diagnostics folder** shows a short log of things that went wrong. It holds no file names or
   contents.
 

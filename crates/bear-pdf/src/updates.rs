@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use egui::{Context, RichText, Ui};
@@ -11,7 +11,12 @@ use crate::app::App;
 use crate::dialogs::popup;
 use crate::theme::semibold;
 use crate::update::{self, Progress, Release, Result, Step, Version};
-use crate::widgets::{Look, bar_button};
+use crate::widgets::{Look, bar_button, scrolled};
+
+mod release;
+pub(crate) use release::about;
+#[cfg(test)]
+mod tests;
 
 /// The answer of work done beside the window's thread.
 type Coming<T> = Receiver<Result<T>>;
@@ -21,12 +26,27 @@ fn start<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Coming<T> {
     let (send, receive) = channel();
-    let ctx = ctx.clone();
-    std::thread::spawn(move || {
-        let _ = send.send(work());
+    let wake = ctx.clone();
+    let worker = std::thread::Builder::new().name("update".into());
+    if worker
+        .spawn(move || {
+            let _ = send.send(work());
+            wake.request_repaint();
+        })
+        .is_err()
+    {
         ctx.request_repaint();
-    });
+    }
     receive
+}
+
+/// A stopped worker must leave a retryable error instead of a frozen dialog.
+fn receive<T>(coming: &Coming<T>) -> Option<Result<T>> {
+    match coming.try_recv() {
+        Ok(result) => Some(result),
+        Err(TryRecvError::Empty) => None,
+        Err(TryRecvError::Disconnected) => Some(Err("The update task stopped.".into())),
+    }
 }
 
 enum Stage {
@@ -43,7 +63,7 @@ pub struct Updates(Stage);
 #[derive(Clone, Copy, PartialEq)]
 enum Choice {
     Install,
-    OpenPage,
+    Notes,
     Again,
     TakeOver,
     Close,
@@ -64,20 +84,18 @@ type Words = (String, &'static str, Vec<(Choice, &'static str)>);
 fn found_words(release: &Release) -> Words {
     let title = format!("Bear PDF {} is available.", release.version);
     if release.package.is_some() {
-        let text = "It is downloaded from GitHub, checked and installed. Your settings are kept.";
+        let text = "Publisher signature verified. Bear PDF checks the download \
+                    against the signed checksum before installing.";
         let buttons = vec![
             (Choice::Install, "Download and install"),
-            (Choice::OpenPage, "What is new"),
+            (Choice::Notes, "Release notes"),
             (Choice::Close, "Cancel"),
         ];
         (title, text, buttons)
     } else {
-        let text = "This copy was not installed by a setup or a package, so download the \
-                    new version yourself.";
-        let buttons = vec![
-            (Choice::OpenPage, "Open download page"),
-            (Choice::Close, "Cancel"),
-        ];
+        let text = "This copy needs a manual update. Open the release notes in \
+                    your browser to find the downloads.";
+        let buttons = vec![(Choice::Notes, "Release notes"), (Choice::Close, "Cancel")];
         (title, text, buttons)
     }
 }
@@ -92,7 +110,7 @@ fn done_words(version: Version, step: &Step) -> Words {
         ),
         Step::Close(_) => (
             format!("Bear PDF {version} is ready."),
-            "Bear PDF closes, installs it and opens again.",
+            "Download verified. Bear PDF asks about unsaved files before it closes.",
             "Install and restart",
             "Cancel",
         ),
@@ -107,35 +125,45 @@ fn done_words(version: Version, step: &Step) -> Words {
     (title, text, buttons)
 }
 
+fn working_words(version: Version, progress: &Progress) -> Words {
+    if progress.installing() {
+        let text = if cfg!(target_os = "linux") {
+            "Download verified. Your system may ask for an administrator password."
+        } else {
+            "Download verified."
+        };
+        return (format!("Installing Bear PDF {version}…"), text, Vec::new());
+    }
+    let total = progress.total.load(Relaxed);
+    let title = if total > 0 && progress.done.load(Relaxed) >= total {
+        format!("Verifying Bear PDF {version}…")
+    } else {
+        format!("Downloading Bear PDF {version}…")
+    };
+    let text = "The file must match the signed checksum.";
+    (title, text, vec![(Choice::Close, "Cancel")])
+}
+
 impl Stage {
     fn words(&self) -> Words {
-        let plain = |title: &str, choice, button| (title.to_string(), "", vec![(choice, button)]);
         match self {
-            Self::Looking(_) => plain("Looking for a newer version…", Choice::Close, "Cancel"),
-            Self::Latest => plain("This is the latest version.", Choice::Close, "Close"),
-            Self::Found(release) => found_words(release),
-            Self::Working(version, progress, _) if progress.installing.load(Relaxed) => {
-                let text = if cfg!(target_os = "linux") {
-                    "Your system may ask for an administrator's password."
-                } else {
-                    ""
-                };
-                (format!("Installing Bear PDF {version}…"), text, Vec::new())
-            }
-            Self::Working(version, ..) => plain(
-                &format!("Downloading Bear PDF {version}…"),
-                Choice::Close,
-                "Cancel",
+            Self::Looking(_) => (
+                "Checking for updates…".into(),
+                "Looking for a release on GitHub.",
+                vec![(Choice::Close, "Cancel")],
             ),
+            Self::Latest => (
+                "No newer release is available.".into(),
+                "",
+                vec![(Choice::Close, "Close"), (Choice::Notes, "Release notes")],
+            ),
+            Self::Found(release) => found_words(release),
+            Self::Working(version, progress, _) => working_words(*version, progress),
             Self::Done(version, step) => done_words(*version, step),
             Self::Failed(why) => (
-                why.clone(),
-                "",
-                vec![
-                    (Choice::Again, "Try again"),
-                    (Choice::OpenPage, "Open download page"),
-                    (Choice::Close, "Close"),
-                ],
+                format!("Update failed. {why}"),
+                "Try again to check the release and its signature.",
+                vec![(Choice::Again, "Try again"), (Choice::Close, "Close")],
             ),
         }
     }
@@ -149,10 +177,15 @@ fn progress_bar(ui: &mut Ui, progress: &Progress) {
     let done = progress.done.load(Relaxed);
     let total = progress.total.load(Relaxed);
     if total == 0 {
-        ui.label("Connecting…");
+        if done == 0 {
+            ui.label("Connecting…");
+        } else {
+            ui.label(format!("{} downloaded", megabytes(done)));
+        }
         return;
     }
-    ui.add(egui::ProgressBar::new(done as f32 / total as f32).desired_height(8.0));
+    let part = done.min(total) as f32 / total as f32;
+    ui.add(egui::ProgressBar::new(part).desired_height(ui.spacing().item_spacing.y));
     ui.label(format!("{} of {}", megabytes(done), megabytes(total)));
 }
 
@@ -164,15 +197,18 @@ impl Updates {
     /// Takes in what the work beside the window has finished.
     fn poll(&mut self, ctx: &Context) {
         let next = match &self.0 {
-            Stage::Looking(coming) => coming.try_recv().ok().map(|result| match result {
-                Ok(None) => Stage::Latest,
-                Ok(Some(release)) => Stage::Found(release),
-                Err(why) => fail(why),
-            }),
+            Stage::Looking(coming) => {
+                ctx.request_repaint_after(Duration::from_millis(100));
+                receive(coming).map(|result| match result {
+                    Ok(None) => Stage::Latest,
+                    Ok(Some(release)) => Stage::Found(release),
+                    Err(why) => fail(why),
+                })
+            }
             Stage::Working(version, _, coming) => {
                 // The bar moves while nothing else does.
                 ctx.request_repaint_after(Duration::from_millis(100));
-                coming.try_recv().ok().map(|result| match result {
+                receive(coming).map(|result| match result {
                     Ok(step) => Stage::Done(*version, step),
                     Err(why) => fail(why),
                 })
@@ -196,21 +232,18 @@ impl Updates {
         self.0 = Stage::Working(version, progress, coming);
     }
 
-    /// Closing the window also ends a download that is under way.
-    fn stop(&self) {
-        if let Stage::Working(_, progress, _) = &self.0 {
-            progress.cancelled.store(true, Relaxed);
-        }
-    }
-
     /// Acts on a button. Answers whether the window stays open.
     fn choose(&mut self, choice: Choice, ctx: &Context) -> bool {
         match choice {
             Choice::Install => self.install(ctx),
             Choice::Again => self.0 = look(ctx),
-            Choice::OpenPage => {
-                ctx.open_url(egui::OpenUrl::new_tab(update::PAGE));
-                return false;
+            Choice::Notes => {
+                let version = match &self.0 {
+                    Stage::Found(release) => release.version,
+                    Stage::Latest => Version::current(),
+                    _ => return true,
+                };
+                release::notes(ctx, version);
             }
             Choice::TakeOver => {
                 if let Stage::Done(_, step) = &self.0 {
@@ -219,7 +252,9 @@ impl Updates {
                 return false;
             }
             Choice::Close => {
-                self.stop();
+                if let Stage::Working(_, progress, _) = &self.0 {
+                    return !progress.cancel();
+                }
                 return false;
             }
         }
@@ -237,15 +272,22 @@ fn take_over(step: &Step, ctx: &Context) {
 
 fn body(app: &App, ui: &mut Ui, stage: &Stage) -> Option<Choice> {
     let (title, text, buttons) = stage.words();
-    ui.label(RichText::new(title).font(semibold(14.0)));
-    if !text.is_empty() {
-        ui.label(text);
-    }
-    if let Stage::Working(_, progress, _) = stage {
-        progress_bar(ui, progress);
-    }
-    ui.weak(format!("You have Bear PDF {}.", Version::current()));
-    ui.add_space(8.0);
+    scrolled(ui, "update status", |ui| {
+        let label =
+            RichText::new(title).font(semibold(ui.text_style_height(&egui::TextStyle::Body)));
+        ui.add(egui::Label::new(label).selectable(true));
+        if !text.is_empty() {
+            ui.label(text);
+        }
+        if let Stage::Working(_, progress, _) = stage {
+            progress_bar(ui, progress);
+        }
+        ui.weak(format!("Running {}", release::build()));
+        if !matches!(stage, Stage::Working(..) | Stage::Looking(_)) {
+            release::details(app, ui);
+        }
+    });
+    ui.add_space(app.theme.size("gap"));
     let mut chosen = None;
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         for (i, &(choice, words)) in buttons.iter().enumerate().rev() {
@@ -266,10 +308,7 @@ pub fn show(app: &mut App, ctx: &Context) {
     let (modal, closed) = popup(app, ctx, "Updates", |app, ui| body(app, ui, &updates.0));
     // A click beside the window must not end a download; the cross and Esc do.
     let left = closed || ctx.input(|i| i.key_pressed(egui::Key::Escape));
-    let installing = matches!(&updates.0, Stage::Working(_, p, _) if p.installing.load(Relaxed));
-    let choice = modal
-        .inner
-        .or((left && !installing).then_some(Choice::Close));
+    let choice = modal.inner.or(left.then_some(Choice::Close));
     if choice.is_none_or(|choice| updates.choose(choice, ctx)) {
         app.updates = Some(updates);
     }

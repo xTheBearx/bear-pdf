@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "bear-pdf"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bear-pdf-core",
  "bear-pdf-keys",
@@ -560,6 +560,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "rfd",
+ "rsa",
  "rustls",
  "serde",
  "serde_json",
@@ -572,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "bear-pdf-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "cms",
  "der",
@@ -600,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "bear-pdf-keys"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bear-pdf-core",
  "cryptoki",
@@ -619,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "bear-pdf-mobile"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64",
  "bear-pdf-core",

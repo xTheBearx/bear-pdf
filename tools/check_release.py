@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import re
 import shlex
+import subprocess
 import tomllib
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -13,6 +14,7 @@ REPO = "https://github.com/xTheBearx/bear-pdf"
 TEMPLATE = "integration/release-notes.md"
 WORKFLOW = ".github/workflows/release.yml"
 SUMS = "SHA256SUMS"
+SIG = SUMS + ".sig"
 ARCHES = ("x64", "arm64")
 FORMATS = {
     "win": "windows-{}-setup.exe",
@@ -85,7 +87,7 @@ def downloads(version):
         f"{kind}-{arch}": prefix + filename.format(arch)
         for kind, filename in FORMATS.items() for arch in ARCHES
     }
-    return dict(links, mac=prefix + "macos.dmg", checksums=SUMS)
+    return dict(links, mac=prefix + "macos.dmg", checksums=SUMS, signature=SIG)
 
 
 def package_list(workflow, version):
@@ -109,8 +111,8 @@ def check_workflow(root, version, packages):
     require(sorted(package_list(publish, version)) == sorted(packages),
             f"{WORKFLOW} publish list differs from desktop package names")
     for command in (
-        'sha256sum "${packages[@]}" > SHA256SUMS',
-        'gh release create "v$version" "${packages[@]}" SHA256SUMS',
+        'bash ../packaging/manifest.sh verify "$version" .',
+        'gh release create "v$version" "${packages[@]}" SHA256SUMS SHA256SUMS.sig',
         "integration/release-notes.md",
     ):
         require(command in publish, f"{WORKFLOW} must contain {command}")
@@ -141,6 +143,8 @@ def check_windows_signing(root, workflow):
                 f"{name} must be scoped to Sign and pack")
     require("bash packaging/windows.sh " in step,
             "The Windows packager must run in the signing step")
+    require('bash packaging/manifest.sh sign "$VERSION" packages' in step,
+            "Sign the release manifest in the signing job")
     package = document(root / "packaging/windows.sh")
     for file in ("$work/$name/bear-pdf.exe", "$output/$name-setup.exe"):
         require(f'bash packaging/sign.sh "{file}"' in package.splitlines(),
@@ -229,7 +233,7 @@ def check_notes(root, version, links):
 def check_assets(directory, packages):
     require(directory.is_dir(), f"Missing release directory {directory}")
     files = {p.name for p in directory.iterdir() if p.is_file()}
-    expected = packages | {SUMS}
+    expected = packages | {SUMS, SIG}
     require(files == expected,
             f"Unexpected or missing files {files ^ expected}")
     lines = document(directory / SUMS).splitlines()
@@ -248,16 +252,24 @@ def check_assets(directory, packages):
         require(digest == checksums[name], f"Checksum mismatch for {name}")
 
 
+def verify_publisher(root, version, directory):
+    command = ["bash", root / "packaging/manifest.sh", "verify", version,
+               directory.resolve()]
+    result = subprocess.run(command, capture_output=True)
+    require(result.returncode == 0, "Invalid release manifest signature or order")
+
+
 def check(root, tag=None, assets=None, notes=None):
     version = check_versions(root, tag)
     links = downloads(version)
-    packages = set(links.values()) - {SUMS}
+    packages = set(links.values()) - {SUMS, SIG}
     check_workflow(root, version, packages)
     expected = check_notes(root, version, links)
     if notes is not None:
         require(document(notes) == expected, "Rendered release notes differ")
     if assets is not None:
         check_assets(assets, packages)
+        verify_publisher(root, version, assets)
     return version, len(packages)
 
 
@@ -272,7 +284,7 @@ def main():
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f"Release check failed: {error}\n")
     result = "verified" if args.assets else "expected"
-    summary = f"{count} packages + {SUMS} {result}"
+    summary = f"{count} packages + {SUMS} + {SIG} {result}"
     print(f"Bear PDF v{version} checks passed, {summary}")
 
 

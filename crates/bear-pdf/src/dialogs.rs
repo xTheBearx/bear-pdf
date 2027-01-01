@@ -91,14 +91,7 @@ fn buttons(app: &App, ui: &mut Ui, choices: &[(Answer, &str)]) -> Option<Answer>
 fn text_of(app: &App, dialog: &Dialog) -> (&'static str, String) {
     match dialog {
         Dialog::Error(e) => ("That did not work", e.clone()),
-        Dialog::About => (
-            "Bear PDF",
-            format!(
-                "Version {}. A PDF viewer and editor.\nFree software under the GNU GPL, version 3, \
-                 without any warranty.",
-                env!("CARGO_PKG_VERSION")
-            ),
-        ),
+        Dialog::About => ("About Bear PDF", String::new()),
         Dialog::ConfirmRedact(_) => (
             "Redact the marked areas?",
             "What is under them is removed, and each such page becomes a picture. The \
@@ -321,7 +314,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     };
     let (title, text) = text_of(app, &dialog);
     let (modal, closed) = popup(app, ctx, title, |app, ui| {
-        if !text.is_empty() {
+        if matches!(dialog, Dialog::About) {
+            scrolled(ui, "about", |ui| crate::updates::about(app, ui));
+        } else if !text.is_empty() {
             // A report or a list of files can be long.
             scrolled(ui, "words", |ui| {
                 ui.label(&text);
@@ -345,7 +340,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             | Dialog::OpenLink(_)
             | Dialog::Document(_, Sheet::Details(..))
     );
-    if harmless && ctx.input(|i| i.key_pressed(Key::Enter)) {
+    let about_control = matches!(dialog, Dialog::About) && ctx.memory(|m| m.focused().is_some());
+    if harmless && !about_control && ctx.input(|i| i.key_pressed(Key::Enter)) {
         pressed = pressed.or(Some(choices(&dialog)[0].0));
     }
     match pressed {

@@ -90,7 +90,9 @@ class SourceChecks(unittest.TestCase):
     def test_workflow_must_publish_all_packages_and_checksum_file(self):
         edits = (
             ("{deb,rpm,tar.gz}", "{deb,rpm}"),
-            ('sha256sum "${packages[@]}"', 'echo "test"'),
+            ("manifest.sh verify", "echo"),
+            ("manifest.sh sign", "echo"),
+            ("SHA256SUMS.sig", "unsigned"),
             ("name: windows-arm64,", "name: windows-other,"),
             ("test-windows-upgrade.ps1", "omitted.ps1"),
         )
@@ -163,15 +165,20 @@ class ArtifactChecks(unittest.TestCase):
         links = release.downloads(version)
         self.file = self.folder / links["mac"]
         self.sums = self.folder / release.SUMS
+        (self.folder / release.SIG).write_bytes(b"invalid")
         lines = []
-        for name in sorted(set(links.values()) - {release.SUMS}):
+        for name in sorted(set(links.values()) - {release.SUMS, release.SIG}):
             data = f"test package {name}".encode()
             (self.folder / name).write_bytes(data)
             lines.append(f"{hashlib.sha256(data).hexdigest()}  {name}\n")
         self.sums.write_text("".join(lines), encoding="utf-8")
 
     def test_complete_directory_and_rendered_notes(self):
-        version, count = release.check(ROOT, assets=self.folder)
+        with self.assertRaisesRegex(ValueError, "Invalid release manifest"):
+            release.check(ROOT, assets=self.folder)
+        with patch.object(release, "verify_publisher") as verify:
+            version, count = release.check(ROOT, assets=self.folder)
+            verify.assert_called_once_with(ROOT, version, self.folder)
         self.assertEqual(11, count)
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "notes.md"

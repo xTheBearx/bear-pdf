@@ -95,7 +95,10 @@
 | `crates/bear-pdf/src/typing.rs` | Words typed straight on the page, for new marks and marks already there. |
 | `crates/bear-pdf/src/update/fetch.rs` | Reads from GitHub over HTTPS, and from nowhere else. |
 | `crates/bear-pdf/src/update/install.rs` | How this copy was installed, and the same way to update it. |
+| `crates/bear-pdf/src/update/publisher.rs` | Authenticate the complete checksum file before choosing an installer. |
 | `crates/bear-pdf/src/update.rs` | Looks for a newer release and installs it, only when the person asks. |
+| `crates/bear-pdf/src/updates/release.rs` | The identity of this build and the release certificate used for updates. |
+| `crates/bear-pdf/src/updates/tests.rs` | Exercise the update dialog offline, without running a real installer. |
 | `crates/bear-pdf/src/updates.rs` | The window that looks for an update, fetches it and hands over to it. |
 | `crates/bear-pdf/src/viewing.rs` | Moving about a file and sizing it on the screen: pages, zoom, fitting and full screen. |
 | `crates/bear-pdf/src/widgets/stacked/tests.rs` | Verify what egui actually paints on each half of a split toolbar button. |

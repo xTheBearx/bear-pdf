@@ -187,24 +187,24 @@ available to build from source and are outside this desktop workflow.
    The package scripts include offline desktop help and link other guides
    to the tagged revision.
 3. Run both local suites. Check the proposed tag explicitly before pushing.
-   For example, use the following commands for 0.1.5.
+   For example, use the following commands for 0.1.6.
 
 ```sh
 bash tools/check.sh
 bash tools/check_mobile.sh
-python3 tools/check_release.py v0.1.5
+python3 tools/check_release.py v0.1.6
 ```
 
 4. Merge to `main`, check that its tree matches the tested tree and tag
    that commit. Never move a published tag.
 
 ```sh
-git tag v0.1.5
-git push origin v0.1.5
+git tag v0.1.6
+git push origin v0.1.6
 ```
 
 The release builds 11 desktop packages. Both native Windows runners check
-a real upgrade from the published 0.1.4 installer. They verify the prior
+a real upgrade from the published 0.1.5 installer. They verify the prior
 download against the pinned digest, install the new version over it,
 check the new binary against the portable ZIP and verify that settings,
 a recovery PDF and other PDF associations survive. The workflow also
@@ -214,13 +214,44 @@ fixture digests and version together when changing the upgrade baseline.
 Keep package names and `SHA256SUMS` compatible with **Check for updates**.
 The offline checker validates workspace versions, documentation links,
 the package matrix and release note targets. To verify downloaded assets,
-place only the 11 packages and their `SHA256SUMS` file in one directory.
+place only the 11 packages, `SHA256SUMS` and `SHA256SUMS.sig` in one directory.
 Keep the rendered Markdown outside that directory. Both options are
 independent.
 
 ```sh
-python3 tools/check_release.py v0.1.5 --assets out --notes notes.md
+python3 tools/check_release.py v0.1.6 --assets out --notes notes.md
 ```
+
+### Signed update lists
+
+The [manifest tool](packaging/manifest.sh) signs the exact bytes of
+`SHA256SUMS` with RSA PKCS#1 v1.5 and SHA-256. Only the signing step
+can use the PFX. The publish job validates all 11 downloads against the
+list and checks its detached signature against the pinned public key.
+Run `python3 tools/check_release.py --assets out` on Linux with OpenSSL and
+the 13 downloaded files. The tag and filenames must match this checkout.
+
+Older clients can still read the standard two-space checksum format.
+New updaters require `SHA256SUMS.sig` and the exact ordered set of
+application, version, platform and architecture names. Keep this list
+stable. Stage changes with a compatible client before switching formats.
+Previous clients cannot retroactively verify the new signature.
+
+To rotate keys, first ship a transition version signed with the old key
+that trusts the next key too. Keep encrypted offline backups separate
+from the repository. If the old key is unavailable or compromised, use a
+manual upgrade with a separately verified new fingerprint. Coordinate
+all three apps, update the certificate, fingerprint tests, user notices
+and environment secrets, then remove the retired key from later builds.
+Regenerate the public updater key from the reviewed certificate with
+
+```sh
+openssl x509 -inform DER -in packaging/Bear-Windows.cer -pubkey -noout |
+  openssl pkey -pubin -outform DER -out packaging/Bear-Update.der
+```
+
+See [Windows upgrade tests](docs/WINDOWS-UPGRADE.md) for the supported
+upgrade path and the checks that run before publication.
 
 ## Windows signing
 

@@ -136,7 +136,7 @@ fn write(mut from: impl Read, mut file: File, hash: &[u8; 32], progress: &Progre
     let mut part = vec![0; 1 << 16];
     let mut size = 0;
     loop {
-        if progress.cancelled.load(Relaxed) {
+        if progress.cancelled() {
             return Err(CANCELLED.into());
         }
         let count = from

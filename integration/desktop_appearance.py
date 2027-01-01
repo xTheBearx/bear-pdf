@@ -41,6 +41,10 @@ def prepare(source, workspace):
                 shutil.copytree(item, target)
             else:
                 shutil.copyfile(item, target)
+    # The candidate compiles offline update tests alongside the paint probe.
+    if source is not None and (source / "integration/fixtures").is_dir():
+        shutil.copytree(source / "integration/fixtures",
+                        workspace / "integration/fixtures")
     app = workspace / "crates" / "bear-pdf" / "src"
     shutil.copyfile(PROBE, app / "desktop_paint.rs")
     with (app / "main.rs").open("a", encoding="utf-8") as main:

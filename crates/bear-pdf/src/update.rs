@@ -2,12 +2,13 @@
 
 pub(crate) mod fetch;
 mod install;
+mod publisher;
 
 pub use install::{Step, start_successor, succeed};
 
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
 
 use install::Kind;
 
@@ -68,9 +69,36 @@ pub struct Progress {
     pub done: AtomicU64,
     /// 0 until it is known.
     pub total: AtomicU64,
-    /// The file is complete, and the system is changing the program.
-    pub installing: AtomicBool,
-    pub cancelled: AtomicBool,
+    phase: AtomicU8,
+}
+
+impl Progress {
+    const DOWNLOADING: u8 = 0;
+    const CANCELLED: u8 = 1;
+    const INSTALLING: u8 = 2;
+
+    pub fn installing(&self) -> bool {
+        self.phase.load(Relaxed) == Self::INSTALLING
+    }
+
+    fn cancelled(&self) -> bool {
+        self.phase.load(Relaxed) == Self::CANCELLED
+    }
+
+    /// Exactly one of Cancel and the installer can claim the completed file.
+    /// The phase is the entire decision, independent of byte counters.
+    pub fn cancel(&self) -> bool {
+        self.phase
+            .compare_exchange(Self::DOWNLOADING, Self::CANCELLED, Relaxed, Relaxed)
+            .is_ok()
+    }
+
+    fn begin_install(&self) -> Result<()> {
+        self.phase
+            .compare_exchange(Self::DOWNLOADING, Self::INSTALLING, Relaxed, Relaxed)
+            .map(|_| ())
+            .map_err(|_| fetch::CANCELLED.into())
+    }
 }
 
 fn parse_hash(hex: &str) -> Option<[u8; 32]> {
@@ -114,8 +142,12 @@ pub fn check() -> Result<Option<Release>> {
     let package = match Kind::find() {
         None => None,
         Some(kind) => {
-            let sums = web.read(&format!("{FILES}/v{version}/SHA256SUMS"))?;
-            Some(package(&String::from_utf8_lossy(&sums), version, kind)?)
+            let url = format!("{FILES}/v{version}/SHA256SUMS");
+            let sums = web.read(&url)?;
+            let sig = web.read(&format!("{url}.sig"))?;
+            let verified = publisher::checked(&sums, &sig, version)
+                .ok_or("Could not verify the update publisher or file list.")?;
+            Some(package(verified, version, kind)?)
         }
     };
     Ok(Some(Release { version, package }))
@@ -146,16 +178,28 @@ pub fn run(release: &Release, progress: &Progress) -> Result<Step> {
     let file = folder.join(&package.name);
     let url = format!("{FILES}/v{}/{}", release.version, package.name);
     fetch::Web::new().save(&url, &package.hash, &file, progress)?;
-    if progress.cancelled.load(Ordering::Relaxed) {
-        return Err(fetch::CANCELLED.into());
-    }
-    progress.installing.store(true, Ordering::Relaxed);
+    progress.begin_install()?;
     package.kind.clone().install(release.version, &file)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancel_at_the_end_of_a_download_and_install_are_mutually_exclusive() {
+        let cancelled = Progress::default();
+        assert!(cancelled.cancel());
+        assert_eq!(cancelled.begin_install(), Err(fetch::CANCELLED.into()));
+        assert!(cancelled.cancelled());
+        assert!(!cancelled.installing());
+
+        let installed = Progress::default();
+        installed.begin_install().unwrap();
+        assert!(!installed.cancel());
+        assert!(!installed.cancelled());
+        assert!(installed.installing());
+    }
 
     #[test]
     fn only_plain_versions_are_understood() {

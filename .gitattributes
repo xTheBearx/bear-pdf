@@ -1,1 +1,3 @@
 *.cer binary
+*.der binary
+*.sig binary

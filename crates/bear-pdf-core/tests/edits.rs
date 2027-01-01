@@ -445,3 +445,41 @@ fn review_form_dropdown_preserves_export_code() {
         assert_eq!(index.as_array().unwrap()[0].as_i64().unwrap(), 1);
     }
 }
+
+#[test]
+fn full_page_regions_match_desktop_rendering_after_crop_and_rotation() {
+    let cropped = changed(
+        &file(&["Asymmetric text near the top left"]),
+        Edit::Crop {
+            pages: vec![0],
+            margins: [17., 31., 21., 8.],
+        },
+    );
+    for degrees in [0, 90, 180, 270] {
+        let turned = changed(
+            &cropped,
+            Edit::Rotate {
+                pages: vec![0],
+                degrees,
+            },
+        );
+        let page = source(&turned);
+        let g = page.geometry(0).unwrap();
+        let area = Rect::from_corners(Point::default(), Point::new(g.width, g.height));
+        let desktop = page.render(0, 1.).unwrap();
+        let pixels = (desktop.width as u16, desktop.height as u16);
+        let region = page.render_region(0, area, pixels).unwrap();
+        assert!(
+            desktop.rgba.iter().any(|value| *value < 128),
+            "no text at {degrees}"
+        );
+        assert_eq!(
+            (region.width, region.height),
+            (desktop.width, desktop.height)
+        );
+        assert!(
+            region.rgba == desktop.rgba,
+            "pixels differ at {degrees} degrees"
+        );
+    }
+}

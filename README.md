@@ -84,6 +84,16 @@ Installing offers Bear PDF for PDF files but does not change your default progra
 To remove it, use **Settings → Apps** on Windows or your software manager on Linux, or move the app to the Bin on macOS. If you
 installed from the archive, run `bash integration/uninstall.sh`. Settings are kept.
 
+### Update Bear PDF
+
+Save your work and choose **Help → Check for updates**. You can review the
+release notes and cancel a download before installation starts. From 0.1.6,
+Bear PDF checks the publisher's signature on the list of downloads and
+matches the installer to its SHA-256 checksum. If either check fails,
+the update stops. Check the version and publisher fingerprint in **Help →
+About Bear PDF**. On Windows, if setup reports a busy file, close Bear PDF
+and retry. For portable copies, replace the extracted folder manually.
+
 ## Phones and tablets
 
 Open a PDF from Files, Downloads or an email app with **Open with**

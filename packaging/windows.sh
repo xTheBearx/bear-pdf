@@ -21,7 +21,9 @@ cp integration/{install,uninstall}.ps1 "$work/$name/integration/"
 rm -f "${output:?}/${name:?}.zip"
 (cd "$work" && zip -qr "$output/$name.zip" "$name")
 
+digest=$(sha256sum < "$work/$name/bear-pdf.exe" | cut -d " " -f1)
 makensis -V2 -WX "-DVERSION=$version" "-DARCH=$arch" \
+  "-DBINARY_SHA256=$digest" \
   "-DBINARY=$work/$name/bear-pdf.exe" \
   "-DSIGN=$PWD/packaging/sign.sh" "-DOUTPUT=$output/$name-setup.exe" \
   packaging/windows.nsi

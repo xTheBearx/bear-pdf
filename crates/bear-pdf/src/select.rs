@@ -81,9 +81,9 @@ pub fn mouse(app: &mut App, response: &Response, sheet: Sheet) {
     }
 }
 
-/// The page at the pointer's height, or the nearest one.
+/// The page under the pointer, or the nearest page across a gap.
 fn under(sheets: &[Sheet], at: Pos2) -> Option<Sheet> {
-    let away = |s: &Sheet| (s.rect.top() - at.y).max(at.y - s.rect.bottom()).max(0.0);
+    let away = |s: &Sheet| s.rect.distance_sq_to_pos(at);
     let nearest = sheets.iter().min_by(|a, b| away(a).total_cmp(&away(b)));
     nearest.copied()
 }
@@ -178,4 +178,21 @@ pub fn follow(app: &mut App, ui: &Ui, sheets: &[Sheet]) {
         ui.scroll_with_delta_animation(scrolled, egui::style::ScrollAnimation::none());
         ui.ctx().request_repaint();
     }
+}
+
+#[test]
+fn review_two_pages_drag_ends_on_the_right_page() {
+    let make = |page, x| Sheet {
+        page,
+        rect: egui::Rect::from_min_size(egui::pos2(x, 0.), egui::vec2(100., 200.)),
+        scale: 1.,
+        turn: 0,
+    };
+    let sheets = [make(0, 0.), make(1, 116.)];
+    let pointer = egui::pos2(170., 80.);
+    assert!(sheets[1].rect.contains(pointer));
+    assert_eq!(under(&sheets, pointer).unwrap().page, 1);
+    assert_eq!(under(&sheets, egui::pos2(112., 80.)).unwrap().page, 1);
+    assert_eq!(under(&sheets, egui::pos2(104., 80.)).unwrap().page, 0);
+    assert_eq!(under(&sheets, egui::pos2(170., 225.)).unwrap().page, 1);
 }

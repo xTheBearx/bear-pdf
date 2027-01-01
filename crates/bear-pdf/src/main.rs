@@ -29,6 +29,7 @@ mod markprops;
 mod menu;
 mod organize;
 mod panels;
+mod pending;
 mod pick;
 mod print;
 mod progress;

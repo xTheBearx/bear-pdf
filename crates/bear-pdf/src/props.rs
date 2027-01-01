@@ -140,30 +140,42 @@ fn field_row(app: &mut App, ui: &mut Ui, tab: u64, page: usize, field: &Field) {
                 app.apply(Edit::FillField { id, value });
             }
         }
-        Kind::Choice(options) => {
-            let mut value = field.value.clone();
+        Kind::Choice(_) => {
+            let choices = field.choice_rows();
+            let mut selected = field.selected;
+            let title = choices
+                .iter()
+                .find(|(index, _)| Some(*index) == selected)
+                .map_or(&field.value, |(_, label)| label);
             egui::ComboBox::from_id_salt(id)
-                .selected_text(&value)
+                .selected_text(title)
                 .show_ui(ui, |ui| {
-                    for option in options {
-                        ui.selectable_value(&mut value, option.clone(), option);
+                    for (index, label) in choices {
+                        ui.selectable_value(&mut selected, Some(index), label);
                     }
                 });
-            if value != field.value {
-                app.apply(Edit::FillField { id, value });
+            if let Some(index) = selected
+                && selected != field.selected
+            {
+                app.apply(Edit::SelectChoice { id, index });
             }
         }
         Kind::Text => {
-            let typed = app
+            let key = (tab, id);
+            let mut value = app
                 .typed
-                .entry((tab, id))
-                .or_insert_with(|| field.value.clone());
-            let edit = egui::TextEdit::singleline(typed).desired_width(f32::INFINITY);
-            let left = ui.add(edit).lost_focus();
-            // Leaving the field writes it into the file.
-            if left && *typed != field.value {
-                let value = typed.clone();
-                app.apply(Edit::FillField { id, value });
+                .remove(&key)
+                .unwrap_or_else(|| field.value.clone());
+            let edit = egui::TextEdit::singleline(&mut value)
+                .id_salt(key)
+                .desired_width(f32::INFINITY);
+            let response = ui.add(edit);
+            // Keep only uncommitted text. The PDF supplies every other value.
+            if value != field.value {
+                app.typed.insert(key, value.clone());
+                if response.lost_focus() && app.can_change() && app.dialog.is_none() {
+                    app.apply(Edit::FillField { id, value });
+                }
             }
         }
     }
@@ -183,7 +195,9 @@ fn form_view(app: &mut App, ui: &mut Ui, p: &Palette) {
         ui.weak("This file has no form fields.");
     }
     for (page, field) in fields {
-        field_row(app, ui, id, page, &field);
+        ui.add_enabled_ui(app.can_change(), |ui| {
+            field_row(app, ui, id, page, &field);
+        });
     }
 }
 

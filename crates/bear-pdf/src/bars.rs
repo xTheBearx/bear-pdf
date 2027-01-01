@@ -51,7 +51,8 @@ fn tab_label(app: &App, ui: &mut Ui, index: usize) -> (egui::Response, bool) {
         .inner_margin(Margin::symmetric(10, 2))
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                let mark = if tab.history.is_unsaved() { "• " } else { "" };
+                let edited = tab.history.is_unsaved() || app.has_draft(tab.id);
+                let mark = if edited { "• " } else { "" };
                 let name = RichText::new(format!("{mark}{}", tab.name()))
                     .monospace()
                     .color(if on { p.name } else { p.muted });
@@ -115,6 +116,51 @@ fn help_tab(app: &mut App, ui: &mut Ui) {
     }
 }
 
+fn tab_menu(app: &App, index: usize, label: &egui::Response) -> Option<Command> {
+    if app.active != index || app.help.shown {
+        return None;
+    }
+    // A shortcut can close the tab while its menu is still open. A tab
+    // that takes the same place in the row must not inherit that menu.
+    let id = egui::Id::unique(("tab-menu", app.tabs[index].id));
+    let mut chosen = None;
+    egui::Popup::context_menu(label).id(id).show(|ui| {
+        for command in [Command::CloseTab, Command::CloseOthers, Command::ReopenTab] {
+            if menu::chosen(app, ui, command) {
+                chosen = Some(command);
+            }
+        }
+    });
+    chosen
+}
+
+fn file_tabs(app: &mut App, ui: &mut Ui) {
+    ui.spacing_mut().item_spacing.x = 1.0;
+    let mut close = None;
+    let mut chosen = None;
+    for index in 0..app.tabs.len() {
+        let (label, closed) = tab_label(app, ui, index);
+        // The menu must act on the tab under the pointer.
+        if label.clicked() || label.secondary_clicked() {
+            app.choose_tab(index);
+        }
+        if let Some(command) = tab_menu(app, index, &label) {
+            chosen = Some((app.tabs[index].id, command));
+        }
+        if closed {
+            close = Some(index);
+        }
+    }
+    // Finish drawing the row before changing its length.
+    if let Some((id, command)) = chosen {
+        if app.tab().is_some_and(|t| t.id == id) {
+            app.run(ui.ctx(), command);
+        }
+    } else if let Some(index) = close {
+        app.ask_close(index);
+    }
+}
+
 pub fn tabs(app: &mut App, ui: &mut Ui) {
     if app.tabs.is_empty() && !app.help.open {
         return;
@@ -127,27 +173,7 @@ pub fn tabs(app: &mut App, ui: &mut Ui) {
     panel.show(ui, |ui| {
         egui::ScrollArea::horizontal().show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 1.0;
-                let mut close = None;
-                for index in 0..app.tabs.len() {
-                    let (label, closed) = tab_label(app, ui, index);
-                    // A right click brings the tab to the front, so its menu acts on it.
-                    if label.clicked() || label.secondary_clicked() {
-                        app.choose_tab(index);
-                    }
-                    label.context_menu(|ui| {
-                        for command in [Command::CloseTab, Command::CloseOthers, Command::ReopenTab]
-                        {
-                            menu::entry(app, ui, command);
-                        }
-                    });
-                    if closed {
-                        close = Some(index);
-                    }
-                }
-                if let Some(index) = close {
-                    app.ask_close(index);
-                }
+                file_tabs(app, ui);
                 if app.help.open {
                     help_tab(app, ui);
                 }

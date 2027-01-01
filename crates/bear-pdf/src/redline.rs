@@ -8,7 +8,6 @@ use egui::{Ui, vec2};
 
 use crate::app::App;
 use crate::clock;
-use crate::dialogs::Dialog;
 use crate::jobs::Pick;
 use crate::panels;
 use crate::sheets::Sheet;
@@ -308,7 +307,7 @@ fn revision_panel(app: &mut App, ui: &mut Ui, p: &Palette) {
         .unwrap_or_default();
     let edit = egui::Button::new("Edit the table…");
     if !rows.is_empty() && ui.add_enabled(app.can_change(), edit).clicked() {
-        app.dialog = Some(Dialog::Form(Sheet::Revisions(rows)));
+        app.document_sheet(Sheet::Revisions(rows));
     }
 }
 

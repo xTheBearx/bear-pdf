@@ -6,7 +6,6 @@ use egui::text::LayoutJob;
 use egui::{Align, Color32, Layout, TextEdit, TextFormat, Ui};
 
 use crate::app::App;
-use crate::dialogs::Dialog;
 use crate::sheets::Sheet;
 
 /// The dialog that names a bookmark: a new one to a page, or one there already.
@@ -128,6 +127,6 @@ impl App {
             page,
             title,
         };
-        self.dialog = Some(Dialog::Form(Sheet::Bookmark(form)));
+        self.document_sheet(Sheet::Bookmark(form));
     }
 }

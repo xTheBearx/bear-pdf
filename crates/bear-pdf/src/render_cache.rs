@@ -144,3 +144,64 @@ impl Drop for RenderCache {
         signal.notify_one();
     }
 }
+
+#[test]
+fn review_jump_to_right_page_brings_it_into_view() {
+    use crate::{
+        app::App,
+        canvas,
+        command::Command,
+        doc::DocInfo,
+        tab::{Fit, Tab},
+    };
+    let ctx = egui::Context::default();
+    let mut app = App::new(&eframe::CreationContext::_new_kittest(ctx.clone()), vec![]);
+    let pdf = include_bytes!("../../../integration/sample.pdf").to_vec();
+    let bytes = Arc::new(bear_pdf_core::batch::join(vec![pdf; 4]).unwrap());
+    let info = DocInfo::read(&bytes).unwrap();
+    let mut tab = Tab::new(1, "pages.pdf".into(), bytes, info);
+    tab.fit = Fit::No;
+    tab.zoom = 3.0;
+    assert!(tab.info.pages[0].width * 4.0 > 900.);
+    app.tabs.push(tab);
+    app.two_up = true;
+    let show = |app: &mut App, i: usize| {
+        app.pictures.wanted.clear();
+        let input = egui::RawInput {
+            time: Some(i as f64 / 60.),
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900., 600.),
+            )),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| canvas::show(app, ui));
+        output.textures_delta.clear();
+    };
+    show(&mut app, 0);
+    app.run(&ctx, Command::NextPage);
+    for i in 1..21 {
+        show(&mut app, i);
+    }
+    assert_eq!(app.tab().unwrap().page, 1);
+    let drawn: Vec<_> = app.pictures.wanted.iter().map(|(k, _)| k.page).collect();
+    assert!(
+        drawn.contains(&1),
+        "page 2 selected but the canvas requested only {drawn:?} (zero-based)"
+    );
+    app.run(&ctx, Command::PreviousPage);
+    for i in 21..41 {
+        show(&mut app, i);
+    }
+    assert_eq!(app.tab().unwrap().page, 0);
+    assert!(app.pictures.wanted.iter().any(|(key, _)| key.page == 0));
+    // Jump past a row. Scrolling must not reset the active page to the
+    // left side of the destination spread.
+    app.run(&ctx, Command::LastPage);
+    let last = app.tab().unwrap().info.pages.len() - 1;
+    for i in 41..61 {
+        show(&mut app, i);
+        assert_eq!(app.tab().unwrap().page, last);
+    }
+    assert!(app.pictures.wanted.iter().any(|(key, _)| key.page == last));
+}

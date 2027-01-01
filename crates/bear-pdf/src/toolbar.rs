@@ -216,7 +216,7 @@ fn redact_marked(app: &mut App, ui: &mut Ui) {
         .on_hover_text(format!("Redact {count} marked…"))
         .clicked()
     {
-        app.dialog = Some(Dialog::ConfirmRedact);
+        app.dialog = app.tab().map(|t| Dialog::ConfirmRedact(t.revision()));
     }
 }
 

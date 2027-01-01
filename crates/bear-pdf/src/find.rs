@@ -24,6 +24,7 @@ pub struct Find {
 impl Find {
     pub fn forget(&mut self) {
         self.hits.clear();
+        self.current = 0;
         self.searched = None;
     }
 }
@@ -75,7 +76,7 @@ pub fn field(app: &mut App, ui: &mut Ui) {
     if std::mem::take(&mut app.find.focus) {
         response.request_focus();
     }
-    if response.changed() && app.find.query.is_empty() {
+    if response.changed() {
         app.find.forget();
     }
     let look = if app.find.match_case {
@@ -86,6 +87,7 @@ pub fn field(app: &mut App, ui: &mut Ui) {
     let case = bar_button(ui, &app.theme, "Aa", look, true).on_hover_text("Match capitals");
     if case.clicked() {
         app.find.match_case = !app.find.match_case;
+        app.find.forget();
         enter(app, false);
     }
     if !app.find.hits.is_empty() {

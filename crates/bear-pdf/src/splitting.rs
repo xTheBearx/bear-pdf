@@ -104,7 +104,7 @@ pub fn start(app: &mut App, form: SplitForm) {
 
 impl App {
     pub(crate) fn split_dialog(&mut self) {
-        self.dialog = Some(Dialog::Form(Sheet::Split(SplitForm::default())));
+        self.document_sheet(Sheet::Split(SplitForm::default()));
     }
 
     pub(crate) fn files_written(

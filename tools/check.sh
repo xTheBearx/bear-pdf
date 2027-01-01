@@ -2,6 +2,8 @@
 # Runs every check of the source on this computer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 tools/check_release.py
+python3 -m unittest discover -s tools/tests
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 # The other systems' code is checked too, where their targets are installed.

@@ -1,5 +1,17 @@
 Bear PDF @VERSION@ views and edits PDF files on Linux, Windows and macOS.
 
+## What’s new
+
+- On desktop, click a toolbar button to reuse your current tool or click
+  its arrow to choose another. Each part highlights separately. You can
+  also reach both parts with the keyboard.
+- The Windows and Linux portable downloads include the desktop help guide.
+- The [phone and tablet preview](https://github.com/xTheBearx/bear-pdf/blob/v@VERSION@/docs/MOBILE.md)
+  is available from source for Android, iPhone and iPad. It reads CCITT,
+  JBIG2 and JPEG 2000 scans and Brotli-compressed pages within mobile limits.
+  The reader checks image sizes and decompression budgets, limits processing
+  time and offers recovery of unsaved edits. All downloads below are for desktop.
+
 ## Choose your download
 
 | System | Intel or AMD 64-bit | ARM64 |
@@ -11,11 +23,11 @@ Bear PDF @VERSION@ views and edits PDF files on Linux, Windows and macOS.
 | Other Linux with glibc 2.35+ | [Archive (x64)][linux-x64] | [Archive (ARM64)][linux-arm64] |
 | macOS 11+ | [Universal DMG][mac] | [Universal DMG][mac] |
 
-On macOS, open the disk image and drag Bear PDF to Applications. The app is not notarised by Apple: the first time, macOS blocks it, and you allow it under **System Settings → Privacy & Security → Open Anyway**.
+On macOS, open the disk image and drag Bear PDF to Applications. The app is not notarised by Apple. If macOS blocks it, you can allow it under **System Settings → Privacy & Security → Open Anyway**.
 
 On Linux, open the DEB or RPM in your package manager. For an archive, extract it and run `bash integration/install.sh bear-pdf` inside the extracted folder.
 
-[Installing](https://github.com/xTheBearx/bear-pdf/blob/v@VERSION@/README.md#install) · [SHA-256 checksums][checksums]
+[Installing](https://github.com/xTheBearx/bear-pdf/blob/v@VERSION@/README.md#install-on-desktop) · [SHA-256 checksums][checksums]
 
 [win-x64]: @DOWNLOAD@/bear-pdf-@VERSION@-windows-x64-setup.exe
 [win-arm64]: @DOWNLOAD@/bear-pdf-@VERSION@-windows-arm64-setup.exe

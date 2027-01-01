@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 from pathlib import Path
 from uuid import uuid4
 
@@ -46,8 +47,32 @@ def prepare(source, workspace):
         main.write("\n#[cfg(test)]\nmod desktop_paint;\n")
 
 
-def render(source, workspace):
+def match_reference_version(workspace, version):
+    """Give the temporary baseline the same status-bar version as the build."""
+    manifest = workspace / "crates" / "bear-pdf" / "Cargo.toml"
+    lock = workspace / "Cargo.lock"
+    old = tomllib.loads((workspace / "Cargo.toml").read_text())
+    previous = old["workspace"]["package"]["version"]
+    if previous == version:
+        return
+    # Only the desktop binary has this package name. Keep dependencies and
+    # the reference source intact, including every line painting the label.
+    marker = "version.workspace = true"
+    entry = f'name = "bear-pdf"\nversion = "{previous}"'
+    package = manifest.read_text(encoding="utf-8")
+    locked = lock.read_text(encoding="utf-8")
+    if package.count(marker) != 1 or locked.count(entry) != 1:
+        raise ValueError("Unexpected reference desktop version metadata")
+    replacement = f'version = "{version}"'
+    updated = locked.replace(entry, f'name = "bear-pdf"\n{replacement}')
+    manifest.write_text(package.replace(marker, replacement), encoding="utf-8")
+    lock.write_text(updated, encoding="utf-8")
+
+
+def render(source, workspace, reference_version=None):
     prepare(source, workspace)
+    if reference_version:
+        match_reference_version(workspace, reference_version)
     stamp = uuid4().hex
     target = Path(os.getenv("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     env = dict(os.environ, BEAR_PAINT_RUN=stamp, CARGO_TARGET_DIR=str(target))
@@ -76,7 +101,9 @@ def main():
     parser.add_argument("--reference", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        before = render(args.reference, Path(folder) / "before")
+        current = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        version = current["workspace"]["package"]["version"]
+        before = render(args.reference, Path(folder) / "before", version)
         after = render(ROOT, Path(folder) / "after")
     changed = [key for key in before if before[key] != after.get(key)]
     if changed:

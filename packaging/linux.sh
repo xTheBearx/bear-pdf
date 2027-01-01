@@ -25,7 +25,8 @@ done
 install -Dm644 packaging/bear-pdf.svg "$icons/scalable/apps/bear-pdf.svg"
 install -Dm644 packaging/bear-pdf.desktop \
   "$root/usr/share/applications/bear-pdf.desktop"
-install -Dm644 README.md "$doc/README.md"
+bash packaging/readme.sh "$version" "$doc"
+sed -i 's|](assets/ocr/OCR-MODELS.md)|](OCR-MODELS.md)|g' "$doc/README.md"
 install -Dm644 -t "$doc" LICENSE assets/ocr/OCR-MODELS.md \
   assets/fonts/{Inter-LICENSE,JetBrainsMono-OFL}.txt
 
@@ -81,6 +82,7 @@ cp -a $root/. %{buildroot}/
 /usr/share/applications/bear-pdf.desktop
 /usr/share/icons/hicolor/*/apps/bear-pdf.*
 %doc /usr/share/doc/bear-pdf/README.md
+%doc /usr/share/doc/bear-pdf/docs
 %license /usr/share/doc/bear-pdf/LICENSE
 %license /usr/share/doc/bear-pdf/Inter-LICENSE.txt
 %license /usr/share/doc/bear-pdf/JetBrainsMono-OFL.txt
@@ -93,7 +95,8 @@ rpmbuild --quiet -bb --target "$rpm" --define "_topdir $work/rpm" \
 cp "$work"/rpm/RPMS/$rpm/*.rpm "$output/$name.rpm"
 
 mkdir -p "$work/$name/integration" "$work/$name/assets/fonts"
-cp README.md LICENSE "$work/$name/"
+bash packaging/readme.sh "$version" "$work/$name"
+cp LICENSE "$work/$name/"
 cp packaging/bear-pdf-256.png "$work/$name/assets/bear-pdf.png"
 cp assets/fonts/{Inter-LICENSE,JetBrainsMono-OFL}.txt "$work/$name/assets/fonts/"
 mkdir -p "$work/$name/assets/ocr"

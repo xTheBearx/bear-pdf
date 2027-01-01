@@ -12,22 +12,60 @@ let pending = new Map();
 let notification;
 let previousThumbs = "";
 
+// Only one native job at a time, including background thumbnails. Losing
+// the worker invalidates queued jobs as well as the outstanding reply.
+let serial = Promise.resolve();
+let epoch = 0;
+let stopped = false;
+
+function interrupted(reply) {
+  epoch++;
+  stopped = true;
+  for (const deliver of pending.values()) deliver({ cancelled: true });
+  pending.clear();
+  if (dialog.open) dismiss();
+  start(false, false, reply.error || "PDF processing stopped.");
+}
+
 window.bearReceive = (id, response) => {
   const deliver = pending.get(id);
+  if (!deliver && id !== 0) return;
+  if (response.workerLost || response.timeout) return interrupted(response);
   pending.delete(id);
   if (deliver) deliver(response);
 };
 
 function request(op, fields = {}) {
+  const current = epoch;
+  const send = () => {
+    if (current !== epoch || (stopped && op !== "start")) throw null;
+    return post(op, fields);
+  };
+  const result = serial.then(send);
+  serial = result.catch(() => {});
+  return result;
+}
+
+function post(op, fields) {
   const host = window.BearAndroid || window.webkit?.messageHandlers.bear;
   if (!host) throw Error("Open Bear PDF in the installed app.");
   const id = ++nextId;
+  const message = JSON.stringify({ ...fields, id, op });
+  if (new TextEncoder().encode(message).length > 256 * 1024) {
+    throw Error("The command is too large.");
+  }
   return new Promise((resolve, reject) => {
     pending.set(id, reply => {
-      if (reply.ok) resolve(reply);
-      else reject(reply.cancelled ? null : Error(reply.error));
+      if (reply.ok) return resolve(reply);
+      if (reply.draftBlocked) start(true, true);
+      reject(reply.cancelled ? null : Error(reply.error));
     });
-    host.postMessage(JSON.stringify({ ...fields, id, op }));
+    try {
+      host.postMessage(message);
+    } catch (error) {
+      pending.delete(id);
+      reject(error);
+    }
   });
 }
 
@@ -63,11 +101,13 @@ async function perform(action) {
 
 async function begin() {
   const state = await request("start");
-  if (state.pages) return display(state, true);
-  start(state.draft);
+  stopped = false;
+  if (state.pages) return display(state, true, true);
+  start(state.draft, state.draftBlocked);
 }
 
-function start(draft = false) {
+function start(draft = false, blocked = false, failure = "") {
+  previousThumbs = "";
   generation++;
   doc = null;
   geometry = null;
@@ -77,8 +117,16 @@ function start(draft = false) {
   one(".name").replaceChildren();
   one("#window").hidden = true;
   one("#start").hidden = false;
-  one('[data-action="Open PDF"]').hidden = draft;
-  one('[data-action="Recover"]').hidden = !draft;
+  const warning = one("#interrupted");
+  warning.hidden = !blocked && !failure;
+  warning.textContent = failure || (blocked
+    ? "Recovery stopped. The draft may be unsafe. Saving it keeps the " +
+      "original bytes, including any harmful content."
+    : "");
+  one('[data-action="Restart"]').hidden = !failure;
+  one('[data-action="Export draft"]').hidden = !blocked;
+  one('[data-action="Open PDF"]').hidden = draft || !!failure;
+  one('[data-action="Recover"]').hidden = !draft || blocked;
   one('[data-action="Discard draft"]').hidden = !draft;
 }
 
@@ -94,8 +142,7 @@ function updateHeader() {
   one("#zoom").textContent = zoom;
 }
 
-async function display(state, fresh = false) {
-  const reset = fresh || doc?.page !== state.page;
+function prepareDisplay(state, fresh) {
   doc = state;
   if (fresh) {
     view = "Read";
@@ -112,11 +159,27 @@ async function display(state, fresh = false) {
   geometry = null;
   picture.removeAttribute("src");
   picture.alt = "Page " + (doc.page + 1);
-  const frame = request("render", { page: doc.page, width: 1440 });
+  one("#thumbs").replaceChildren();
   arrange();
-  geometry = await frame;
+}
+
+async function display(state, fresh = false, defer = false) {
+  const reset = fresh || doc?.page !== state.page;
+  prepareDisplay(state, fresh);
+  if (defer) {
+    openSheet("Reader restarted", "Choose whether to display the page.");
+    row("Show page").onclickAction = () => display(doc);
+    row("Save a copy");
+    row("Close document");
+    return;
+  }
+  geometry = await request("render", { page: doc.page, width: 1440 });
   picture.src = geometry.image;
-  fitPage();
+  if (geometry.confirmDisplay) {
+    await picture.decode();
+    await request("displayed");
+  }
+  arrange();
   if (reset) paper.scrollTo(0, 0);
   if (state.warning) openSheet("Recovery", state.warning);
   else if (fresh && state.readOnly) status("Signed PDF · Read only");
@@ -124,6 +187,7 @@ async function display(state, fresh = false) {
 
 // Keep a bounded neighbourhood of thumbnails, even for very long files.
 function thumbnails() {
+  if (!geometry) return;
   const key = [generation, doc.page].join("/");
   if (key === previousThumbs) return;
   previousThumbs = key;
@@ -147,7 +211,10 @@ async function loadThumbnails(list, key) {
     if (key !== previousThumbs || !entry.isConnected) break;
     const page = Number(entry.dataset.page);
     try {
-      const { image } = await request("render", { page, width: 180 });
+      const { image } = await request("render", {
+        page, width: 180, preview: true,
+      });
+      if (key !== previousThumbs) return;
       const thumb = new Image();
       thumb.alt = "";
       thumb.src = image;

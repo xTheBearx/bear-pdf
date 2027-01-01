@@ -8,9 +8,7 @@ final class DocumentBridge: NSObject, WKScriptMessageHandler,
     UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate
 {
     private weak var host: ReaderViewController?
-    private let worker = DispatchQueue(
-        label: "BearPDF.document", qos: .userInitiated
-    )
+    private let worker = DocumentWorker.shared
     private var transfer: Command?
     private var export: StagedPDF?
     private weak var picker: UIDocumentPickerViewController?
@@ -28,7 +26,11 @@ final class DocumentBridge: NSObject, WKScriptMessageHandler,
               let command = Command(message.body) else {
             return
         }
-        guard command.allowed, transfer == nil else {
+        if let reason = worker.checkIncoming(command) {
+            host?.respond(id: command.id, json: reason)
+            return
+        }
+        guard command.allowed, transfer == nil, onIdle == nil else {
             host?.respond(id: command.id, json: Command.failure)
             return
         }
@@ -40,54 +42,34 @@ final class DocumentBridge: NSObject, WKScriptMessageHandler,
             ))
         case "save":
             transfer = command
-            prepareExport(command)
+            execute(command) { ticket in
+                try WorkerResult.prepare(command, ticket: ticket)
+            }
         case "start":
-            execute(command) {
-                try command.run(path: StagedPDF.recoveryDirectory().path)
+            execute(command) { ticket in
+                let path = try StagedPDF.recoveryDirectory().path
+                return try WorkerResult(command.run(ticket, path: path))
             }
         default:
-            execute(command) { try command.run() }
+            execute(command) { ticket in
+                try WorkerResult(command.run(ticket))
+            }
         }
     }
 
     private func execute(
-        _ command: Command, operation: @escaping () throws -> String
+        _ command: Command, operation: @escaping DocumentWorker.Task
     ) {
-        worker.async {
-            let reply: String
-            do {
-                reply = try operation()
-            } catch FileIssue.oversized {
-                reply = Command.oversized
-            } catch {
-                reply = Command.failure
+        worker.submit(command, work: operation, reply: { result in
+            if let stage = result.export, self.onIdle == nil {
+                self.export = stage
+                self.present(UIDocumentPickerViewController(
+                    forExporting: [stage.file], asCopy: true
+                ))
+            } else {
+                self.finish(command, result.json)
             }
-            DispatchQueue.main.async { self.finish(command, reply) }
-        }
-    }
-
-    private func prepareExport(_ command: Command) {
-        worker.async {
-            do {
-                let stage = try StagedPDF(name: command.name)
-                let reply = try command.run(path: stage.file.path)
-                let ready = Command.succeeded(reply)
-                DispatchQueue.main.async {
-                    guard ready else {
-                        self.finish(command, reply)
-                        return
-                    }
-                    self.export = stage
-                    self.present(UIDocumentPickerViewController(
-                        forExporting: [stage.file], asCopy: true
-                    ))
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    self.finish(command, Command.failure)
-                }
-            }
-        }
+        }, drained: { self.resumeReaderIfReady() })
     }
 
     private func present(_ chooser: UIDocumentPickerViewController) {
@@ -100,8 +82,8 @@ final class DocumentBridge: NSObject, WKScriptMessageHandler,
         chooser.delegate = self
         chooser.allowsMultipleSelection = false
         chooser.modalPresentationStyle = .formSheet
-        chooser.presentationController?.delegate = self
         host.present(chooser, animated: true)
+        chooser.presentationController?.delegate = self
     }
 
     func documentPicker(
@@ -116,15 +98,16 @@ final class DocumentBridge: NSObject, WKScriptMessageHandler,
         }
         if command.operation == "save" {
             // Only Files can confirm a copy. Keep edits until then.
-            execute(command) { Command.saved() }
+            execute(command) { _ in WorkerResult(Command.saved()) }
         } else {
-            execute(command) {
+            execute(command) { ticket in
                 let stage = try StagedPDF(name: "Open.pdf")
-                try stage.importFile(file)
+                try stage.importFile(file, ticket: ticket)
                 return try withExtendedLifetime(stage) {
-                    try command.run(
-                        path: stage.file.path, filename: file.lastPathComponent
-                    )
+                    try WorkerResult(command.run(
+                        ticket, path: stage.file.path,
+                        filename: file.lastPathComponent
+                    ))
                 }
             }
         }
@@ -143,19 +126,18 @@ final class DocumentBridge: NSObject, WKScriptMessageHandler,
         }
     }
 
-    // Avoid sending replies from a dismissed WebKit process to a new page.
+    // Never route a stale reply into a new page after WebKit was reclaimed.
     func whenIdle(_ action: @escaping () -> Void) {
         onIdle = action
-        if transfer == nil { drain() }
+        resumeReaderIfReady()
     }
 
-    private func drain() {
-        worker.async {
-            DispatchQueue.main.async {
-                self.onIdle?()
-                self.onIdle = nil
-            }
-        }
+    private func resumeReaderIfReady() {
+        guard transfer == nil, let reload = onIdle else { return }
+        guard worker.safeToReload else { return }
+        onIdle = nil
+        worker.readerRestarted()
+        reload()
     }
 
     private func finish(_ command: Command, _ reply: String) {
@@ -166,8 +148,8 @@ final class DocumentBridge: NSObject, WKScriptMessageHandler,
         }
         if onIdle == nil {
             host?.respond(id: command.id, json: reply)
-        } else if transfer == nil {
-            drain()
+        } else {
+            resumeReaderIfReady()
         }
     }
 }

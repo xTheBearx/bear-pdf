@@ -10,8 +10,8 @@ store release yet. See the [Android](../mobile/android/README.md) and
 Tap **Open PDF** and choose a file in the system picker. Bear PDF opens one
 document at a time. Choose **More → Open PDF** to switch files.
 
-The app accepts unprotected PDFs up to 32 MiB. It opens files with detected
-digital signatures for reading only. Use the desktop app for protected
+Choose an unprotected PDF up to 32 MiB and 500 pages. Files with
+detected digital signatures open for reading only. Use the desktop app for protected
 documents, signing, redaction, editing existing text, creating fields,
 recognising scans, printing, file comparison and batch work.
 
@@ -71,8 +71,50 @@ PDF work runs locally. A file provider you select may sync with its cloud
 service. The app does not open links, run scripts or execute embedded
 actions. These may still be present in exported files.
 
-The phone and tablet apps check file size, inspect the PDF and limit page
-image size to 2 million pixels and 2048 pixels per side. Inspection runs
-on a worker in the app's own process. The desktop helper's separate process,
-memory ceiling and timeout are unavailable here. A difficult or damaged PDF
-can still exhaust memory or interrupt the app.
+Bear PDF checks the document before showing it. To protect the reader it
+can refuse even a valid PDF. For example, a small download may contain
+large compressed images. Use the desktop edition for a trusted document
+that exceeds mobile limits.
+
+| What the reader checks | Mobile limit |
+|---|---|
+| Document | 32 MiB and 500 pages |
+| Structure | 30,000 objects, 300,000 values and 32 levels of nesting |
+| Streams | 16 MiB per decoded data stream, 64 MiB across checked streams and image estimates |
+| Embedded images | 12 million pixels per image, up to 16,384 pixels per side |
+| Page previews | About 2 million pixels and up to 2,048 pixels per side |
+
+The reader checks JPEG dimensions against the PDF. It declines compression
+it cannot measure, including JPEG 2000, JBIG2 and CCITT fax images. Some
+scanned documents use these formats.
+
+### If processing stops
+
+The reader checks progress against a 12-second processing limit. Both
+platforms also have a 15-second timer for a native job. Time in the system
+picker does not count. A failed command is never retried automatically.
+
+- **Android** runs the PDF engine in a dedicated process. Exceeding its
+  256 MiB Rust allocation limit or the timer can stop that process. The
+  reader can restart it. Both processes have the same app permissions.
+- **iPhone and iPad** run the worker inside the app. The reader checks
+  available memory and the same Rust budget at intervals. If a job times
+  out, the reader ignores its late reply. Wait for it to finish and tap
+  **Restart reader**. An operation may have finished in the meantime.
+  Check your document before making the same edit again. If the worker
+  stays stuck, close the app and reopen it.
+
+These checks reduce risk. They cannot prevent every crash or measure all
+memory used by the device. A PDF that opens successfully can still contain
+harmful content.
+
+### If recovery stops
+
+Bear PDF waits for you to choose **Recover unsaved changes**. If recovery
+fails or the app closes before the first page displays, the app sets that
+draft aside. Tap **Save draft without opening** to keep its exact bytes
+without asking the reader to parse it again. Treat the exported copy as
+untrusted. Saving the copy does not remove potentially harmful content.
+
+The private draft stays in place until you choose **Discard recovery
+copy** and confirm deletion. Confirm you have any copy you need first.

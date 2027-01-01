@@ -6,10 +6,19 @@ use std::path::Path;
 
 pub(super) fn read(path: &Path) -> Result<Vec<u8>, String> {
     let limit = super::session::MAX_BYTES as u64;
-    let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
-        .map_err(|_| "Could not read the selected PDF.")?;
+    let file = File::open(path).map_err(|_| "Could not read this PDF.")?;
+    let size = file
+        .metadata()
+        .map_err(|_| "Could not read the PDF size.")?
+        .len();
+    if size > limit {
+        return Err("Choose a PDF of 32 MiB or less.".into());
+    }
+    crate::budget::reserve(size as usize + 1)?;
+    let mut bytes = Vec::with_capacity(size as usize + 1);
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Could not read this PDF.")?;
     if bytes.len() as u64 > limit {
         return Err("Choose a PDF of 32 MiB or less.".into());
     }
@@ -39,7 +48,8 @@ pub(super) fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 pub(super) fn remove(path: &Path) -> Result<(), String> {
     cleanup(path)?;
-    unlink(path)
+    unlink(path)?;
+    clear_attempt(path)
 }
 
 pub(super) fn cleanup(path: &Path) -> Result<(), String> {
@@ -52,4 +62,22 @@ fn unlink(path: &Path) -> Result<(), String> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err("Could not remove the previous recovery copy.".into()),
     }
+}
+
+// A crash or failed check leaves the marker alongside the untouched draft.
+// Start never parses a draft. Only a successful page display releases it.
+pub(super) fn blocked(draft: &Path) -> bool {
+    draft.with_extension("attempt").exists()
+}
+
+pub(super) fn begin_attempt(draft: &Path) -> Result<(), String> {
+    if !draft.is_file() {
+        return Err("The recovery copy is unavailable.".into());
+    }
+    write_new(&draft.with_extension("attempt"), b"recovering")
+        .map_err(|_| "Recovery paused. Save the unopened draft.".into())
+}
+
+pub(super) fn clear_attempt(draft: &Path) -> Result<(), String> {
+    unlink(&draft.with_extension("attempt"))
 }

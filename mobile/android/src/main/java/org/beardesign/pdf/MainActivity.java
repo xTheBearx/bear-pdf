@@ -25,7 +25,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final int DOCUMENT = 1;
     private static final String CANCEL = "{\"ok\":false,\"cancelled\":true}";
     private static final String FAILURE =
             "{\"ok\":false,\"error\":\"Could not complete that action."
@@ -38,20 +37,15 @@ public final class MainActivity extends Activity {
     private WebView web;
     private Documents documents;
     private JSONObject pending;
-    private boolean started;
+    private PdfWorker worker;
+    private int pickerId;
+    private long activeId;
     private boolean ready;
     private float keyboard;
-
-    static {
-        System.loadLibrary("bear_pdf_mobile");
-    }
-
-    static native String dispatch(String request, String path);
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        documents = new Documents(this);
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setAllowFileAccess(false);
@@ -136,6 +130,7 @@ public final class MainActivity extends Activity {
     public final class Bridge {
         @JavascriptInterface
         public void postMessage(String message) {
+            if (!Exchange.admissible(message)) return;
             try {
                 JSONObject request = new JSONObject(message);
                 long id = request.getLong("id");
@@ -150,61 +145,103 @@ public final class MainActivity extends Activity {
         if (isDestroyed() || web == null) return;
         String op = request.optString("op");
         if (pending != null || request.has("path")
-                || !Transfers.allowed(op, started)) {
-            reply(id, FAILURE, false);
+                || !Transfers.allowed(op, worker != null)) {
+            deliver(id, FAILURE);
             return;
         }
+        if ("start".equals(op)) {
+            worker = new PdfWorker(this, this::lost);
+            documents = new Documents(this, worker);
+        }
+        activeId = id;
         if ("open".equals(op) || "save".equals(op)) {
             pending = request;
+            pickerId = pickerId % 65535 + 1;
             try {
-                startActivityForResult(Documents.picker(request), DOCUMENT);
+                startActivityForResult(Documents.picker(request), pickerId);
             } catch (ActivityNotFoundException | SecurityException e) {
-                reply(id, FAILURE, true);
+                pending = null;
+                activeId = 0;
+                deliver(id, FAILURE);
             }
             return;
         }
-        started = true;
-        WORKER.execute(() -> {
-            try {
-                String path = "start".equals(op)
-                        ? getNoBackupFilesDir().getPath() : "";
-                reply(id, dispatch(request.toString(), path), false);
-            } catch (RuntimeException failure) {
-                reply(id, FAILURE, false);
+        PdfWorker source = worker;
+        WORKER.execute(() -> dispatch(source, id, request));
+    }
+
+    private void dispatch(PdfWorker source, long id, JSONObject request) {
+        try {
+            boolean start = "start".equals(request.optString("op"));
+            String path = start ? getNoBackupFilesDir().getPath() : "";
+            String result = source.dispatch(request.toString(), path);
+            if (start && !new JSONObject(result).getBoolean("ok")) {
+                source.fail();
+                return;
             }
+            reply(source, id, result, false);
+        } catch (RuntimeException | JSONException e) {
+            source.fail();
+        }
+    }
+
+    private void lost(PdfWorker source) {
+        runOnUiThread(() -> {
+            if (source != worker || web == null || isDestroyed()) return;
+            worker = null;
+            pending = null;
+            documents = null;
+            // A success already sent to the WebView is now an idle loss.
+            deliver(activeId, PdfWorker.LOST);
+            activeId = 0;
         });
     }
 
     @Override
     protected void onActivityResult(int code, int status, Intent data) {
         super.onActivityResult(code, status, data);
-        if (code != DOCUMENT || pending == null) return;
+        if (code != pickerId || pending == null) return;
         Uri uri = data == null ? null : data.getData();
         JSONObject request = pending;
         long id = request.optLong("id");
         if (status != RESULT_OK || uri == null) {
-            reply(id, CANCEL, true);
+            pending = null;
+            activeId = 0;
+            deliver(id, CANCEL);
             return;
         }
+        PdfWorker source = worker;
+        Documents files = documents;
         WORKER.execute(() -> {
+            if (source.stopped()) return;
             try {
-                reply(id, documents.transfer(request, uri), true);
+                reply(source, id, files.transfer(request, uri), true);
             } catch (Transfers.TooLarge e) {
-                reply(id, TOO_LARGE, true);
+                reply(source, id, TOO_LARGE, true);
             } catch (IOException | JSONException | RuntimeException e) {
-                reply(id, FAILURE, true);
+                reply(source, id, FAILURE, true);
             }
         });
     }
 
-    private void reply(long id, String result, boolean endPicker) {
-        String call = "window.bearReceive(" + id + ",JSON.parse("
-                + JSONObject.quote(result == null ? FAILURE : result) + "))";
+    private void reply(PdfWorker source, long id, String result, boolean done) {
+        String call = script(id, result);
         runOnUiThread(() -> {
-            if (isDestroyed() || web == null) return;
-            if (endPicker) pending = null;
+            if (isDestroyed() || web == null || worker != source
+                    || source.stopped()) return;
+            if (done) pending = null;
+            if (activeId == id) activeId = 0;
             web.evaluateJavascript(call, null);
         });
+    }
+
+    private static String script(long id, String result) {
+        return "window.bearReceive(" + id + ",JSON.parse("
+                + JSONObject.quote(result == null ? FAILURE : result) + "))";
+    }
+
+    private void deliver(long id, String result) {
+        web.evaluateJavascript(script(id, result), null);
     }
 
     private void releaseView() {
@@ -223,6 +260,8 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (worker != null) WORKER.execute(worker::stop);
+        worker = null;
         if (web != null) releaseView();
         super.onDestroy();
     }

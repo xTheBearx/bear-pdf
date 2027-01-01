@@ -106,16 +106,38 @@ impl Line {
 #[derive(Default)]
 struct Collector {
     letters: Vec<Letter>,
+    remaining: Option<usize>,
+    exceeded: bool,
+}
+
+impl Collector {
+    fn accept(&mut self, bytes: usize) -> bool {
+        if let Some(left) = &mut self.remaining {
+            let cost = size_of::<Letter>().saturating_add(bytes);
+            if cost > *left {
+                self.exceeded = true;
+                return false;
+            }
+            *left -= cost;
+        }
+        true
+    }
 }
 
 impl<'a> Device<'a> for Collector {
     fn draw_glyph_run(&mut self, run: &GlyphRun<'_, 'a>, props: DrawProps<'a>, _: &DrawMode) {
+        if self.exceeded {
+            return;
+        }
         for glyph in run.glyphs() {
             let text = match glyph.as_unicode() {
                 Some(BfString::Char(c)) => c.to_string(),
                 Some(BfString::String(s)) => s,
                 None => "\u{fffd}".to_string(),
             };
+            if !self.accept(text.len()) {
+                return;
+            }
             let advance = match &**glyph {
                 Glyph::Outline(g) => g.advance_width(),
                 Glyph::Type3(g) => g.advance_width(),
@@ -160,6 +182,17 @@ fn glyph_box(place: Affine, advance: f64) -> Rect {
 
 /// The letters drawn by the page's own content, in drawing order.
 pub fn letters(source: &Source, page: usize) -> Result<Vec<Letter>> {
+    collect(source, page, None)
+}
+
+type Letters = Result<Vec<Letter>>;
+
+/// Limit glyph storage during collection, before grouping and searching.
+pub fn bounded_letters(src: &Source, page: usize, limit: usize) -> Letters {
+    collect(src, page, Some(limit))
+}
+
+fn collect(source: &Source, page: usize, remaining: Option<usize>) -> Letters {
     let found = source.pdf.pages().get(page);
     let found = found.ok_or(Error::NoSuchPage(page + 1))?;
     let geometry = PageGeometry::of(found);
@@ -176,8 +209,14 @@ pub fn letters(source: &Source, page: usize) -> Result<Vec<Letter>> {
         source.pdf.xref(),
         settings,
     );
-    let mut collector = Collector::default();
+    let mut collector = Collector {
+        remaining,
+        ..Default::default()
+    };
     interpret_page(found, &mut context, &mut collector);
+    if collector.exceeded {
+        return Err(Error::Refused("Too much text on this page for mobile."));
+    }
     Ok(collector.letters)
 }
 

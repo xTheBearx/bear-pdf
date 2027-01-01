@@ -11,7 +11,7 @@ final class Transfers {
     static final int IMPORT_LIMIT = 32 * 1024 * 1024;
     // Only native code can acknowledge a completed save.
     private static final List<String> PUBLIC = Arrays.asList(
-            "open", "save", "close", "discard", "recover", "state",
+            "open", "save", "close", "discard", "recover", "state", "displayed",
             "go", "render", "text", "search", "rotate", "move", "delete",
             "undo", "redo", "mark", "forms", "fill", "notes");
 

@@ -21,12 +21,14 @@ import java.nio.file.Files;
 
 final class Documents {
     private final ContentResolver resolver;
-    private final File cache;
+    private final Context app;
+    private final PdfWorker worker;
     private Uri opened;
 
-    Documents(Context context) {
+    Documents(Context context, PdfWorker worker) {
+        this.worker = worker;
         resolver = context.getContentResolver();
-        cache = context.getCacheDir();
+        app = context.getApplicationContext();
     }
 
     static Intent picker(JSONObject request) {
@@ -59,7 +61,7 @@ final class Documents {
             Transfers.copy(in, out, Transfers.IMPORT_LIMIT);
         }
         request.put("name", displayName(uri));
-        String result = MainActivity.dispatch(
+        String result = worker.dispatch(
                 request.toString(), file.getPath());
         if (new JSONObject(result).getBoolean("ok")) {
             opened = uri;
@@ -72,7 +74,7 @@ final class Documents {
         if (uri.equals(opened)) {
             throw new IOException("Choose a different destination.");
         }
-        String result = MainActivity.dispatch(
+        String result = worker.dispatch(
                 request.toString(), file.getPath());
         if (!new JSONObject(result).getBoolean("ok")) {
             return result;
@@ -82,7 +84,7 @@ final class Documents {
             Transfers.copy(in, out, Long.MAX_VALUE);
         }
         // Closing the stream may fail. Only acknowledge it afterwards.
-        return MainActivity.dispatch("{\"op\":\"saved\"}", "");
+        return worker.dispatch("{\"op\":\"saved\"}", "");
     }
 
     String transfer(JSONObject request, Uri uri)
@@ -90,7 +92,8 @@ final class Documents {
         if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
             throw new IOException("Choose a document provider.");
         }
-        File dir = Files.createTempDirectory(cache.toPath(), "pdf-").toFile();
+        File dir = Files.createTempDirectory(
+                app.getCacheDir().toPath(), "pdf-").toFile();
         File file = new File(dir, "copy.pdf");
         try {
             if ("open".equals(request.optString("op"))) {

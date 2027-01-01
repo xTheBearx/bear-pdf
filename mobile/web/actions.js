@@ -45,6 +45,11 @@ async function application(name) {
       return openDocument();
     case "Save a copy": return save();
     case "Close document": return confirmClose(name);
+    case "Restart": return begin();
+    case "Export draft":
+      await request("save", { draft: true, name: "Unverified draft.pdf" });
+      status("Copy saved. The original draft is still here.");
+      return;
     case "Recover": return display(await request("recover"), true);
     case "Discard draft":
       openSheet("Delete recovery copy?", "This cannot be undone.");

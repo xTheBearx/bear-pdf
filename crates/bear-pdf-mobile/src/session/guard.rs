@@ -1,8 +1,10 @@
-//! Checks incoming PDF files and identifies signed documents.
+//! Preflight untrusted files before creating a renderer or changing state.
 
-use bear_pdf_core::{inspect, load, verify};
+use bear_pdf_core::{Document, inspect, load_mobile, verify};
+use bear_pdf_core::{history::Bytes, render::Source};
 
-use super::MAX_BYTES;
+use super::{MAX_BYTES, complexity, source, streams};
+use crate::budget;
 
 pub(super) fn check_size(size: usize) -> Result<(), String> {
     if size > MAX_BYTES {
@@ -11,12 +13,31 @@ pub(super) fn check_size(size: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// Run on the host's serial worker. This does not spawn the desktop helper.
-pub(super) fn check(bytes: &[u8]) -> Result<bool, String> {
+fn validated_document(bytes: &Bytes) -> Result<Document, String> {
     check_size(bytes.len())?;
-    inspect::inspect(bytes.to_vec(), None).map_err(|e| e.to_string())?;
-    // load also rejects encrypted files that have an empty opening password.
-    let reason = "Mobile requires a readable, unprotected PDF. Try desktop.";
-    let doc = load(bytes).map_err(|_| reason)?;
-    Ok(!verify::signatures(&doc, bytes).is_empty())
+    budget::reserve(bytes.len())?;
+    complexity::preflight(bytes)?;
+    budget::checkpoint()?;
+    let reason = "Use a readable, unprotected PDF within the mobile limits.";
+    let doc = load_mobile(bytes).map_err(|_| reason)?;
+    budget::checkpoint()?;
+    complexity::validate(&doc)?;
+    streams::check(&doc)?;
+    budget::checkpoint()?;
+    Ok(doc)
+}
+
+/// Edits produce a new PDF. Check it before committing an undo revision.
+pub(super) fn validated_source(bytes: &Bytes) -> Result<Source, String> {
+    drop(validated_document(bytes)?);
+    source(bytes)
+}
+
+/// Reuse the inspected source. No second parse between inspection and use.
+pub(super) fn check(bytes: &Bytes) -> Result<(Source, bool), String> {
+    let doc = validated_document(bytes)?;
+    let source = source(bytes)?;
+    let signed = !verify::signatures(&doc, bytes).is_empty();
+    inspect::mobile(&doc, &source, budget::checkpoint)?;
+    Ok((source, signed))
 }

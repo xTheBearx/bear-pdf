@@ -263,3 +263,42 @@ fn unsupported_page_dimensions_leave_the_first_document_intact() {
     assert!(s.open(write(doc), "Wide.pdf").is_err());
     assert_eq!(s.bytes().unwrap(), initial.as_slice());
 }
+
+#[test]
+fn refusal_during_open_render_edit_or_undo_preserves_the_revision() {
+    use crate::budget::limited;
+    use std::time::Duration;
+
+    let mut s = open(&file(&["Keep"]));
+    let rotate = json!({"op":"rotate","turns":1});
+    let prior = call(&mut s, rotate.clone());
+    let bytes = s.bytes().unwrap().to_vec();
+    let other = file(&["Replacement"]).to_vec();
+    let budgets = [(1, Duration::from_secs(1)), (usize::MAX, Duration::ZERO)];
+    for (ram, time) in budgets {
+        limited(ram, time, || {
+            assert!(s.open(other.clone(), "Other.pdf").is_err());
+            for op in [
+                rotate.clone(),
+                json!({"op":"render","page":0,"width":320}),
+                json!({"op":"search","query":"Keep"}),
+                json!({"op":"undo"}),
+                json!({"op":"forms"}),
+            ] {
+                assert!(s.request(&op).is_err(), "{op}");
+            }
+        });
+        assert_eq!(s.bytes().unwrap(), bytes);
+        assert_eq!(call(&mut s, json!({"op":"state"})), prior);
+    }
+    assert_eq!(call(&mut s, json!({"op":"undo"}))["dirty"], false);
+}
+
+#[test]
+fn text_collection_stops_before_returning_partial_page_data() {
+    use bear_pdf_core::text::bounded_letters;
+    let data = file(&["Page"]);
+    let source = source(&data);
+    assert!(bounded_letters(&source, 0, 1).is_err());
+    assert_eq!(bounded_letters(&source, 0, 1024).unwrap().len(), 4);
+}

@@ -82,6 +82,7 @@ impl Versions {
             .filter(|&index| index < self.entries.len())
             .ok_or("That version is unavailable.")?;
         let source = super::source(&self.entries[index].bytes)?;
+        crate::budget::checkpoint()?;
         self.index = index;
         Ok(source)
     }

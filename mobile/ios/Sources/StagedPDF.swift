@@ -2,7 +2,7 @@
 import Foundation
 
 enum FileIssue: Error {
-    case unsupported, oversized
+    case unsupported, oversized, expired
 }
 
 final class StagedPDF {
@@ -61,23 +61,28 @@ final class StagedPDF {
         return proposed
     }
 
-    func importFile(_ url: URL) throws {
+    func importFile(
+        _ url: URL, ticket: WorkerGate.Ticket? = nil
+    ) throws {
+        try ticket?.checkTime()
         guard url.isFileURL else { throw FileIssue.unsupported }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         var coordinationError: NSError?
         var result: Result<Void, Error> = .failure(FileIssue.unsupported)
-        NSFileCoordinator(filePresenter: nil).coordinate(
+        let coordinator = ticket?.coordinator
+            ?? NSFileCoordinator(filePresenter: nil)
+        coordinator.coordinate(
             readingItemAt: url, options: .withoutChanges,
             error: &coordinationError
         ) { source in
-            result = Result { try self.copyContents(source) }
+            result = Result { try self.copyContents(source, ticket) }
         }
         if let error = coordinationError { throw error }
         try result.get()
     }
 
-    private func copyContents(_ source: URL) throws {
+    private func size(_ source: URL) throws -> Int? {
         let details = try source.resourceValues(forKeys: [
             .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey
         ])
@@ -88,6 +93,20 @@ final class StagedPDF {
         guard (details.fileSize ?? 0) <= Self.limit else {
             throw FileIssue.oversized
         }
+        return details.fileSize
+    }
+
+    func validateExport() throws {
+        guard let count = try size(file), count > 0 else {
+            throw FileIssue.unsupported
+        }
+    }
+
+    private func copyContents(
+        _ source: URL, _ ticket: WorkerGate.Ticket?
+    ) throws {
+        try ticket?.checkTime()
+        _ = try size(source)
         let reader = try FileHandle(forReadingFrom: source)
         defer { try? reader.close() }
         try Data().write(
@@ -97,6 +116,7 @@ final class StagedPDF {
         var remaining = Self.limit
         while let chunk = try reader.read(upToCount: min(remaining + 1, 65536)),
               !chunk.isEmpty {
+            try ticket?.checkTime()
             guard chunk.count <= remaining else { throw FileIssue.oversized }
             try writer.write(contentsOf: chunk)
             remaining -= chunk.count

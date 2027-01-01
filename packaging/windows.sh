@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Windows ZIP and installer. See sign.sh for optional signing.
 # windows.sh VERSION BINARY x64|arm64 OUTPUT_FOLDER
-# Needs nsis, osslsigncode and zip. Run on Linux, isolated from third-party
+# Needs nsis, openssl, osslsigncode and zip. Run on Linux, isolated from other
 # code, because this script can see the signing key.
 set -euo pipefail
 version=$1 binary=$(realpath "$2") arch=$3 output=$(realpath "$4")

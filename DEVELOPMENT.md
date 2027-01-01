@@ -224,13 +224,64 @@ python3 tools/check_release.py v0.1.5 --assets out --notes notes.md
 
 ## Windows signing
 
-A release stops unless the Windows files can be signed. Once, on your own Windows PC, run:
+Windows releases after 0.1.5 use the same self-signed certificate
+as Bear Torrent and Bear Player. The SHA-256 fingerprint of the
+public DER certificate in `packaging/Bear-Windows.cer` is
 
-```powershell
-powershell -ExecutionPolicy Bypass -File packaging\new-signing-key.ps1
+```text
+160C2F72951DE003913995F9FFCA72054886BE70D5067376BACDC0DE1D62304A
 ```
 
-It makes a key and has you save it as the repository secrets `WINDOWS_CERTIFICATE` and
-`WINDOWS_CERTIFICATE_PASSWORD`. The certificate is self-signed, so Windows still warns people
-who download the setup program. Removing that warning needs a certificate bought from a
-certificate authority.
+Both [0.1.5 installers](https://github.com/xTheBearx/bear-pdf/releases/tag/v0.1.5)
+keep their original signature. Their certificate has this SHA-256 fingerprint.
+
+```text
+3636705208B8DDD005BD40BDA1678B9F446C93AE3FD8DEC275BB153E8070A81E
+```
+
+To inspect a single downloaded installer, use PowerShell 7 in its folder.
+Compare the result with the fingerprint for that version. Windows may
+still warn about a self-signed publisher.
+
+```powershell
+$file = (Get-Item .\bear-pdf-*-windows-*-setup.exe).FullName
+$cert = (Get-AuthenticodeSignature -LiteralPath $file).SignerCertificate
+$cert.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)
+```
+
+### Provisioning the release environment
+
+Use the original password-protected Bear Torrent PFX on a trusted
+machine with PowerShell 7 and an authenticated GitHub CLI. The public
+certificate alone cannot sign files. Restrict deployments to the
+`release` environment to tags matching `v*`. From the checkout root,
+run the helper and enter the PFX password at its prompt.
+
+```powershell
+.\packaging\set-signing-key.ps1 -Pfx 'C:\path\Bear.pfx'
+```
+
+The helper checks the certificate and the environment restrictions.
+It sets `WINDOWS_CERTIFICATE` (Base64 PFX) and
+`WINDOWS_CERTIFICATE_PASSWORD` in this repository's `release` environment.
+Add `-All` to provision all three repositories together. Keep the PFX
+and password out of source control, logs and command-line arguments.
+After verifying the environment secrets, remove any older repository
+secrets with these names. Coordinate key rotation across all three
+projects, including their public certificates, fingerprints and tests.
+
+Only the Windows packaging step receives these secrets. Releases set
+`WIN_SIGN_REQUIRED=1`. The signer checks the PFX against the pinned
+certificate, requests an RFC 3161 timestamp and verifies the signature
+and signer before replacing each executable. This covers the portable
+and installed app, setup and uninstaller on both x64 and ARM64. Missing
+credentials or a failure stops the release. For unsigned local builds
+leave both secrets and `WIN_SIGN_REQUIRED` unset.
+
+Run `python3 -m unittest discover -s tools/tests` on Linux. Install
+`openssl`, `osslsigncode`, `gcc-mingw-w64-x86-64`, `nsis` and `zip` for
+the full signing tests. They create a disposable certificate and
+executable, omit the network timestamp request and check that a wrong
+certificate, incorrect password or damaged output leaves the original
+file intact. Both packaging paths run with that same test executable.
+Native release jobs still test the actual binaries on Windows.

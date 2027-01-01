@@ -104,6 +104,33 @@ class SourceChecks(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "windows-x64.zip"):
                 release.check(ROOT)
 
+    def test_only_release_step_can_use_required_signing_secrets(self):
+        extra = "      KEY: ${{ secrets.WINDOWS_CERTIFICATE }}\n"
+        edits = (
+            ("environment: release", "environment: staging"),
+            ('WIN_SIGN_REQUIRED: "1"', 'WIN_SIGN_REQUIRED: "0"'),
+            ("secrets.WINDOWS_CERTIFICATE ", "secrets.OTHER "),
+            ("secrets.WINDOWS_CERTIFICATE_PASSWORD", "secrets.OLD_PASSWORD"),
+            ("  build:\n", "  build:\n    env:\n" + extra),
+        )
+        for old, new in edits:
+            edit = change(release.WORKFLOW, old, new)
+            with self.subTest(old=old), edit, self.assertRaises(ValueError):
+                release.check(ROOT)
+
+    def test_windows_app_installer_and_uninstaller_require_signatures(self):
+        edits = (
+            ("sh", 'bash packaging/sign.sh "$work/'),
+            ("sh", 'bash packaging/sign.sh "$output/'),
+            ("sh", "-DSIGN="),
+            ("nsi", "!uninstfinalize"),
+        )
+        for extension, old in edits:
+            script = f"packaging/windows.{extension}"
+            edit = change(script, old, "# omitted")
+            with self.subTest(old=old), edit, self.assertRaises(ValueError):
+                release.check(ROOT)
+
     def test_portable_readme_keeps_help_local_and_tags_other_guides(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
@@ -114,6 +141,8 @@ class SourceChecks(unittest.TestCase):
                              (folder / help_path).read_bytes())
             readme = release.document(folder / "README.md")
             self.assertIn("](docs/HELP.md)", readme)
+            section = f"/{self.tag}/DEVELOPMENT.md#windows-signing)"
+            self.assertIn(section, readme)
             for guide in ("DEVELOPMENT.md", "docs/MOBILE.md",
                           "docs/MOBILE-PRIVACY.md"):
                 link = f"{release.REPO}/blob/{self.tag}/{guide}"

@@ -116,11 +116,39 @@ def check_workflow(root, version, packages):
         require(command in publish, f"{WORKFLOW} must contain {command}")
     for platform in ("linux", "windows", "macos"):
         check_packager(root, workflow, platform, packages)
+    check_windows_signing(root, workflow)
     upgrade = "integration/test-windows-upgrade.ps1"
     before = workflow.partition("\n  publish:")[0]
     tests = before.partition("\n  windows-test:")[2]
     require(upgrade in tests.replace("\\", "/") and (root / upgrade).is_file(),
             "Windows release job must run the installer upgrade test")
+
+
+def check_windows_signing(root, workflow):
+    jobs = workflow.partition("\n  windows:")[2]
+    windows = jobs.partition("\n  windows-test:")[0]
+    require("\n    environment: release\n" in windows,
+            "Windows signing requires the release environment")
+    step = windows.partition("\n      - name: Sign and pack\n")[2]
+    step = step.split("\n      - ")[0]
+    env = step.partition("        env:\n")[2].partition("        run:")[0]
+    require('          WIN_SIGN_REQUIRED: "1"\n' in env,
+            "Windows signing must be mandatory on release tags")
+    for name in ("WINDOWS_CERTIFICATE", "WINDOWS_CERTIFICATE_PASSWORD"):
+        secret = "${{ secrets." + name + " }}"
+        require(f"          {name}: {secret}\n" in env
+                and workflow.count(secret) == 1,
+                f"{name} must be scoped to Sign and pack")
+    require("bash packaging/windows.sh " in step,
+            "The Windows packager must run in the signing step")
+    package = document(root / "packaging/windows.sh")
+    for file in ("$work/$name/bear-pdf.exe", "$output/$name-setup.exe"):
+        require(f'bash packaging/sign.sh "{file}"' in package.splitlines(),
+                f"Missing Windows signing step for {file}")
+    installer = document(root / "packaging/windows.nsi").splitlines()
+    finalize = """!uninstfinalize 'bash "${SIGN}" "%1"' = 0"""
+    require('"-DSIGN=$PWD/packaging/sign.sh"' in package
+            and finalize in installer, "The uninstaller must be signed")
 
 
 def check_packager(root, workflow, platform, packages):

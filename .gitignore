@@ -4,3 +4,5 @@
 /mobile/web/tokens.css
 **/__pycache__/
 /mobile/web/notices.generated.js
+*.pfx
+*.p12

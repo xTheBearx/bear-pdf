@@ -73,6 +73,12 @@ Apple has not notarised the Mac app, so the first time you open it, allow it und
 
 For a portable Windows copy, extract the ZIP and open `bear-pdf.exe`.
 
+Windows releases after 0.1.5 use the same self-signed certificate as
+Bear Torrent. Windows may still warn that it cannot verify the publisher.
+You can compare the certificate with the
+[published fingerprint](DEVELOPMENT.md#windows-signing).
+This certificate has no effect on how you sign PDF documents.
+
 Installing offers Bear PDF for PDF files but does not change your default program.
 
 To remove it, use **Settings → Apps** on Windows or your software manager on Linux, or move the app to the Bin on macOS. If you

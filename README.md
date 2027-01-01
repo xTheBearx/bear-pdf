@@ -1,8 +1,10 @@
 # Bear PDF
 
-A PDF viewer and editor for Linux, Windows and macOS.
+Read and edit PDFs on Linux, Windows and macOS. A
+[phone and tablet preview](docs/MOBILE.md) is available from source for
+Android, iPhone and iPad.
 
-## What it does
+## What it does on desktop
 
 - **Marks stay editable:** click a mark to move it, stretch it by its squares or delete it, and
   double-click its words to type over them on the page. New text is typed where it goes. The panel
@@ -43,7 +45,7 @@ the other choices. Each part lights up separately. For example, choose **Ellipse
 the **Shape** menu in **Edit**. The next time you click **Shape**, you get the ellipse
 tool again.
 
-## Harmful files
+## Harmful files on desktop
 
 - Scripts, actions and attachments in a file are never run or opened. They stay in the file when
   you save it, so another program may still act on them.
@@ -53,7 +55,7 @@ tool again.
   that fails is refused.
 - This is not a sandbox. A flaw that let a file run code would not be contained.
 
-## Install
+## Install on desktop
 
 Download from [the latest release](https://github.com/xTheBearx/bear-pdf/releases/latest).
 Choose **x64** for Intel or AMD processors and **ARM64** for ARM processors.
@@ -76,11 +78,22 @@ Installing offers Bear PDF for PDF files but does not change your default progra
 To remove it, use **Settings → Apps** on Windows or your software manager on Linux, or move the app to the Bin on macOS. If you
 installed from the archive, run `bash integration/uninstall.sh`. Settings are kept.
 
+## Phones and tablets
+
+Open a PDF from your device, search and zoom, add notes and shapes, arrange
+pages, fill in forms and save a copy. The mobile preview supports one
+unprotected PDF at a time, up to 32 MiB. Signed documents open read-only.
+The app checks files in its own process. The desktop helper runs separately.
+
+See [using the mobile preview](docs/MOBILE.md) for screenshots, supported
+features, recovery and limits. Mobile builds are separate from the desktop
+installers. Resizing a desktop window keeps the desktop controls.
+
 ## Build from source
 
 See [DEVELOPMENT.md](DEVELOPMENT.md).
 
-## Limits
+## Desktop limits
 
 - Text is edited one run at a time, usually a line or part of one. Paragraphs do not reflow.
 - A file often holds only the letters of a font that it uses. To type any other letter, the

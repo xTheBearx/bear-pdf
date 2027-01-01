@@ -1,0 +1,48 @@
+// Package the same Rust library and offline mobile interface used by iOS.
+plugins {
+    id 'com.android.application' version '8.8.2'
+}
+
+def workspace = file('../..')
+def manifest = new File(workspace, 'Cargo.toml').text
+def bearVersion = (manifest =~ /(?m)^version\s*=\s*"([\d.]+)"/)[0][1]
+def parts = bearVersion.tokenize('.').collect { it.toInteger() }
+def staged = layout.buildDirectory.dir('host')
+def library = new File(workspace, 'target/aarch64-linux-android/release/libbear_pdf_mobile.so')
+
+android {
+    namespace 'org.beardesign.pdf'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'org.beardesign.pdf'
+        minSdk 30
+        targetSdk 35
+        versionName bearVersion
+        versionCode parts[0] * 1000000 + parts[1] * 1000 + parts[2]
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    sourceSets.main {
+        assets.srcDir '../web'
+        jniLibs.srcDir staged.map { it.dir('jni') }
+        res.srcDir staged.map { it.dir('res') }
+    }
+}
+
+def prepare = tasks.register('prepareBear', Sync) {
+    inputs.file library
+    inputs.files '../web/index.html', '../web/tokens.css', '../web/fonts/Inter-Regular.ttf'
+    from(library) { into 'jni/arm64-v8a' }
+    from(new File(workspace, 'packaging/bear-pdf-256.png')) {
+        into 'res/drawable-nodpi'
+        rename { 'bear_pdf.png' }
+    }
+    into staged
+}
+tasks.named('preBuild') { dependsOn prepare }

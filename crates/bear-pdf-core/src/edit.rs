@@ -17,8 +17,8 @@ use crate::revisions::{self, Row};
 use crate::stamping::{Numbering, Watermark};
 use crate::timestamp::Stamper;
 use crate::{
-    Error, Result, Step, details, forms, images, lettering, markup, merge, ocr, outline, pages,
-    paging, redact, scale, sign, stamping, textedit,
+    Error, Result, Step, details, forms, images, lettering, markup, merge, outline, pages, paging,
+    redact, scale, sign, stamping, textedit,
 };
 
 /// What a certificate signature is made with.
@@ -333,7 +333,13 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Resul
         | Edit::SelectChoice { .. }
         | Edit::AddField { .. }
         | Edit::RemoveField { .. } => change_form(doc, source, edit),
-        Edit::Recognise => ocr::recognise(doc, source, step),
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Edit::Recognise => crate::ocr::recognise(doc, source, step),
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        Edit::Recognise => {
+            let _ = step;
+            Err(Error::Refused("Use Bear PDF on desktop for text recognition."))
+        }
         Edit::RemoveDetails => details::remove(doc),
         Edit::AddBookmark { .. }
         | Edit::RenameBookmark { .. }

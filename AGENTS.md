@@ -1,7 +1,9 @@
 # Working on Bear PDF
 
-A PDF viewer and editor for Linux, Windows and macOS, written in Rust only: `hayro` draws the pages and
-`lopdf` changes the file. Start at [the code map](docs/CODE-MAP.md).
+Bear PDF uses Rust for the desktop application and PDF engine. On phones
+and tablets, the native hosts connect system pickers to an offline UI.
+All platforms use `hayro` to draw pages and `lopdf` to edit them.
+Start at [the code map](docs/CODE-MAP.md).
 
 Behaviour that must be preserved:
 
@@ -27,6 +29,11 @@ Behaviour that must be preserved:
 - Before editing the window, the [Bear design guide](https://github.com/xTheBearx/bear-design/blob/main/DESIGN.md).
   Window colours and sizes come only from `assets/tokens.json`, read in `theme.rs`.
 
+- On phones and tablets use the [mobile standard](https://github.com/xTheBearx/bear-design/blob/main/MOBILE.md).
+  Keep desktop visuals unchanged. Only the native host can supply file paths
+  and confirm a successful export. Run mobile inspection on the worker before
+  opening files. Do not assume the desktop child process exists on mobile.
+
 ## Commands
 
 Run tests locally. A GitHub workflow runs only for a tagged release: add no push or pull
@@ -38,7 +45,8 @@ Run from the repository root with a current stable Rust.
 |---|---|
 | Run | `cargo run --release -- file.pdf` |
 | One test | `cargo test -p bear-pdf-core redaction` |
-| Full local check | `bash tools/check.sh` |
+| Mobile and desktop appearance checks | `bash tools/check_mobile.sh` |
+| Desktop and Rust checks | `bash tools/check.sh` |
 | Windows build from Linux | `cargo build --release --target x86_64-pc-windows-gnu` (needs mingw-w64) |
 | Code map | `python tools/code_map.py` |
 | Source checks | `python ../bear-design/tools/check_standard.py . --parsers --native rust` |

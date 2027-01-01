@@ -27,6 +27,7 @@ pub mod lettering;
 pub mod links;
 mod markup;
 mod merge;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod ocr;
 pub mod outline;
 mod pages;

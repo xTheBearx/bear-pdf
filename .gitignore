@@ -1,1 +1,5 @@
 /target
+/mobile/web/fonts/
+/mobile/web/icon.png
+/mobile/web/tokens.css
+**/__pycache__/

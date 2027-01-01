@@ -11,6 +11,7 @@
 | Selecting text by dragging | `core/text.rs` `span`, `app/select.rs` |
 | Redline marks, stamps, revision table, flattening | `core/markup.rs`, `revisions.rs`, `publish.rs`; `app/redline.rs` |
 | Add a command, menu entry or key | `app/command.rs`, `app/menu.rs` `MENUS`, `app/app.rs` `run` |
+| Toolbar buttons and their menus | `app/toolbar.rs` `entries`, `app/widgets/stacked.rs` `SplitButton` |
 | Add a tool | `app/tools.rs` `Tool`, `app/canvas.rs` `release`, `app/props.rs` |
 | Change what happens after a background job | `app/jobs.rs` `Done`, `app/results.rs` `take_done` |
 | Page drawing on screen | `app/canvas.rs`, `app/render_cache.rs`, `core/render.rs` |
@@ -78,7 +79,8 @@
 | `crates/bear-pdf/src/tab.rs` | One open file: its versions, what has been read from it and where the person is in it. |
 | `crates/bear-pdf/src/theme.rs` | The colours, sizes and fonts of the Bear design, read from `assets/tokens.json`. |
 | `crates/bear-pdf/src/timeserver.rs` | Asks a time server to stamp a signature. This is done only when an address has been |
-| `crates/bear-pdf/src/toolbar.rs` | The buttons of the page bar: an icon over its name, with like tools in one drop-down. |
+| `crates/bear-pdf/src/toolbar/tests.rs` | Exercise split actions and their menus in the page bar with headless egui. |
+| `crates/bear-pdf/src/toolbar.rs` | Page bar commands and tool groups with a separate menu on the right. |
 | `crates/bear-pdf/src/toolicons.rs` | The line icons of the page bar's buttons, on the design's 16 by 16 grid. |
 | `crates/bear-pdf/src/tools.rs` | The views, the tools and what the tool in hand is in the middle of. |
 | `crates/bear-pdf/src/typing.rs` | Words typed straight on the page, for new marks and marks already there. |
@@ -87,6 +89,8 @@
 | `crates/bear-pdf/src/update.rs` | Looks for a newer release and installs it, only when the person asks. |
 | `crates/bear-pdf/src/updates.rs` | The window that looks for an update, fetches it and hands over to it. |
 | `crates/bear-pdf/src/viewing.rs` | Moving about a file and sizing it on the screen: pages, zoom, fitting and full screen. |
+| `crates/bear-pdf/src/widgets/stacked/tests.rs` | Verify what egui actually paints on each half of a split toolbar button. |
+| `crates/bear-pdf/src/widgets/stacked.rs` | Toolbar buttons with the label below the icon and optional menu at right. |
 | `crates/bear-pdf/src/widgets.rs` | The controls of the Bear design that egui does not have as they are. |
 | `crates/bear-pdf/tests/harmful_files.rs` | The built program, asked to try files as the window asks it before reading them. |
 | `crates/bear-pdf-core/src/annotate.rs` | Adds, lists and removes annotations: highlights, notes, drawings and shapes. |

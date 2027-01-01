@@ -83,6 +83,10 @@ installed from the archive, run `bash integration/uninstall.sh`. Settings are ke
 Open a PDF from your device, search and zoom, add notes and shapes, arrange
 pages, fill in forms and save a copy. The mobile preview supports one
 unprotected PDF at a time, up to 32 MiB. Signed documents open read-only.
+You can read scans stored as CCITT Group 3 or 4, JBIG2 and JPEG 2000,
+as well as documents with Brotli-compressed text or pictures. Some
+encodings and large scans exceed the [mobile limits](docs/MOBILE.md#privacy-and-limits).
+
 The reader checks file structure, limits decompression and stops work that
 takes too long when it can. Android runs the PDF engine in a separate
 process. On iPhone and iPad it shares the app process, so a difficult PDF

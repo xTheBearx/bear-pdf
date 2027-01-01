@@ -38,6 +38,19 @@ pub(crate) fn limited<T>(ram: usize, t: Duration, f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// A decoder may call this from a thread without the caller's local state.
+pub(crate) fn cancellation() -> impl Fn() -> bool + Send + Sync + 'static {
+    let active = ACTIVE.get();
+    move || {
+        active.is_some_and(|limits| {
+            let expired = Instant::now() >= limits.until;
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let expired = expired || memory::usage().1 > limits.memory;
+            expired
+        })
+    }
+}
+
 pub(crate) fn checkpoint() -> Result<(), String> {
     reserve(0)
 }
@@ -106,6 +119,14 @@ mod tests {
             assert!(reserve(9).is_ok());
         });
         assert!(ACTIVE.get().is_none());
+    }
+
+    #[test]
+    fn codec_helpers_observe_the_callers_deadline_across_threads() {
+        let expired = limited(MEMORY, Duration::ZERO, cancellation);
+        assert!(std::thread::spawn(expired).join().unwrap());
+        let active = limited(MEMORY, DEADLINE, cancellation);
+        assert!(!std::thread::spawn(active).join().unwrap());
     }
 
     #[test]

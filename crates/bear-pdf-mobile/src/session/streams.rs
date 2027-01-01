@@ -1,13 +1,20 @@
-//! Meter decoded PDF streams and image surfaces before page interpretation.
+//! Build a bounded display copy. Keep original filters in saved revisions.
 
+mod brotli;
+mod fax;
+mod flate;
+mod inline;
+mod jbig2;
+mod jpx;
+mod lzw;
+mod pipeline;
+mod predict;
+mod simple;
 #[cfg(test)]
 mod tests;
 
-use std::io::Cursor;
-
 use bear_pdf_core::MOBILE_STREAM_BYTES;
-use image::{ImageFormat, ImageReader};
-use lopdf::{Document, Object, Stream, dictionary};
+use lopdf::{Dictionary, Document, Object, Stream};
 
 use crate::budget;
 
@@ -20,44 +27,45 @@ const TOO_LARGE: &str = "The decoded PDF data exceeds the mobile limits.";
 const FILTER: &str = "This PDF uses compression that mobile cannot check.";
 const IMAGE: &str = "This image is too large or has inconsistent dimensions.";
 
-const SUPPORTED: &[&[u8]] = &[
-    b"FlateDecode",
-    b"Fl",
-    b"LZWDecode",
-    b"LZW",
-    b"ASCII85Decode",
-    b"A85",
-    b"ASCIIHexDecode",
-    b"AHx",
-    b"RunLengthDecode",
-    b"RL",
-];
-
-pub(super) fn check(doc: &Document) -> Check {
-    check_with(doc, MOBILE_STREAM_BYTES, TOTAL)
-}
-
-fn check_with(doc: &Document, limit: usize, left: usize) -> Check {
-    let mut meter = Meter { limit, left };
-    for object in doc.objects.values() {
-        let Object::Stream(stream) = object else {
-            continue;
-        };
-        budget::checkpoint()?;
-        let dimensions = image_size(doc, stream)?;
-        let surface = dimensions.map_or(0, |(w, h)| (w * h) as usize * 4);
-        if surface > meter.left {
-            return Err(TOO_LARGE.into());
-        }
-        let size = meter.decoded_size(stream, dimensions)?;
-        meter.charge(size.max(surface))?;
-    }
-    budget::checkpoint()
-}
-
 struct Meter {
     limit: usize,
     left: usize,
+    jbig: jbig2::Ledger,
+}
+
+pub(super) fn prepare(doc: &mut Document) -> Check {
+    prepare_with(doc, MOBILE_STREAM_BYTES, TOTAL)
+}
+
+fn prepare_with(doc: &mut Document, limit: usize, left: usize) -> Check {
+    let mut meter = Meter {
+        limit,
+        left,
+        jbig: Default::default(),
+    };
+    let mut data = Vec::new();
+    let mut images = Vec::new();
+    for (&id, object) in &doc.objects {
+        if let Object::Stream(stream) = object {
+            budget::checkpoint()?;
+            let size = image_size(doc, stream)?;
+            if size.is_some() {
+                images.push((id, size));
+            } else {
+                data.push((id, size));
+            }
+        }
+    }
+    // Resolve shared resources once before any dependent images.
+    for (id, size) in data.into_iter().chain(images) {
+        let Some(Object::Stream(mut stream)) = doc.objects.remove(&id) else {
+            return Err(FILTER.into());
+        };
+        meter.normalize(doc, &mut stream, size)?;
+        doc.objects.insert(id, Object::Stream(stream));
+    }
+    inline::check(doc, &mut meter)?;
+    budget::checkpoint()
 }
 
 fn image_size(doc: &Document, stream: &Stream) -> Check<Size> {
@@ -94,74 +102,66 @@ impl Meter {
         self.limit.min(self.left)
     }
 
-    fn decoded_size(&mut self, stream: &Stream, size: Size) -> Check<usize> {
-        if !stream.dict.has(b"Filter") {
-            return (stream.content.len() <= self.available())
-                .then_some(stream.content.len())
-                .ok_or_else(|| TOO_LARGE.into());
+    fn normalize(&mut self, doc: &Document, stream: &mut Stream, size: Size) -> Check {
+        budget::checkpoint()?;
+        let surface = size.map_or(0, |(w, h)| (w * h) as usize * 4);
+        if surface > self.left {
+            return Err(TOO_LARGE.into());
         }
-        let filters = stream.filters().map_err(|_| FILTER)?;
-        match filters.as_slice() {
-            [filter] => self.decode(stream, filter, size),
-            // Common ASCII wrappers. Count both intermediate and final data.
-            [b"ASCII85Decode" | b"A85" | b"ASCIIHexDecode" | b"AHx", last] => {
-                let inner = self.unwrap_ascii(stream, &filters)?;
-                self.charge(inner.content.len())?;
-                self.decode(&inner, last, size)
-            }
-            _ => Err(FILTER.into()),
-        }
-    }
-
-    fn unwrap_ascii(&self, stream: &Stream, names: &[&[u8]]) -> Check<Stream> {
-        let [wrapper, filter] = names else {
-            return Err(FILTER.into());
-        };
-        budget::reserve(stream.content.len())?;
-        let first = Object::Name(wrapper.to_vec());
-        let prefix = dictionary! { "Filter" => first };
-        let prefix = Stream::new(prefix, stream.content.clone());
-        let data = unpack(&prefix, self.available())?;
-        let next = Object::Name(filter.to_vec());
-        let mut dict = dictionary! { "Filter" => next };
-        if let Ok(params) = stream.dict.get(b"DecodeParms") {
-            let last = params
-                .as_array()
-                .map_err(|_| FILTER)?
-                .get(1)
-                .ok_or(FILTER)?;
-            dict.set("DecodeParms", last.clone());
-        }
-        Ok(Stream::new(dict, data))
-    }
-
-    fn decode(&self, data: &Stream, name: &[u8], size: Size) -> Check<usize> {
-        let limit = self.available();
-        if matches!(name, b"DCTDecode" | b"DCT") {
-            let expected = size.ok_or(IMAGE)?;
-            if data.content.len() > limit {
-                return Err(TOO_LARGE.into());
-            }
-            budget::reserve(data.content.len())?;
-            let cursor = Cursor::new(&data.content);
-            let reader = ImageReader::with_format(cursor, ImageFormat::Jpeg);
-            if reader.into_dimensions().map_err(|_| IMAGE)? != expected {
-                return Err(IMAGE.into());
-            }
-            return Ok(data.content.len());
-        }
-        if !SUPPORTED.contains(&name) {
+        if stream.dict.has(b"F") {
             return Err(FILTER.into());
         }
-        Ok(unpack(data, limit)?.len())
+        if stream.dict.has(b"Filter") {
+            self.pipeline(doc, stream, size)?;
+        }
+        if stream.content.len() > self.available() {
+            return Err(TOO_LARGE.into());
+        }
+        self.charge(stream.content.len().max(surface))?;
+        budget::checkpoint()
     }
 }
 
-fn unpack(stream: &Stream, limit: usize) -> Result<Vec<u8>, String> {
-    budget::reserve(limit)?;
-    let data = stream
-        .decompressed_content_with_limit(limit)
-        .map_err(|_| TOO_LARGE)?;
+struct Picture<'a> {
+    doc: &'a Document,
+    options: &'a Dictionary,
+    width: u32,
+    height: u32,
+    limit: usize,
+}
+
+impl Picture<'_> {
+    fn mono(&self, stream: &Stream) -> Check<usize> {
+        let dict = &stream.dict;
+        if predict::integer(self.doc, dict, b"BitsPerComponent", 1)? != 1 {
+            return Err(IMAGE.into());
+        }
+        let stencil = match dict.get_deref(b"ImageMask", self.doc) {
+            Ok(Object::Boolean(value)) => *value,
+            _ if !dict.has(b"ImageMask") => false,
+            _ => return Err(IMAGE.into()),
+        };
+        if !stencil {
+            let color = dict.get_deref(b"ColorSpace", self.doc).map_err(|_| IMAGE)?;
+            let space = match color {
+                Object::Array(items) => items.first().ok_or(IMAGE)?,
+                name => name,
+            };
+            if !matches!(space.as_name(), Ok(b"DeviceGray" | b"CalGray" | b"Indexed")) {
+                return Err(IMAGE.into());
+            }
+        }
+        let stride = self.width.div_ceil(8) as usize;
+        let bytes = stride * self.height as usize;
+        if bytes > self.limit {
+            return Err(TOO_LARGE.into());
+        }
+        budget::reserve(bytes)?;
+        Ok(stride)
+    }
+}
+
+fn decoded<T, E>(result: Result<T, E>) -> Check<T> {
     budget::checkpoint()?;
-    Ok(data)
+    result.map_err(|_| "The compressed image could not be decoded.".into())
 }

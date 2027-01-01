@@ -84,9 +84,31 @@ that exceeds mobile limits.
 | Embedded images | 12 million pixels per image, up to 16,384 pixels per side |
 | Page previews | About 2 million pixels and up to 2,048 pixels per side |
 
-The reader checks JPEG dimensions against the PDF. It declines compression
-it cannot measure, including JPEG 2000, JBIG2 and CCITT fax images. Some
-scanned documents use these formats.
+### Scans and compressed pages
+
+The reader can open black-and-white scans stored as CCITT Group 3,
+CCITT Group 4 or JBIG2, including scans that share a JBIG2 dictionary.
+It also reads JPEG, common JPEG 2000 images, and Brotli-compressed text,
+graphics and images. These are ways of storing content inside a PDF.
+You can open the PDF directly without converting it first.
+
+The reader checks the size and structure of the images before display.
+A page and its thumbnail use the same checked copy. For a large JPEG 2000
+image, the reader can request a smaller preview. Saving a rotation or
+annotation keeps the compressed scan in the document at its original
+resolution. If a new PDF fails these checks, the open document and its
+undo history stay in place.
+
+Some valid files can still exceed these limits.
+
+- The reader checks up to four compression steps per stream. Each
+  intermediate result counts toward the document limit.
+- JPEG 2000 images with transparency, masks, palettes, custom colour
+  profiles or multiple layers may require the desktop edition.
+- The reader declines incomplete scans, unknown filters, oversized Brotli
+  windows and Brotli-compressed internal indexes or object lists.
+- Small pictures embedded directly in page drawing instructions use a
+  narrower set of encodings. Complex inline images can prevent opening.
 
 ### If processing stops
 

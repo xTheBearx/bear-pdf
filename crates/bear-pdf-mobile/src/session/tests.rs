@@ -302,3 +302,36 @@ fn text_collection_stops_before_returning_partial_page_data() {
     assert!(bounded_letters(&source, 0, 1).is_err());
     assert_eq!(bounded_letters(&source, 0, 1024).unwrap().len(), 4);
 }
+
+fn brotli_page(complete: bool) -> Vec<u8> {
+    let mut doc = bear_pdf_core::load_mobile(&file(&["High country"])).unwrap();
+    doc.version = "2.0".into();
+    let page = doc.get_pages()[&1];
+    let id = doc.get_page_contents(page)[0];
+    let stream = doc.get_object_mut(id).unwrap().as_stream_mut().unwrap();
+    let plain = stream.get_plain_content_with_limit(4096).unwrap();
+    let mut data = super::codec_samples::compressed(&plain);
+    if !complete {
+        data.pop();
+    }
+    stream.set_plain_content(data);
+    stream.dict.set("Filter", "BrotliDecode");
+    write(doc)
+}
+
+#[test]
+fn brotli_page_is_searchable_and_an_interrupted_import_keeps_unsaved_edits() {
+    let mut session = open(&brotli_page(true));
+    let search = call(&mut session, json!({"op":"search","query":"country"}));
+    assert_eq!(search["matches"], json!([0]));
+    let before = call(&mut session, json!({"op":"rotate","turns":1}));
+    let bytes = session.bytes().unwrap().to_vec();
+    assert!(session.open(brotli_page(false), "Other.pdf").is_err());
+    assert_eq!(call(&mut session, json!({"op":"state"})), before);
+    assert_eq!(session.bytes().unwrap(), bytes);
+    assert_eq!(render(&mut session, 144).width(), 144);
+    let mut reopened = open(&bytes);
+    call(&mut reopened, json!({"op":"rotate","turns":-1}));
+    let page = call(&mut reopened, json!({"op":"text","page":0}));
+    assert_eq!(page["text"], "High country");
+}

@@ -180,3 +180,17 @@ fn packaged_reportlab_sample_passes_both_checks() {
     let document = Document::load_mem(input).unwrap();
     validate(&document).unwrap();
 }
+
+#[test]
+fn keep_brotli_out_of_eager_parser_decodes() {
+    for declaration in [
+        "<</Type/XRef/Filter/BrotliDecode>>",
+        "<</Type/ObjStm/Filter[/ASCII85Decode/BrotliDecode]>>",
+        "<</Filter[/Br#6ftliDecode]/Ty#70e/X#52ef>>",
+    ] {
+        let message = preflight(declaration.as_bytes()).unwrap_err();
+        assert!(message.contains("Brotli"));
+    }
+    preflight(b"<</Type/XRef/Filter/FlateDecode>>").unwrap();
+    preflight(b"<</Subtype/Image/Filter/BrotliDecode>>").unwrap();
+}

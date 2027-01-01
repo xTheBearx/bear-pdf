@@ -432,6 +432,14 @@ pub fn apply_watched(bytes: &Arc<Vec<u8>>, edit: &Edit, step: Step) -> Result<Ve
     }
 }
 
+/// Reuse the checked display source for mobile edits. Write changes to
+/// the original object tree so display-only image conversions stay private.
+pub fn apply_mobile(bytes: &[u8], source: &Source, edit: &Edit, step: Step) -> Result<Vec<u8>> {
+    let mut doc = crate::load_mobile(bytes)?;
+    change(&mut doc, source, edit, step)?;
+    save(doc)
+}
+
 /// A new file holding only the pages `keep`, in that order.
 pub fn extract(bytes: &[u8], keep: &[usize]) -> Result<Vec<u8>> {
     let mut doc = load(bytes)?;

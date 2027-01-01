@@ -1,6 +1,8 @@
 //! Routes commands for one open document through the shared PDF engine.
 
 mod changes;
+#[cfg(test)]
+pub(super) mod codec_samples;
 mod complexity;
 mod guard;
 mod streams;
@@ -140,7 +142,7 @@ impl File {
         let current = &self.versions.current().bytes;
         budget::reserve(current.len() * 2)?;
         let watch = |_, _| budget::checkpoint().is_ok();
-        let changed = edit::apply_watched(current, &edit, &watch);
+        let changed = edit::apply_mobile(current, &self.source, &edit, &watch);
         let bytes = changed.map_err(|e| e.to_string())?;
         budget::checkpoint()?;
         guard::check_size(bytes.len())?;

@@ -6,6 +6,7 @@
 |---|---|
 | Phone and tablet controls | `mobile/web/layout.js`, `actions.js`, `sheets.js`, `zoom.js` and `mobile.css` |
 | Mobile document bridge | `mobile/web/document.js`, `crates/bear-pdf-mobile/src/{bridge,lib,files,session}.rs` |
+| Mobile compression and scan fixtures | `crates/bear-pdf-mobile/src/session/streams/`, `session/codec_samples.rs` |
 | Mobile PDF checks and limits | `crates/bear-pdf-mobile/src/budget.rs`, `budget/memory.rs`, `session/{guard,complexity,streams}.rs`, `core/inspect.rs` |
 | Native process and deadlines | Android `PdfService.java`, `PdfWorker.java`, `Watchdog.java` and Apple `DocumentWorker.swift`, `WorkerGate.swift` |
 | Native picker and lifecycle | `mobile/android/src/main/java/org/beardesign/pdf/`, `mobile/ios/Sources/` |
@@ -166,11 +167,24 @@
 | `crates/bear-pdf-mobile/src/files.rs` | Private import, export and recovery paths supplied only by the native hosts. |
 | `crates/bear-pdf-mobile/src/lib.rs` | Serial document service shared by the Android and Apple hosts. |
 | `crates/bear-pdf-mobile/src/session/changes.rs` | Turns validated touch controls and form choices into PDF edits. |
+| `crates/bear-pdf-mobile/src/session/codec_samples.rs` | Exercise scanned pages through the same mobile commands as the native hosts. |
 | `crates/bear-pdf-mobile/src/session/complexity/tests.rs` | Checks structural limits on small PDFs and ordinary page trees. |
 | `crates/bear-pdf-mobile/src/session/complexity.rs` | Bounds mobile PDF structure before parsing and again on resolved objects. |
 | `crates/bear-pdf-mobile/src/session/guard.rs` | Preflight untrusted files before creating a renderer or changing state. |
+| `crates/bear-pdf-mobile/src/session/streams/brotli.rs` | Decode Brotli in bounded increments without external dictionaries. |
+| `crates/bear-pdf-mobile/src/session/streams/fax.rs` | Strict Group 3 and Group 4 decoding into a fixed-size one-bit surface. |
+| `crates/bear-pdf-mobile/src/session/streams/flate.rs` | Decode complete PDF zlib streams with bounded input and output steps. |
+| `crates/bear-pdf-mobile/src/session/streams/inline/tests.rs` | Exercise the same display-copy preparation used before rendering. |
+| `crates/bear-pdf-mobile/src/session/streams/inline.rs` | Inspect the same inline images the renderer encounters in each drawing |
+| `crates/bear-pdf-mobile/src/session/streams/jbig2.rs` | Decode embedded JBIG2 pages with one bounded global cache per document. |
+| `crates/bear-pdf-mobile/src/session/streams/jpx/header.rs` | Check JPEG 2000 image geometry and container framing before allocating planes. |
+| `crates/bear-pdf-mobile/src/session/streams/jpx.rs` | Limit JPEG 2000 before converting the display copy to raw samples. |
+| `crates/bear-pdf-mobile/src/session/streams/lzw.rs` | Decode complete PDF LZW streams within the mobile worker's budget. |
+| `crates/bear-pdf-mobile/src/session/streams/pipeline.rs` | Decode each stage once and charge intermediate results as well as output. |
+| `crates/bear-pdf-mobile/src/session/streams/predict.rs` | Undo row differencing in place after Flate, LZW or Brotli decompression. |
+| `crates/bear-pdf-mobile/src/session/streams/simple.rs` | Strict byte filters shared by standalone streams and inline images. |
 | `crates/bear-pdf-mobile/src/session/streams/tests.rs` | Use small ordinary streams with reduced limits to exercise both budgets. |
-| `crates/bear-pdf-mobile/src/session/streams.rs` | Meter decoded PDF streams and image surfaces before page interpretation. |
+| `crates/bear-pdf-mobile/src/session/streams.rs` | Build a bounded display copy. Keep original filters in saved revisions. |
 | `crates/bear-pdf-mobile/src/session/tests.rs` | Exercises real PDFs through the same operations used by both mobile hosts. |
 | `crates/bear-pdf-mobile/src/session/versions.rs` | Bounds undo memory and remembers each revision’s last page. |
 | `crates/bear-pdf-mobile/src/session/view.rs` | Produces page images, text, annotations and page-local form controls. |

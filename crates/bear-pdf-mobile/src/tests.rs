@@ -326,3 +326,30 @@ fn only_a_confirmed_full_page_releases_the_recovery_marker() {
     assert_eq!(host.restart()["draftBlocked"], false);
     assert_eq!(host.send(RECOVER).unwrap()["dirty"], true);
 }
+
+#[test]
+fn large_scan_recovery_renders_a_reduced_view_and_keeps_original_bytes() {
+    use base64::prelude::*;
+    let (input, compressed) = super::session::codec_samples::large_scan();
+    let mut host = Host::new();
+    fs::write(host.input(), &input).unwrap();
+    host.app.command(OPEN, &host.input()).unwrap();
+    host.send(ROTATE).unwrap();
+    assert_eq!(host.restart()["draft"], true);
+    assert_eq!(host.send(RECOVER).unwrap()["dirty"], true);
+    let frame = host
+        .send(r#"{"op":"render","page":0,"width":120}"#)
+        .unwrap();
+    let url = frame["image"].as_str().unwrap();
+    let data = url.strip_prefix("data:image/png;base64,").unwrap();
+    let png = BASE64_STANDARD.decode(data).unwrap();
+    let view = image::load_from_memory(&png).unwrap().into_rgb8();
+    assert_eq!(view.dimensions(), (120, 240));
+    assert_eq!(view.get_pixel(60, 120).0, [255, 0, 0]);
+    host.send(DISPLAYED).unwrap();
+    let copy = host.folder.join("scan.pdf");
+    host.app.command(SAVE, &copy).unwrap();
+    let saved = fs::read(copy).unwrap();
+    assert!(saved.windows(compressed.len()).any(|b| b == compressed));
+    assert_eq!(fs::read(host.input()).unwrap(), input);
+}

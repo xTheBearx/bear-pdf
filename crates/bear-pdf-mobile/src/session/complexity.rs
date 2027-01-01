@@ -48,14 +48,46 @@ pub(super) fn validate(doc: &Document) -> Check {
 #[derive(Default)]
 struct Declaration<'a> {
     kind: &'a [u8],
+    eager: bool,
+    brotli: bool,
     count: usize,
     members: usize,
     length: Option<usize>,
 }
 
+// The parser reads structural streams before ordinary stream checks.
+// Recognize escaped spellings without allocating a second token buffer.
+fn named(mut token: &[u8], name: &[u8]) -> bool {
+    if token == name {
+        return true;
+    }
+    if !token.starts_with(b"/") || token.len() > 3 * name.len() {
+        return false;
+    }
+    for &expected in name {
+        match token {
+            [b'#', a, b, tail @ ..] => {
+                let digit = |c: &u8| (*c as char).to_digit(16);
+                let (Some(high), Some(low)) = (digit(a), digit(b)) else {
+                    return false;
+                };
+                if (high * 16 + low) as u8 != expected {
+                    return false;
+                }
+                token = tail;
+            }
+            [c, tail @ ..] if *c == expected => token = tail,
+            _ => return false,
+        }
+    }
+    token.is_empty()
+}
+
 impl<'a> Declaration<'a> {
     fn pair(&mut self, key: &[u8], value: &'a [u8]) {
         let number = || std::str::from_utf8(value).ok()?.parse().ok();
+        self.brotli |= named(value, b"/BrotliDecode");
+        self.eager |= named(value, b"/ObjStm") || named(value, b"/XRef");
         match key {
             b"/Type" => self.kind = value,
             b"/Count" => self.count = number().unwrap_or(0),
@@ -88,6 +120,11 @@ impl<'a> Counts<'a> {
             b"]" | b">>" => {
                 let item = self.stack.pop().ok_or(SYNTAX)?;
                 self.declaration(&item, limits)?;
+                if token == b"]"
+                    && let Some(parent) = self.stack.last_mut()
+                {
+                    parent.brotli |= item.brotli;
+                }
                 self.length = item.length;
             }
             b"obj" => self.objects += 1,
@@ -105,6 +142,9 @@ impl<'a> Counts<'a> {
     }
 
     fn declaration(&mut self, item: &Declaration<'_>, limits: Limits) -> Check {
+        if item.eager && item.brotli {
+            return Err("Mobile cannot read Brotli-compressed PDF indexes or object lists.".into());
+        }
         match item.kind {
             b"/Page" => self.pages += 1,
             b"/Pages" if item.count > limits.pages => return Err(PAGES.into()),

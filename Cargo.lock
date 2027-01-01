@@ -623,10 +623,18 @@ version = "0.1.4"
 dependencies = [
  "base64",
  "bear-pdf-core",
+ "brotli",
+ "brotli-decompressor",
+ "flate2",
+ "hayro-ccitt",
+ "hayro-jbig2",
+ "hayro-jpeg2000",
+ "hayro-syntax",
  "image",
  "jni",
  "lopdf",
  "serde_json",
+ "weezl 0.2.1",
 ]
 
 [[package]]

@@ -67,11 +67,11 @@ Keep the following order for imports and recovery.
 1. Check input size and visible PDF structure. Use strict `load_mobile`
    with a 16 MiB decoder ceiling for eager object and cross-reference
    streams. Recheck the resolved graph and page tree before rendering.
-2. Meter ordinary streams with bounded decoding. Charge intermediate
-   ASCII wrappers separately. Charge the larger of the final size and
-   the estimated RGBA surface. JPEG dimensions must match the header.
-   The 64 MiB total is a preflight estimate for loaded stream objects.
-   It cannot account for every internal allocation or repeated decode.
+2. Build a checked display copy through `session/streams.rs`. Decode
+   ordinary filters and supported scans into it before creating a Hayro
+   source. Keep JPEG compressed after validating the dimensions. Pages,
+   thumbnails, text and search all use this source. See the
+   [decoder limits](#mobile-decoder-limits) below.
 3. Check geometry and inspect annotations, forms, glyphs and sample
    renders. Keep at most 8 MiB of glyph records and strings per page.
    Revalidate edited bytes before replacing a revision. Requests and
@@ -81,6 +81,43 @@ Keep the following order for imports and recovery.
    removing that draft. A thumbnail cannot confirm recovery. A blocked
    draft can be exported byte for byte through the picker. Its save
    acknowledgement never deletes the draft.
+
+### Mobile decoder limits
+
+Keep the original bytes for signature checks, history and export. Use
+`edit::apply_mobile` to pair the current display source with the original
+object tree. Rebuild a checked source on edits, undo, redo and recovery.
+Never fall back to displaying the input if preparation fails. The
+serialization buffer is capped at 96 MiB. Its contents are transient.
+
+For ordinary streams allow at most four filters in decoding order.
+Pair each with its own parameters. Permit an image codec only at the end
+of an image stream. Cap each output at 16 MiB. Count intermediate bytes
+and the larger of the final payload and original RGBA surface against
+64 MiB per document. Count removed PNG row selectors too. This estimate
+does not cover all parser or renderer allocations. Keep worker memory
+checks and both deadlines active.
+
+| Decoder | Additional checks |
+|---|---|
+| CCITT Group 3 and 4 | Strict row decoding into a fixed one-bit buffer. Check width, rows, alignment, polarity and the final row count. No damaged-row recovery. |
+| JBIG2 | Strict embedded pages with a 16 MiB decoder limit. Cache up to eight global dictionaries at 4 MiB each. Count shared segments once. Allow 4,096 segments per stream, 16,384 per document and 65,536 symbols and patterns combined. |
+| JPEG 2000 | Check boxed and raw codestream headers, dimensions, tile geometry, part ordering and component layout. Allow 1,024 tiles, 4,096 parts and one, three or four unsigned planes of uniform 1–16 bit precision. Request a 2,048-pixel target on the long edge. Check actual dimensions and scratch headroom before decoding to 8-bit display samples. |
+| ASCIIHex, ASCII85, RunLength, Flate and LZW | Require complete streams and valid end markers or checksums. Support both LZW code-width conventions. Flate and LZW can use TIFF or PNG predictors. |
+| Brotli | Bound streaming input and output steps to 32 KiB. Limit standard and extended headers to a 16 MiB history window. Check working memory separately. Allow TIFF and PNG predictors. Decline custom dictionaries and Brotli on eager object and cross-reference streams. |
+
+Check inline images in page programs, including joined content streams,
+forms, patterns and Type 3 glyphs. Accept packed masks and direct device
+colours with unfiltered data or a single simple filter (ASCIIHex, ASCII85,
+RunLength or Flate). Reject inline predictors, arrays and codecs that
+would require replacing the drawing instructions to reuse checked data.
+Treat unknown compression, external file streams and encrypted PDFs as
+unsupported. All decoding stays local.
+
+The small fixtures in `session/codec_samples.rs` exercise page and
+thumbnail pixel colours, history, original compressed bytes and exported
+copies. Use reduced test budgets for boundary cases. Run the focused
+suite with `cargo test --locked -p bear-pdf-mobile --lib`.
 
 ### Mobile checks
 

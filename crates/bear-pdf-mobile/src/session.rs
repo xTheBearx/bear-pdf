@@ -1,7 +1,9 @@
 //! Routes commands for one open document through the shared PDF engine.
 
 mod changes;
+mod complexity;
 mod guard;
+mod streams;
 #[cfg(test)]
 mod tests;
 mod versions;
@@ -9,6 +11,7 @@ mod view;
 
 use std::sync::Arc;
 
+use crate::budget;
 use bear_pdf_core::{edit, history::Bytes, render::Source};
 use serde_json::{Value, json};
 use versions::Versions;
@@ -32,15 +35,16 @@ struct File {
 impl Session {
     pub(super) fn open(&mut self, bytes: Vec<u8>, name: &str) -> Reply {
         // Keep the old document intact through every fallible step.
-        let read_only = guard::check(&bytes)?;
         let bytes = Arc::new(bytes);
+        let (source, read_only) = guard::check(&bytes)?;
         let file = File {
             name: name.to_owned(),
             read_only,
-            source: source(&bytes)?,
+            source,
             versions: Versions::new(bytes),
         };
         let state = file.state();
+        budget::checkpoint()?;
         self.file = Some(file);
         Ok(state)
     }
@@ -59,22 +63,31 @@ impl Session {
     pub(super) fn request(&mut self, req: &Value) -> Reply {
         let file = self.file.as_mut().ok_or("Open a PDF first.")?;
         let op = req["op"].as_str().ok_or("Choose a command.")?;
-        match op {
+        let reply = match op {
             "state" => Ok(file.state()),
             "render" => file.render(req),
             "text" => file.text(req),
             "search" => file.search(req),
             "forms" => file.forms(),
             "notes" => file.notes(),
-            _ => file.update(op, req),
+            _ => return file.update(op, req),
+        }?;
+        if op != "state" {
+            budget::checkpoint()?;
         }
+        Ok(reply)
     }
 }
 
 fn source(bytes: &Bytes) -> Result<Source, String> {
+    budget::reserve(bytes.len())?;
     let source = Source::new(bytes.clone()).map_err(|e| e.to_string())?;
     if source.page_count() == 0 {
         return Err("There are no pages in this PDF.".into());
+    }
+    budget::checkpoint()?;
+    if source.page_count() > complexity::MAX_PAGES {
+        return Err("There are too many pages for mobile.".into());
     }
     if !source.geometries().iter().all(view::supported) {
         return Err("A page in this file has an unsupported size.".into());
@@ -125,13 +138,18 @@ impl File {
         }
         let (edit, page) = self.edit(op, req)?;
         let current = &self.versions.current().bytes;
-        let bytes = edit::apply(current, &edit).map_err(|e| e.to_string())?;
+        budget::reserve(current.len() * 2)?;
+        let watch = |_, _| budget::checkpoint().is_ok();
+        let changed = edit::apply_watched(current, &edit, &watch);
+        let bytes = changed.map_err(|e| e.to_string())?;
+        budget::checkpoint()?;
         guard::check_size(bytes.len())?;
         let bytes = Arc::new(bytes);
-        let next = source(&bytes)?;
+        let next = guard::validated_source(&bytes)?;
         if page >= next.page_count() {
             return Err("The changed page could not be read.".into());
         }
+        budget::checkpoint()?;
         self.versions.push(bytes, page);
         self.source = next;
         Ok(())

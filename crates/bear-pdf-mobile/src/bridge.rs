@@ -42,7 +42,7 @@ use jni::{
 
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_beardesign_pdf_MainActivity_dispatch<'a>(
+pub extern "system" fn Java_org_beardesign_pdf_PdfService_dispatch<'a>(
     mut env: EnvUnowned<'a>,
     _class: JClass<'a>,
     request: JString<'a>,

@@ -19,6 +19,7 @@ public final class TransfersTest {
         check(!Transfers.allowed("open", false));
         check(Transfers.allowed("open", true));
         check(Transfers.allowed("save", true));
+        check(Transfers.allowed("displayed", true));
         check(!Transfers.allowed("saved", true));
         check(!Transfers.allowed("recovered", true));
         check(!Transfers.allowed("", true));

@@ -6,6 +6,8 @@
 |---|---|
 | Phone and tablet controls | `mobile/web/layout.js`, `actions.js`, `sheets.js`, `zoom.js` and `mobile.css` |
 | Mobile document bridge | `mobile/web/document.js`, `crates/bear-pdf-mobile/src/{bridge,lib,files,session}.rs` |
+| Mobile PDF checks and limits | `crates/bear-pdf-mobile/src/budget.rs`, `budget/memory.rs`, `session/{guard,complexity,streams}.rs`, `core/inspect.rs` |
+| Native process and deadlines | Android `PdfService.java`, `PdfWorker.java`, `Watchdog.java` and Apple `DocumentWorker.swift`, `WorkerGate.swift` |
 | Native picker and lifecycle | `mobile/android/src/main/java/org/beardesign/pdf/`, `mobile/ios/Sources/` |
 | Mobile and desktop visual regression | `mobile/tests/`, `integration/desktop_appearance.py`, `integration/desktop/paint.rs` |
 | Add a way of changing a file | `core/edit.rs` `Edit`, then `apply`; a test in `core/tests/` |
@@ -114,7 +116,7 @@
 | `crates/bear-pdf-core/src/geometry.rs` | Where things are on a page: view coordinates and their link to the file's own coordinates. |
 | `crates/bear-pdf-core/src/history.rs` | Holds the versions of an open file for undo, redo and knowing what is unsaved. |
 | `crates/bear-pdf-core/src/images.rs` | Turns pictures into PDF image objects. |
-| `crates/bear-pdf-core/src/inspect.rs` | Does with a file everything that showing it would do, so that a throwaway process can find |
+| `crates/bear-pdf-core/src/inspect.rs` | Exercises PDF features used by each reader before a document opens. |
 | `crates/bear-pdf-core/src/lettering.rs` | Words as they go into a drawing. Western European text uses the standard Helvetica, which |
 | `crates/bear-pdf-core/src/lib.rs` | The rules of Bear PDF: reading, drawing and changing PDF files without a window. |
 | `crates/bear-pdf-core/src/links.rs` | The links on a page: to a web address, or to another page of the same file. Every other |
@@ -159,10 +161,16 @@
 | `crates/bear-pdf-keys/src/token.rs` | Smart cards and tokens, through their PKCS #11 drivers: a library the card's maker or |
 | `crates/bear-pdf-keys/tests/signing.rs` | Signing with a made identity and with SSH keys, checked as the window would check it. |
 | `crates/bear-pdf-mobile/src/bridge.rs` | Native picker and integration test entry points. |
+| `crates/bear-pdf-mobile/src/budget/memory.rs` | Count live allocations across all Rust threads, including short peaks. |
+| `crates/bear-pdf-mobile/src/budget.rs` | One deadline and a live Rust allocation budget for the serial PDF worker. |
 | `crates/bear-pdf-mobile/src/files.rs` | Private import, export and recovery paths supplied only by the native hosts. |
 | `crates/bear-pdf-mobile/src/lib.rs` | Serial document service shared by the Android and Apple hosts. |
 | `crates/bear-pdf-mobile/src/session/changes.rs` | Turns validated touch controls and form choices into PDF edits. |
-| `crates/bear-pdf-mobile/src/session/guard.rs` | Checks incoming PDF files and identifies signed documents. |
+| `crates/bear-pdf-mobile/src/session/complexity/tests.rs` | Checks structural limits on small PDFs and ordinary page trees. |
+| `crates/bear-pdf-mobile/src/session/complexity.rs` | Bounds mobile PDF structure before parsing and again on resolved objects. |
+| `crates/bear-pdf-mobile/src/session/guard.rs` | Preflight untrusted files before creating a renderer or changing state. |
+| `crates/bear-pdf-mobile/src/session/streams/tests.rs` | Use small ordinary streams with reduced limits to exercise both budgets. |
+| `crates/bear-pdf-mobile/src/session/streams.rs` | Meter decoded PDF streams and image surfaces before page interpretation. |
 | `crates/bear-pdf-mobile/src/session/tests.rs` | Exercises real PDFs through the same operations used by both mobile hosts. |
 | `crates/bear-pdf-mobile/src/session/versions.rs` | Bounds undo memory and remembers each revision’s last page. |
 | `crates/bear-pdf-mobile/src/session/view.rs` | Produces page images, text, annotations and page-local form controls. |

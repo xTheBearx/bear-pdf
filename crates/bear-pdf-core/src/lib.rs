@@ -55,4 +55,4 @@ pub type Step<'a> = &'a dyn Fn(usize, usize) -> bool;
 
 pub use error::{Error, Result};
 pub use lopdf::{Document, ObjectId};
-pub use pdf::load;
+pub use pdf::{MOBILE_STREAM_BYTES, load, load_mobile};

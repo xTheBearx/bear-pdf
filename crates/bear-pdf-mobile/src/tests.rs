@@ -265,3 +265,64 @@ fn incomplete_recovery_never_replaces_an_existing_draft() {
     assert!(!stage.exists());
     assert!(!host.draft().exists());
 }
+
+const RECOVER: &str = r#"{"op":"recover"}"#;
+const DISPLAYED: &str = r#"{"op":"displayed"}"#;
+const COPY_DRAFT: &str = r#"{"op":"save","draft":true}"#;
+
+#[test]
+fn interrupted_recovery_can_only_be_copied_or_explicitly_discarded() {
+    let mut host = Host::opened();
+    host.send(ROTATE).unwrap();
+    let path = host.folder.join("Unverified.pdf");
+    let original = fs::read(host.draft()).unwrap();
+    assert_eq!(host.restart()["draftBlocked"], false);
+    assert!(host.app.command(COPY_DRAFT, &path).is_err());
+    host.send(RECOVER).unwrap();
+    assert!(host.send(DISPLAYED).is_err());
+    host.send(r#"{"op":"render","preview":true,"page":0,"width":120}"#)
+        .unwrap();
+    assert!(host.send(DISPLAYED).is_err());
+    assert_eq!(host.restart()["draftBlocked"], true);
+    assert!(host.send(RECOVER).is_err());
+    assert!(host.send(DISPLAYED).is_err());
+    assert!(host.send(r#"{"op":"discard"}"#).is_err());
+    assert!(host.send(SAVE).is_err());
+    host.app.command(COPY_DRAFT, &path).unwrap();
+    assert_eq!(host.send(r#"{"op":"saved"}"#).unwrap()["copied"], true);
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert_eq!(fs::read(host.draft()).unwrap(), original);
+    assert_eq!(host.restart()["draftBlocked"], true);
+    host.send(r#"{"op":"discard","confirmed":true}"#).unwrap();
+    assert_eq!(host.restart()["draft"], false);
+    assert!(!host.draft().with_extension("attempt").exists());
+}
+
+#[test]
+fn a_failed_parse_does_not_loop_or_overwrite_the_draft() {
+    let mut host = Host::new();
+    fs::write(host.draft(), b"Unfinished file").unwrap();
+    assert_eq!(host.restart()["draftBlocked"], false);
+    assert!(host.send(RECOVER).is_err());
+    assert_eq!(host.restart()["draftBlocked"], true);
+    assert!(host.send(RECOVER).is_err());
+    assert_eq!(fs::read(host.draft()).unwrap(), b"Unfinished file");
+    assert!(host.app.command(OPEN, &host.input()).is_err());
+}
+
+#[test]
+fn only_a_confirmed_full_page_releases_the_recovery_marker() {
+    let mut host = Host::opened();
+    host.send(ROTATE).unwrap();
+    host.restart();
+    host.send(RECOVER).unwrap();
+    let frame = host
+        .send(r#"{"op":"render","page":0,"width":220}"#)
+        .unwrap();
+    assert_eq!(frame["confirmDisplay"], true);
+    assert!(host.draft().with_extension("attempt").exists());
+    host.send(DISPLAYED).unwrap();
+    assert!(host.send(DISPLAYED).is_err());
+    assert_eq!(host.restart()["draftBlocked"], false);
+    assert_eq!(host.send(RECOVER).unwrap()["dirty"], true);
+}

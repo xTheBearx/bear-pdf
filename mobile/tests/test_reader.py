@@ -203,6 +203,109 @@ class Mobile(unittest.TestCase):
         arrow = self.js("document.activeElement.dataset.open")
         self.assertEqual(arrow, "Rotate")
 
+    def test_worker_loss_clears_queue_and_ignores_stale_success(self):
+        self.app.calls.clear()
+        self.js("""() => {
+          window.realPost = BearAndroid.postMessage;
+          BearAndroid.postMessage = raw => {
+            window.sent = JSON.parse(raw);
+          };
+          perform(() => change("rotate", {turns: 1}));
+          request("render", {page: 0, width: 180}).catch(() => {});
+        }""")
+        self.app.until("window.sent && pending.size === 1")
+        self.js("""() => {
+          bearReceive(sent.id, {workerLost:true, error:"Worker stopped"});
+          BearAndroid.postMessage = realPost;
+          bearReceive(sent.id, {ok:true, pages:1, dirty:true});
+        }""")
+        self.app.wait()
+        self.assertTrue(self.js("!doc && stopped && !pending.size"))
+        self.assertEqual(self.app.calls, [])
+        self.tap("Restart reader")
+        self.assertEqual(self.app.calls, ["start"])
+        self.assertTrue(self.js("dialog.open && !doc.dirty && !geometry"))
+        self.tap("Show page")
+        self.app.ready()
+        self.assertEqual(self.app.calls, ["start", "render"])
+        self.js("bearReceive(0, {workerLost:true, error:'Idle loss'})")
+        self.assertTrue(self.js("stopped && !doc"))
+
+    def test_apple_timeout_does_not_replay_or_queue_jobs(self):
+        self.js("""() => {
+          const host = webkit.messageHandlers.bear;
+          window.realPost = host.postMessage;
+          host.postMessage = raw => {
+            const req = JSON.parse(raw);
+            bearReceive(req.id, {timeout:true, error:"Reader busy"});
+          };
+        }""")
+        self.app.calls.clear()
+        self.tap("Next page")
+        self.tap("Restart reader")
+        self.assertTrue(self.js("stopped && !busy && !pending.size"))
+        warning = self.page.locator("#interrupted")
+        self.assertIn("Reader busy", warning.inner_text())
+        self.js("() => { webkit.messageHandlers.bear.postMessage = realPost; }")
+        self.tap("Restart reader")
+        self.assertEqual(self.app.calls, ["start"])
+        self.assertEqual(self.js("doc.page"), 0)
+
+    def test_oversized_utf8_request_never_reaches_the_host(self):
+        self.app.calls.clear()
+        error = self.js("""async () => {
+          try { await request("search", {query:"é".repeat(131072)}); }
+          catch (err) { return err.message; }
+        }""")
+        self.assertIn("too large", error)
+        self.assertTrue(self.js("!pending.size"))
+        self.assertEqual(self.app.calls, [])
+
+    def stage_draft(self, contents):
+        self.app.dispatch({"op": "close", "discard": True})
+        draft = self.app.root / "recovery.pdf"
+        draft.write_bytes(contents)
+        self.addCleanup(draft.unlink, missing_ok=True)
+        marker = draft.with_suffix(".attempt")
+        self.addCleanup(marker.unlink, missing_ok=True)
+        self.app.calls.clear()
+        self.page.reload()
+        self.app.wait()
+        self.assertEqual(self.app.calls, ["start"])
+        return draft, marker
+
+    def test_apple_confirm_display_after_recovery(self):
+        draft, marker = self.stage_draft(self.original)
+        self.tap("Recover unsaved changes")
+        self.app.ready()
+        self.assertEqual(self.app.calls, [
+            "start", "recover", "render", "displayed"
+        ])
+        self.assertTrue(self.js("doc.dirty && picture.naturalWidth > 0"))
+        self.assertFalse(marker.exists())
+        self.assertTrue(draft.exists())
+
+    def test_interrupted_draft_can_be_saved_without_parsing(self):
+        data = b"Incomplete file"
+        draft, marker = self.stage_draft(data)
+        self.tap("Recover unsaved changes")
+        self.assertTrue(marker.exists())
+        self.page.reload()
+        self.app.wait()
+        recover = self.page.locator('[data-action="Recover"]')
+        self.assertFalse(recover.is_visible())
+        self.assertEqual(self.app.calls, ["start", "recover", "start"])
+        self.tap("Save draft without opening")
+        self.assertEqual(self.app.output.read_bytes(), data)
+        self.assertEqual(self.app.calls[-1], "save")
+        self.assertEqual(draft.read_bytes(), data)
+        self.tap("Discard recovery copy…")
+        self.tap("Keep copy")
+        self.assertTrue(marker.exists())
+        self.tap("Discard recovery copy…")
+        self.tap("Delete recovery copy")
+        self.assertFalse(draft.exists())
+        self.assertFalse(marker.exists())
 
 if __name__ == "__main__":
     unittest.main()

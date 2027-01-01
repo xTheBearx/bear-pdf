@@ -1,6 +1,4 @@
-//! Does with a file everything that showing it would do, so that a throwaway process can find
-//! out whether that is safe. A file built to exhaust memory, hang or break a reader does it
-//! there, under that process's limits, and never reaches the window.
+//! Exercises PDF features used by each reader before a document opens.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -90,3 +88,30 @@ pub fn inspect(bytes: Vec<u8>, password: Option<&str>) -> Result<()> {
     pages(&source);
     Ok(())
 }
+
+/// Mobile uses only these page features. Its caller has already validated
+/// stream sizes, geometry and structure with the stricter mobile policy.
+pub fn mobile(
+    doc: &Document,
+    source: &Source,
+    checkpoint: impl Fn() -> std::result::Result<(), String>,
+) -> std::result::Result<(), String> {
+    let start = Instant::now();
+    for (page, geometry) in source.geometries().into_iter().enumerate() {
+        checkpoint()?;
+        drop(annotate::list(doc, geometry, page));
+        drop(forms::list(doc, geometry, page));
+        checkpoint()?;
+        let glyphs = text::bounded_letters(source, page, MOBILE_TEXT_BYTES);
+        drop(glyphs.map_err(|e| e.to_string())?);
+        checkpoint()?;
+        if start.elapsed() <= DRAWING {
+            let scale = SMALL.min(256.0 / geometry.width.max(geometry.height));
+            drop(source.render(page, scale).map_err(|e| e.to_string())?);
+        }
+    }
+    checkpoint()
+}
+
+/// Maximum storage for glyph records and their text per mobile page.
+pub const MOBILE_TEXT_BYTES: usize = 8 << 20;

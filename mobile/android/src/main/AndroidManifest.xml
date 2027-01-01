@@ -9,6 +9,10 @@
         android:supportsRtl="true"
         android:theme="@style/Bear"
         android:usesCleartextTraffic="false">
+        <service
+            android:name=".PdfService"
+            android:exported="false"
+            android:process=":pdf" />
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|fontScale|density|uiMode|layoutDirection|locale"

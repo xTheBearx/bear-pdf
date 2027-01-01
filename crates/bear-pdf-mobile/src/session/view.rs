@@ -3,11 +3,13 @@
 use base64::prelude::*;
 use bear_pdf_core::forms::{self, Field, Kind};
 use bear_pdf_core::geometry::PageGeometry;
-use bear_pdf_core::{Document, annotate, load, text};
+use bear_pdf_core::render::Image;
+use bear_pdf_core::{Document, annotate, inspect, load_mobile, text};
 use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
 use serde_json::{Value, json};
 
 use super::{File, Reply};
+use crate::budget;
 
 // Bound decoded buffers as well as the data sent to the native WebView.
 const MAX_SIDE: f32 = 2048.0;
@@ -38,37 +40,33 @@ impl File {
             .ok_or("Choose a positive image width.")?;
         let g = self.geometry(page)?;
         let factor = scale(g, width.clamp(1.0, f64::from(MAX_SIDE)) as f32);
+        // Leave room for tile storage, RGBA, PNG, base64 and the reply.
+        let pixels = (g.width * factor).ceil() * (g.height * factor).ceil();
+        budget::reserve(pixels as usize * 32)?;
         let image = self
             .source
             .render(page, factor)
             .map_err(|e| e.to_string())?;
-        if image.width == 0 || image.height == 0 {
-            return Err("This page is too narrow to display.".into());
-        }
-        let mut png = Vec::new();
-        PngEncoder::new(&mut png)
-            .write_image(
-                &image.rgba,
-                image.width as u32,
-                image.height as u32,
-                ExtendedColorType::Rgba8,
-            )
-            .map_err(|e| e.to_string())?;
-        let mut url = String::from("data:image/png;base64,");
-        BASE64_STANDARD.encode_string(&png, &mut url);
-        Ok(json!({"image": url, "width": g.width, "height": g.height}))
+        budget::checkpoint()?;
+        encoded_page(image, g)
     }
 
     fn lines(&self, page: usize) -> Result<Vec<text::Line>, String> {
-        text::letters(&self.source, page)
-            .map(text::lines)
-            .map_err(|e| e.to_string())
+        let limit = inspect::MOBILE_TEXT_BYTES;
+        budget::reserve(limit)?;
+        let glyphs = text::bounded_letters(&self.source, page, limit);
+        let letters = glyphs.map_err(|e| e.to_string())?;
+        budget::checkpoint()?;
+        let lines = text::lines(letters);
+        budget::checkpoint()?;
+        Ok(lines)
     }
 
     pub(super) fn text(&self, req: &Value) -> Reply {
         let page = self.page_index(req, "page")?;
         let mut words = String::new();
         for line in self.lines(page)? {
+            budget::checkpoint()?;
             if !words.is_empty() {
                 words.push('\n');
             }
@@ -92,11 +90,16 @@ impl File {
                 matches.push(page);
             }
         }
+        budget::checkpoint()?;
         Ok(json!({"matches": matches}))
     }
 
     fn document(&self) -> Result<Document, String> {
-        load(&self.versions.current().bytes).map_err(|e| e.to_string())
+        let bytes = &self.versions.current().bytes;
+        budget::reserve(bytes.len())?;
+        let doc = load_mobile(bytes).map_err(|e| e.to_string())?;
+        budget::checkpoint()?;
+        Ok(doc)
     }
 
     pub(super) fn notes(&self) -> Reply {
@@ -106,6 +109,7 @@ impl File {
         let mut notes = Vec::new();
         let mut size = 0;
         for note in list {
+            budget::checkpoint()?;
             size += note.text.len() + note.kind.len();
             if size > MAX_TEXT || notes.len() >= 2048 {
                 return Err("Too many notes to list here.".into());
@@ -124,6 +128,7 @@ impl File {
         let mut fields = Vec::new();
         let mut size = 0;
         for field in self.fields()? {
+            budget::checkpoint()?;
             size += field.name.len() + field.value.len();
             if let Kind::Choice(labels) = &field.kind {
                 size += labels.iter().map(|s| s.len() + 16).sum::<usize>();
@@ -161,4 +166,26 @@ fn describe(field: &Field) -> Value {
         "choices": choices,
         "selected": field.selected,
     })
+}
+
+fn encoded_page(image: Image, g: PageGeometry) -> Reply {
+    if image.width == 0 || image.height == 0 {
+        return Err("This page is too narrow to display.".into());
+    }
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png)
+        .write_image(
+            &image.rgba,
+            image.width as u32,
+            image.height as u32,
+            ExtendedColorType::Rgba8,
+        )
+        .map_err(|e| e.to_string())?;
+    budget::reserve(png.len().saturating_mul(5))?;
+    let mut url = String::from("data:image/png;base64,");
+    BASE64_STANDARD.encode_string(&png, &mut url);
+    budget::checkpoint()?;
+    let mut result = json!({"width": g.width, "height": g.height});
+    result["image"] = Value::String(url);
+    Ok(result)
 }

@@ -143,8 +143,11 @@ function fileMenu() {
 function help() {
   const version = getComputedStyle(root).getPropertyValue("--version");
   paragraph("Bear PDF " + version + " · GPL-3.0-only");
-  paragraph("Open one unprotected PDF up to 32 MiB. Signed files open " +
-    "read-only. Use More → Save a copy to export your changes.");
+  paragraph("Open one unprotected PDF up to 32 MiB and 500 pages. " +
+    "Signed files open read-only. Use More → Save a copy to export.");
+  paragraph("The reader may stop if a PDF takes too long or needs too " +
+    "much memory. If recovery stops, you can save the unchanged draft " +
+    "without opening it. Treat that copy as untrusted.");
   paragraph("Read shows page text, notes and search. In Edit choose a tool " +
     "and tap the page. Tap opposite corners for a shape or highlight. " +
     "Choose Pan to stop marking. Pinch or use Zoom. Pages moves the " +

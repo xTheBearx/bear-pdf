@@ -37,6 +37,7 @@ final class ReaderViewController: UIViewController, WKNavigationDelegate {
     )
     private var web: WKWebView?
     private var keyboardHeight: CGFloat?
+    private var loadingReader = false
     private lazy var bridge = DocumentBridge(host: self)
 
     override func viewDidLoad() {
@@ -77,14 +78,20 @@ final class ReaderViewController: UIViewController, WKNavigationDelegate {
             forIdentifier: "Offline", encodedContentRuleList: rules
         ) { [weak self] list, _ in
             guard let self, let web = self.web else { return }
-            guard let list, let index = self.index else {
+            guard let list, self.index != nil else {
                 self.showLoadError()
                 return
             }
             web.configuration.userContentController.add(list)
-            let assets = index.deletingLastPathComponent()
-            web.loadFileURL(index, allowingReadAccessTo: assets)
+            self.loadIndex()
         }
+    }
+
+    private func loadIndex() {
+        guard let index, let web else { return }
+        loadingReader = true
+        let assets = index.deletingLastPathComponent()
+        web.loadFileURL(index, allowingReadAccessTo: assets)
     }
 
     private func showLoadError() {
@@ -110,11 +117,12 @@ final class ReaderViewController: UIViewController, WKNavigationDelegate {
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
         let file = action.request.url?.standardizedFileURL
-        guard let index, action.targetFrame?.isMainFrame == true,
+        guard loadingReader, let index, action.targetFrame?.isMainFrame == true,
               file == index.standardizedFileURL else {
             decisionHandler(.cancel)
             return
         }
+        loadingReader = false
         decisionHandler(.allow)
     }
 
@@ -143,7 +151,7 @@ final class ReaderViewController: UIViewController, WKNavigationDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // The render process may be reclaimed while switching apps.
-        bridge.whenIdle { [weak webView] in webView?.reload() }
+        bridge.whenIdle { [weak self] in self?.loadIndex() }
     }
 
     @objc private func textSizeChanged(_ note: Notification) {

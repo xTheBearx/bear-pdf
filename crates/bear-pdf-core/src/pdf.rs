@@ -10,7 +10,26 @@ const INHERITED: [&[u8]; 4] = [b"Resources", b"MediaBox", b"CropBox", b"Rotate"]
 const MAX_DEPTH: usize = 64;
 
 pub fn load(bytes: &[u8]) -> Result<Document> {
-    let doc = Document::load_mem(bytes).map_err(|e| Error::Unreadable(e.to_string()))?;
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    return load_mobile(bytes);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    unprotected(Document::load_mem(bytes))
+}
+
+/// Keep the bound in force on every reload, including the edit pipeline.
+pub const MOBILE_STREAM_BYTES: usize = 16 << 20;
+
+pub fn load_mobile(bytes: &[u8]) -> Result<Document> {
+    let options = lopdf::LoadOptions {
+        strict: true,
+        max_decompressed_size: Some(MOBILE_STREAM_BYTES),
+        ..Default::default()
+    };
+    unprotected(Document::load_mem_with_options(bytes, options))
+}
+
+fn unprotected(result: lopdf::Result<Document>) -> Result<Document> {
+    let doc = result.map_err(|e| Error::Unreadable(e.to_string()))?;
     if doc.is_encrypted() || doc.was_encrypted() {
         return Err(Error::Encrypted);
     }

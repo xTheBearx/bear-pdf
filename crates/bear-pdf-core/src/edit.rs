@@ -112,6 +112,11 @@ pub enum Edit {
         id: ObjectId,
         value: String,
     },
+    /// The zero-based PDF option index distinguishes identical labels.
+    SelectChoice {
+        id: ObjectId,
+        index: i64,
+    },
     AddField {
         page: usize,
         area: Rect,
@@ -278,6 +283,18 @@ fn change_mark(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
     }
 }
 
+fn change_form(doc: &mut Document, source: &Source, edit: &Edit) -> Result<()> {
+    match edit {
+        Edit::FillField { id, value } => forms::set(doc, *id, value),
+        Edit::SelectChoice { id, index } => forms::select(doc, *id, *index),
+        Edit::AddField { page, area, field } => {
+            fields::add(doc, source.geometry(*page)?, *page, *area, field)
+        }
+        Edit::RemoveField { id } => fields::remove(doc, *id),
+        _ => Err(Error::Refused("This is not a form edit.")),
+    }
+}
+
 fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Result<()> {
     match edit {
         Edit::Annotate { page, annotation } => {
@@ -312,11 +329,10 @@ fn change(doc: &mut Document, source: &Source, edit: &Edit, step: Step) -> Resul
             standard_font,
         } => textedit::replace(doc, source, *page, *glyph, text, *standard_font),
         Edit::Redact { areas } => redact::redact(doc, source, areas),
-        Edit::FillField { id, value } => forms::set(doc, *id, value),
-        Edit::AddField { page, area, field } => {
-            fields::add(doc, source.geometry(*page)?, *page, *area, field)
-        }
-        Edit::RemoveField { id } => fields::remove(doc, *id),
+        Edit::FillField { .. }
+        | Edit::SelectChoice { .. }
+        | Edit::AddField { .. }
+        | Edit::RemoveField { .. } => change_form(doc, source, edit),
         Edit::Recognise => ocr::recognise(doc, source, step),
         Edit::RemoveDetails => details::remove(doc),
         Edit::AddBookmark { .. }

@@ -10,7 +10,6 @@ use bear_pdf_core::stamping::{Form, Numbering, Place, Watermark};
 use egui::{ColorImage, DragValue, RichText, Slider, TextEdit, TextureHandle, Ui, vec2};
 
 use crate::app::App;
-use crate::dialogs::Dialog;
 use crate::sheets::Sheet;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -314,7 +313,7 @@ impl App {
         let chosen = self.target_pages();
         if let Some(tab) = self.tab() {
             let form = MarkForm::new(what, tab.info.pages.len(), tab.page, chosen);
-            self.dialog = Some(Dialog::Form(Sheet::Mark(Box::new(form))));
+            self.document_sheet(Sheet::Mark(Box::new(form)));
         }
     }
 }

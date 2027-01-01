@@ -7,6 +7,14 @@ use bear_pdf_core::history::{Bytes, History};
 use bear_pdf_core::protect::Protection;
 
 use crate::doc::DocInfo;
+use crate::pending::{AfterEdit, Saving};
+
+/// Identifies one reading of one tab, even if the tabs move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Revision {
+    pub tab: u64,
+    pub version: u64,
+}
 
 /// How the size of the pages follows the window.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -29,6 +37,8 @@ pub struct Tab {
     pub version: u64,
     /// A change is being made in the background.
     pub busy: bool,
+    pub(crate) after_edit: Option<AfterEdit>,
+    pub(crate) saving: Option<Saving>,
     pub zoom: f32,
     pub page: usize,
     pub scroll_to: Option<usize>,
@@ -62,6 +72,8 @@ impl Tab {
             info,
             version: 0,
             busy: false,
+            after_edit: None,
+            saving: None,
             zoom: 1.0,
             page: 0,
             scroll_to: None,
@@ -73,6 +85,17 @@ impl Tab {
             may_break: false,
             scale: None,
         }
+    }
+
+    pub fn revision(&self) -> Revision {
+        Revision {
+            tab: self.id,
+            version: self.version,
+        }
+    }
+
+    pub fn working(&self) -> bool {
+        self.busy || self.saving.is_some()
     }
 
     pub fn name(&self) -> String {

@@ -29,6 +29,8 @@ A PDF viewer and editor for Linux, Windows and macOS.
 - **Whole files:** compare two versions, reduce the size, set or remove a password, and do
   these to many files at once.
 - Undo and redo, recovery of unsaved work, dark and light themes.
+  Save and Close wait for pending edits, including text in the current form field.
+  If a recovered file has no known folder, you choose where to save it.
 
 Everything runs on your computer; no file is sent anywhere. The program connects to GitHub only
 when you choose **Help → Check for updates**, and to a time server only when you sign with one
@@ -106,8 +108,9 @@ See [DEVELOPMENT.md](DEVELOPMENT.md).
 - A stamp records who says they signed; only a certificate signature can show it.
 - The scale for measuring is saved in the file, and Bear PDF reads it back; other programs
   do not. In a signed or read-only file it lasts until the file is closed.
-- Comparing finds changed words, and pages that look different. It does not say what changed
-  in a picture or drawing.
+  If you resize pages by different amounts, set the scale again.
+- Comparing finds changed words, inserted and removed pages, and visual changes in scans.
+  It compares reduced page images, so very small differences may be missed.
 - Pages are drawn by a young library; some unusual files may look different than elsewhere.
 
 ## Licences

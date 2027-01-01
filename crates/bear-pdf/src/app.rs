@@ -11,6 +11,7 @@ use crate::find::Find;
 use crate::helpview::{self, Help};
 use crate::jobs::{Done, Jobs, Pick};
 use crate::keys::Keys;
+use crate::pending::AfterEdit;
 use crate::progress::Watch;
 use crate::recent::Recent;
 use crate::redline::{BLUE, GREEN, RED, Redline, Signer};
@@ -64,6 +65,7 @@ pub struct App {
     pub typed: std::collections::HashMap<(u64, (u32, u16)), String>,
     pub(crate) next_tab: u64,
     pub quitting: bool,
+    pub(crate) quit_requested: bool,
     /// Files waiting for their password: the file and any recovered copy of it.
     pub locked: Vec<(PathBuf, Option<PathBuf>, bool)>,
     pub batch: BatchForm,
@@ -120,6 +122,7 @@ impl App {
             typed: Default::default(),
             next_tab: 1,
             quitting: false,
+            quit_requested: false,
             locked: Vec::new(),
             batch: BatchForm::default(),
             from_pictures: Vec::new(),
@@ -148,6 +151,15 @@ impl App {
     }
 
     pub fn choose_tab(&mut self, index: usize) {
+        let Some(dest) = self.tabs.get(index).map(|t| t.id) else {
+            return;
+        };
+        if index != self.active
+            && self.tab().is_some_and(|t| self.has_draft(t.id))
+            && self.defer(self.active, AfterEdit::Switch(dest))
+        {
+            return;
+        }
         self.help.shown = false;
         if index != self.active && typing::commit(self) {
             self.active = index;
@@ -158,11 +170,19 @@ impl App {
 
     /// Whether the open file can be changed now.
     pub fn can_change(&self) -> bool {
-        self.tab()
-            .is_some_and(|t| !t.busy && t.info.locked.is_none())
+        !self.quitting
+            && self
+                .tab()
+                .is_some_and(|t| !t.working() && t.info.locked.is_none())
     }
 
     pub fn apply(&mut self, edit: Edit) {
+        if !matches!(edit, Edit::FillField { .. })
+            && self.tab().is_some_and(|t| self.has_draft(t.id))
+        {
+            self.message = "Finish editing the form field first".into();
+            return;
+        }
         // Any other change may renumber the marks, so the chosen one is let go.
         if !pick::keeps_numbering(&edit) {
             self.tools.picked = None;
@@ -178,7 +198,7 @@ impl App {
         // Signing adds to a signed file; any other change spoils what was signed.
         let spoils = !matches!(edit, Edit::Sign { .. }) && !tab.info.signatures.is_empty();
         if spoils && !tab.may_break {
-            self.dialog = Some(Dialog::BreakSignature(tab.id, edit));
+            self.dialog = Some(Dialog::BreakSignature(tab.revision(), edit));
             return;
         }
         tab.busy = true;
@@ -204,8 +224,7 @@ impl App {
 
     pub fn enabled(&self, command: Command) -> bool {
         use Command as C;
-        let tab = self.tab();
-        if self.help.shown && !command.works_over_help() {
+        if self.quitting || (self.help.shown && !command.works_over_help()) {
             return false;
         }
         match command {
@@ -216,8 +235,18 @@ impl App {
             C::ToggleSide | C::TwoPages | C::Show(_) | C::Use(_) => true,
             C::Copy => self.tools.selection.is_some(),
             C::ReopenTab => !self.closed.is_empty(),
-            C::Undo => tab.is_some_and(|t| !t.busy && t.history.can_undo()),
-            C::Redo => tab.is_some_and(|t| !t.busy && t.history.can_redo()),
+            _ => self.document_enabled(command),
+        }
+    }
+
+    fn document_enabled(&self, command: Command) -> bool {
+        use Command as C;
+        let tab = self.tab();
+        match command {
+            C::Save | C::SaveAs => tab.is_some_and(|t| t.saving.is_none()),
+            C::Password => tab.is_some_and(|t| !t.working()),
+            C::Undo => tab.is_some_and(|t| !t.working() && t.history.can_undo()),
+            C::Redo => tab.is_some_and(|t| !t.working() && t.history.can_redo()),
             C::RotateLeft | C::RotateRight | C::InsertFile | C::Bookmark => self.can_change(),
             C::Recognise | C::Reduce | C::PageNumbers | C::Watermark | C::Crop | C::PageSize => {
                 self.can_change()
@@ -242,21 +271,36 @@ impl App {
         }
     }
 
+    fn wait_for_text(&mut self, command: Command) -> bool {
+        use Command as C;
+        if !command.waits_for_typing() {
+            return false;
+        }
+        if self.hold_for_typing() {
+            return true;
+        }
+        // Save and Close carry a tab ID and resume through their own paths.
+        !matches!(command, C::Save | C::SaveAs | C::CloseTab) && self.finish_field(command)
+    }
+
+    fn finish_field(&mut self, command: Command) -> bool {
+        self.tab().is_some_and(|t| self.has_draft(t.id))
+            && self.defer(self.active, AfterEdit::Run(command))
+    }
+
     pub fn run(&mut self, ctx: &egui::Context, command: Command) {
         use Command as C;
-        // The words go into the file first; the command is then asked for again.
-        if command.waits_for_typing() && self.hold_for_typing() {
+        if !self.enabled(command) || self.wait_for_text(command) {
             return;
         }
-        if !self.enabled(command) || viewing::run(self, ctx, command) {
+        if viewing::run(self, ctx, command) {
             return;
         }
         match command {
             C::Open => self.jobs.pick(Pick::Open),
-            C::Save => self.save(),
-            C::SaveAs => {
+            C::Save | C::SaveAs => {
                 if let Some(t) = self.tab() {
-                    self.jobs.pick_save(t.id, t.name());
+                    self.save_tab(t.id, command == C::SaveAs, false);
                 }
             }
             C::Extract => self.extract(),
@@ -292,7 +336,7 @@ impl App {
             return;
         };
         for index in (0..self.tabs.len()).rev() {
-            if self.tabs[index].id != keep && !self.tabs[index].history.is_unsaved() {
+            if self.tabs[index].id != keep && !self.needs_attention(&self.tabs[index]) {
                 self.close(index);
             }
         }
@@ -358,7 +402,12 @@ impl App {
                 degrees: -90,
             }),
             C::RotateRight => self.apply(Edit::Rotate { pages, degrees: 90 }),
-            C::DeletePages => self.dialog = Some(Dialog::ConfirmDelete(pages)),
+            C::DeletePages => {
+                self.dialog = Some(Dialog::ConfirmDelete(dialogs::DeletePages {
+                    target: tab.revision(),
+                    pages,
+                }))
+            }
             C::MoveEarlier | C::MoveLater => {
                 let to = if command == C::MoveEarlier {
                     page - 1
@@ -369,7 +418,10 @@ impl App {
                 tab.chosen_pages = vec![to];
                 self.apply(Edit::MovePage { from: page, to });
             }
-            C::InsertFile => self.jobs.pick(Pick::InsertFile),
+            C::InsertFile => {
+                let what = Pick::InsertFile(tab.revision(), page + 1);
+                self.jobs.pick(what);
+            }
             C::Split => self.split_dialog(),
             _ => {}
         }
@@ -390,6 +442,9 @@ impl App {
     }
 
     pub fn show(&mut self, view: View) {
+        if self.finish_field(Command::Show(view)) {
+            return;
+        }
         // Words being typed go into the file before the page changes.
         if !typing::commit(self) {
             return;
@@ -416,6 +471,9 @@ impl App {
     }
 
     fn use_tool(&mut self, tool: Tool) {
+        if self.finish_field(Command::Use(tool)) {
+            return;
+        }
         let home = View::ALL.into_iter().find(|v| v.tools().contains(&tool));
         // A tool that several views share stays in the view it was chosen in.
         if let Some(view) = home
@@ -434,6 +492,7 @@ impl App {
 
     fn step_history(&mut self, forward: bool) {
         self.tools.clear();
+        self.find.forget();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -454,22 +513,17 @@ impl App {
         self.jobs.reread(tab.id, tab.history.current().clone());
     }
 
-    fn save(&mut self) {
-        if let Some(tab) = self.tabs.get(self.active) {
-            let bytes = tab.history.current().clone();
-            self.message = "◐ Saving…".to_string();
-            self.jobs
-                .save(tab.id, tab.path.clone(), bytes, tab.password.clone());
-        }
-    }
-
     fn extract(&mut self) {
         let pages = self.target_pages();
         if let Some(tab) = self.tab() {
             let stem = tab.name().trim_end_matches(".pdf").to_string();
             let bytes = tab.history.current().clone();
-            self.jobs
-                .pick_export(bytes, pages, format!("{stem}-pages.pdf"));
+            self.jobs.pick_export(
+                bytes,
+                pages,
+                tab.password.clone(),
+                format!("{stem}-pages.pdf"),
+            );
         }
     }
 
@@ -482,7 +536,7 @@ impl App {
     }
 
     /// If words are being typed, writes them and says to ask again.
-    fn hold_for_typing(&mut self) -> bool {
+    pub(crate) fn hold_for_typing(&mut self) -> bool {
         let Some(typed) = self.tools.typing.as_ref() else {
             return false;
         };
@@ -497,11 +551,13 @@ impl App {
     }
 
     pub fn ask_close(&mut self, index: usize) {
-        if self.hold_for_typing() {
+        if (index == self.active && self.hold_for_typing()) || self.defer(index, AfterEdit::Close) {
             return;
         }
         match self.tabs.get(index) {
-            Some(t) if t.history.is_unsaved() => self.dialog = Some(Dialog::ConfirmClose(t.id)),
+            Some(t) if t.history.is_unsaved() => {
+                self.dialog = Some(Dialog::ConfirmClose(t.revision()))
+            }
             Some(_) => self.close(index),
             None => {}
         }
@@ -509,7 +565,7 @@ impl App {
 
     /// Closes a tab, giving up what was not saved.
     pub fn close(&mut self, index: usize) {
-        if index >= self.tabs.len() {
+        if self.tabs.get(index).is_none_or(Tab::working) {
             return;
         }
         let tab = self.tabs.remove(index);
@@ -519,12 +575,18 @@ impl App {
             recovery::drop_copy(&tab.path);
         }
         self.pictures.forget(tab.id);
-        self.closed.push(tab.path);
+        self.typed.retain(|&(id, _), _| id != tab.id);
+        if tab.path.is_absolute() {
+            self.closed.push(tab.path);
+        }
+        let was_active = self.active == index;
         if self.active > index || self.active >= self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
-        self.tools.clear();
-        self.find.forget();
+        if was_active {
+            self.tools.clear();
+            self.find.forget();
+        }
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
@@ -583,18 +645,7 @@ impl App {
         for path in dropped {
             self.jobs.read(path, None);
         }
-        if ctx.input(|i| i.viewport().close_requested()) && self.hold_for_typing() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            return;
-        }
-        let unsaved = self.tabs.iter().any(|t| t.history.is_unsaved());
-        if ctx.input(|i| i.viewport().close_requested()) && unsaved && !self.quitting {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.dialog = Some(Dialog::ConfirmQuit);
-        }
-        if self.quitting && !unsaved {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
+        self.handle_close(ctx);
     }
 
     /// The panels at the sides and the pages of the file.

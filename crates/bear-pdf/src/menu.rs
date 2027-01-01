@@ -164,16 +164,25 @@ fn checked(app: &App, command: Command) -> bool {
     }
 }
 
-pub fn entry(app: &mut App, ui: &mut Ui, command: Command) {
+/// Draws a menu item and closes the menu when chosen. The caller runs the command
+/// once it is safe to change the objects being drawn.
+pub fn chosen(app: &App, ui: &mut Ui, command: Command) -> bool {
     let mark = if checked(app, command) { "✓" } else { "    " };
     let mut button =
         Button::new(format!("{mark} {}", command.words())).min_size([220.0, 24.0].into());
     if let Some(keys) = command.shortcut() {
         button = button.shortcut_text(ui.ctx().format_shortcut(&keys));
     }
-    if ui.add_enabled(app.enabled(command), button).clicked() {
-        app.run(ui.ctx(), command);
+    let clicked = ui.add_enabled(app.enabled(command), button).clicked();
+    if clicked {
         ui.close();
+    }
+    clicked
+}
+
+pub fn entry(app: &mut App, ui: &mut Ui, command: Command) {
+    if chosen(app, ui, command) {
+        app.run(ui.ctx(), command);
     }
 }
 

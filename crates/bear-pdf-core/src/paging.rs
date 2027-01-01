@@ -1,7 +1,8 @@
 //! Cropping pages and putting them on paper of another size.
 
-use lopdf::{Dictionary, Document, Object, ObjectId};
+use lopdf::{Document, Object, ObjectId};
 
+use crate::editable::Fit;
 use crate::geometry::{PageGeometry, Rect};
 use crate::pdf::{array_at, inherited, page_id, resolve, set_content, settle_page};
 use crate::render::Source;
@@ -50,58 +51,18 @@ pub fn crop(doc: &mut Document, source: &Source, pages: &[usize], margins: [f32;
     Ok(())
 }
 
-/// A move from the old page to the new: a scale, then a shift.
-#[derive(Clone, Copy)]
-struct Fit {
-    scale: f32,
-    by: (f32, f32),
-}
-
-impl Fit {
-    /// Applies it to a list of numbers that run x, y, x, y.
-    fn points(self, list: &[Object]) -> Vec<Object> {
-        let shift = [self.by.0, self.by.1];
-        let one = |(i, o): (usize, &Object)| match o.as_float() {
-            Ok(v) => Object::from(v * self.scale + shift[i % 2]),
-            Err(_) => o.clone(),
-        };
-        list.iter().enumerate().map(one).collect()
-    }
-}
-
-/// The entries of a mark that hold places on the page.
-const PLACES: [&[u8]; 5] = [b"Rect", b"QuadPoints", b"Vertices", b"L", b"CL"];
-
-fn move_mark(mark: &mut Dictionary, fit: Fit) {
-    for key in PLACES {
-        if let Ok(list) = mark.get(key).and_then(Object::as_array) {
-            let moved = fit.points(list);
-            mark.set(key, moved);
-        }
-    }
-    if let Ok(strokes) = mark.get(b"InkList").and_then(Object::as_array) {
-        let moved: Vec<Object> = strokes
-            .iter()
-            .map(|s| match s.as_array() {
-                Ok(list) => Object::Array(fit.points(list)),
-                Err(_) => s.clone(),
-            })
-            .collect();
-        mark.set("InkList", moved);
-    }
-}
-
 /// Moves the markups, links and fields of a page along with its content.
 fn move_marks(doc: &mut Document, page: ObjectId, fit: Fit) -> Result<()> {
     let mut marks = array_at(doc, doc.get_dictionary(page)?, b"Annots");
     for mark in &mut marks {
         match mark {
             Object::Reference(id) => {
-                if let Ok(dict) = doc.get_dictionary_mut(*id) {
-                    move_mark(dict, fit);
+                if let Ok(mut dict) = doc.get_dictionary(*id).cloned() {
+                    fit.move_mark(doc, &mut dict);
+                    doc.set_object(*id, dict);
                 }
             }
-            Object::Dictionary(dict) => move_mark(dict, fit),
+            Object::Dictionary(dict) => fit.move_mark(doc, dict),
             _ => {}
         }
     }
@@ -111,8 +72,49 @@ fn move_marks(doc: &mut Document, page: ObjectId, fit: Fit) -> Result<()> {
     Ok(())
 }
 
-/// Puts each page, as large as it fits and in the middle, on paper `width` by `height`
-/// points, turned to suit the page.
+/// Fit and clip the original view, leaving anything cropped away hidden.
+fn fit_page(
+    doc: &mut Document,
+    id: ObjectId,
+    [x0, y0, x1, y1]: [f32; 4],
+    (new_w, new_h): (f32, f32),
+) -> Result<f32> {
+    let (old_w, old_h) = (x1 - x0, y1 - y0);
+    let scale = (new_w / old_w).min(new_h / old_h);
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(Error::Refused("The page cannot fit that paper size."));
+    }
+    let by = (
+        (new_w - old_w * scale) / 2.0 - x0 * scale,
+        (new_h - old_h * scale) / 2.0 - y0 * scale,
+    );
+    let mut content = format!(
+        "q {scale} 0 0 {scale} {} {} cm {x0} {y0} {old_w} {old_h} re W n\n",
+        by.0, by.1
+    )
+    .into_bytes();
+    content.extend(doc.get_page_content(id));
+    content.extend_from_slice(b"\nQ\n");
+    set_content(doc, id, content)?;
+    move_marks(doc, id, Fit { scale, by })?;
+    set_paper(doc, id, new_w, new_h)?;
+    Ok(scale)
+}
+
+fn set_paper(doc: &mut Document, id: ObjectId, w: f32, h: f32) -> Result<()> {
+    let dict = doc.get_dictionary_mut(id)?;
+    // An omitted crop would inherit the parent's old box.
+    let paper = boxed([0.0, 0.0, w, h]);
+    dict.set("MediaBox", paper.clone());
+    dict.set("CropBox", paper);
+    for key in [&b"BleedBox"[..], b"TrimBox", b"ArtBox"] {
+        dict.remove(key);
+    }
+    Ok(())
+}
+
+/// Puts each page, as large as it fits and in the middle, on paper `width`
+/// by `height` points, turned to suit the page.
 pub fn resize(
     doc: &mut Document,
     source: &Source,
@@ -120,45 +122,25 @@ pub fn resize(
     width: f32,
     height: f32,
 ) -> Result<()> {
+    if ![width, height].iter().all(|&s| s.is_finite() && s > 0.0) {
+        return Err(Error::Refused("Choose a positive paper size."));
+    }
+    let (short, long) = (width.min(height), width.max(height));
+    let mut factors = vec![1.0; source.page_count()];
     for &page in pages {
         let id = page_id(doc, page)?;
         settle_page(doc, id)?;
         let g = source.geometry(page)?;
-        let [x0, y0, x1, y1] = seen(g);
-        let (old_w, old_h) = (x1 - x0, y1 - y0);
-        let (short, long) = (width.min(height), width.max(height));
-        // Paper lies the way the page is seen; the file's box is before the page is turned.
-        let (mut new_w, mut new_h) = if g.width > g.height {
+        // The file's box is the paper before the page is turned.
+        let turned = inherited(doc, id, b"Rotate")
+            .map(|o| resolve(doc, &o).as_i64().unwrap_or(0))
+            .is_some_and(|r| r.rem_euclid(180) == 90);
+        let (w, h) = if (g.width > g.height) != turned {
             (long, short)
         } else {
             (short, long)
         };
-        let turned = inherited(doc, id, b"Rotate")
-            .map(|o| resolve(doc, &o).as_i64().unwrap_or(0))
-            .is_some_and(|r| r.rem_euclid(180) == 90);
-        if turned {
-            std::mem::swap(&mut new_w, &mut new_h);
-        }
-        let scale = (new_w / old_w).min(new_h / old_h);
-        let by = (
-            (new_w - old_w * scale) / 2.0 - x0 * scale,
-            (new_h - old_h * scale) / 2.0 - y0 * scale,
-        );
-        // Clipped to what was seen, so that nothing cropped away comes back into view.
-        let mut content = format!(
-            "q {scale} 0 0 {scale} {} {} cm {x0} {y0} {old_w} {old_h} re W n\n",
-            by.0, by.1
-        )
-        .into_bytes();
-        content.extend(doc.get_page_content(id));
-        content.extend_from_slice(b"\nQ\n");
-        set_content(doc, id, content)?;
-        move_marks(doc, id, Fit { scale, by })?;
-        let dict = doc.get_dictionary_mut(id)?;
-        dict.set("MediaBox", boxed([0.0, 0.0, new_w, new_h]));
-        for key in [&b"CropBox"[..], b"BleedBox", b"TrimBox", b"ArtBox"] {
-            dict.remove(key);
-        }
+        factors[page] *= fit_page(doc, id, seen(g), (w, h))?;
     }
-    Ok(())
+    crate::scale::resized(doc, &factors)
 }

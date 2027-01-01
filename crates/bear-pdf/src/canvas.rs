@@ -246,7 +246,7 @@ fn click(app: &mut App, page: usize, at: Point) {
             if let Some(tab) = app.tabs.get(app.active) {
                 let bytes = tab.history.current().clone();
                 app.jobs
-                    .find_run(tab.id, bytes, tab.info.source.clone(), (page, at));
+                    .find_run(tab.revision(), bytes, tab.info.source.clone(), (page, at));
             }
         }
         _ => redline::click(app, page, at),
@@ -449,7 +449,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         tab.scroll_to.get_or_insert(tab.page);
     }
     let (scale, turn) = (tab.zoom * PIXELS_PER_POINT, tab.turn);
-    let jump = tab.scroll_to.take().map(|page| page / across);
+    let jump = tab.scroll_to.take();
     let sizes: Vec<egui::Vec2> = shown_sizes(tab).into_iter().map(|s| s * scale).collect();
     let id = tab.id;
     let row_width =
@@ -457,6 +457,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let widest = sizes.chunks(across).map(row_width).fold(0.0, f32::max);
     ScrollArea::both()
         .id_salt(("pages", id))
+        // Intermediate rows during a jump would overwrite the chosen page.
+        .animated(false)
         .auto_shrink(false)
         .show(ui, |ui| {
             let width = ui.available_width().max(widest + 2.0 * GAP);
@@ -467,9 +469,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             for (row, pages) in sizes.chunks(across).enumerate() {
                 let height = pages.iter().map(|s| s.y).fold(0.0, f32::max);
                 let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-                if jump == Some(row) {
-                    ui.scroll_to_rect(area, Some(egui::Align::TOP));
-                }
                 if area.top() <= top {
                     current = Some(row);
                 }
@@ -483,6 +482,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         scale,
                         turn,
                     };
+                    // At high zoom even one page can be wider than the viewport.
+                    if jump == Some(sheet.page) {
+                        ui.scroll_to_rect(sheet.rect, Some(egui::Align::TOP));
+                    }
                     sheets.push(sheet);
                     page_shown(app, ui, sheet);
                 }

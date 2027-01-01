@@ -30,6 +30,7 @@ impl Recent {
             .unwrap_or_default();
         let files = values
             .into_iter()
+            .filter(|(path, _, _)| path.is_absolute())
             .take(MOST)
             .map(|(path, page, pages)| Entry {
                 missing: !path.exists(),
@@ -59,7 +60,7 @@ impl Recent {
 
     /// Puts a file at the head of the list.
     pub fn add(&mut self, path: &Path, page: usize, pages: usize) {
-        if !self.on {
+        if !self.on || !path.is_absolute() {
             return;
         }
         self.files.retain(|e| e.path != path);
@@ -100,13 +101,14 @@ mod tests {
     fn the_newest_comes_first_and_the_list_stays_short() {
         let mut recent = Recent::read(true, None);
         for n in 0..12 {
-            recent.add(Path::new(&format!("/a/{n}.pdf")), n, 20);
+            recent.add(&std::env::temp_dir().join(format!("a/{n}.pdf")), n, 20);
         }
-        recent.add(Path::new("/a/5.pdf"), 7, 20);
+        let fifth = std::env::temp_dir().join("a/5.pdf");
+        recent.add(&fifth, 7, 20);
         assert_eq!(recent.files.len(), MOST);
-        assert_eq!(recent.files[0].path, Path::new("/a/5.pdf"));
+        assert_eq!(recent.files[0].path, fifth.as_path());
         let again = Recent::read(true, Some(&recent.stored()));
-        assert_eq!(again.page_of(Path::new("/a/5.pdf")), Some(7));
+        assert_eq!(again.page_of(fifth.as_path()), Some(7));
         assert!(again.files[0].missing);
     }
 

@@ -1,8 +1,10 @@
 //! Changes which pages a file has, in what order and how they are turned.
 
+use std::collections::HashSet;
+
 use lopdf::{Document, Object, ObjectId, dictionary};
 
-use crate::pdf::{page_id, settle_page};
+use crate::pdf::{array_at, page_id, settle_page};
 use crate::{Error, Result};
 
 /// Turns a page by a multiple of 90 degrees, clockwise.
@@ -86,6 +88,35 @@ pub fn move_pages(doc: &mut Document, pages: &[usize], from: usize, to: usize) -
     set_order(doc, &rest)
 }
 
+/// A widget may omit its page pointer, so use the pages' annotation lists first.
+fn prune_fields(doc: &mut Document, kept: &[ObjectId]) -> Result<()> {
+    if !doc.catalog()?.has(b"AcroForm") {
+        return Ok(());
+    }
+    let kept: HashSet<_> = kept.iter().copied().collect();
+    let mut removed_pages = HashSet::new();
+    let mut remaining = HashSet::new();
+    let mut removed = HashSet::new();
+    for page in all(doc) {
+        let annotations = if kept.contains(&page) {
+            &mut remaining
+        } else {
+            removed_pages.insert(page);
+            &mut removed
+        };
+        annotations.extend(
+            array_at(doc, doc.get_dictionary(page)?, b"Annots")
+                .iter()
+                .filter_map(|obj| obj.as_reference().ok()),
+        );
+    }
+    crate::fields::prune(doc, |id, field| {
+        let page = field.get(b"P").and_then(Object::as_reference);
+        !remaining.contains(&id)
+            && (removed.contains(&id) || page.is_ok_and(|p| removed_pages.contains(&p)))
+    })
+}
+
 /// Keeps only the pages `keep`, in the order given.
 pub fn keep(doc: &mut Document, keep: &[usize]) -> Result<()> {
     let ids = keep
@@ -99,6 +130,9 @@ pub fn keep(doc: &mut Document, keep: &[usize]) -> Result<()> {
     for &id in &ids {
         settle_page(doc, id)?;
     }
-    doc.delete_pages(&dropped);
+    if !dropped.is_empty() {
+        prune_fields(doc, &ids)?;
+        doc.delete_pages(&dropped);
+    }
     set_order(doc, &ids)
 }

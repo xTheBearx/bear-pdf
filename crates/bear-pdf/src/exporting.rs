@@ -130,7 +130,7 @@ impl App {
                 chosen_only: false,
                 chosen,
             };
-            self.dialog = Some(Dialog::Form(Sheet::Pictures(form)));
+            self.document_sheet(Sheet::Pictures(form));
         }
     }
 
@@ -162,7 +162,7 @@ impl App {
         let can_remove = self.can_change();
         if let Some(tab) = self.tab() {
             let details = tab.info.details.clone();
-            self.dialog = Some(Dialog::Form(Sheet::Details(details, can_remove)));
+            self.document_sheet(Sheet::Details(details, can_remove));
         }
     }
 }

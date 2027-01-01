@@ -9,30 +9,57 @@ use crate::app::App;
 use crate::icons;
 use crate::recovery;
 use crate::sheets::{self, Sheet};
+use crate::tab::Revision;
 use crate::update;
 use crate::widgets::{Look, bar_button, scrolled};
+
+pub struct DeletePages {
+    pub target: Revision,
+    pub pages: Vec<usize>,
+}
 
 pub enum Dialog {
     Error(String),
     About,
-    ConfirmRedact,
-    ConfirmDelete(Vec<usize>),
+    ConfirmRedact(Revision),
+    ConfirmDelete(DeletePages),
     /// A tab, by its number, with unsaved work.
-    ConfirmClose(u64),
+    ConfirmClose(Revision),
     ConfirmQuit,
     /// The font lacks these letters; the change that was asked for.
-    OtherFont(String, Edit),
+    OtherFont(Revision, String, Edit),
     /// Unsaved work from an earlier run: the file and the copy.
     Recover(Vec<(PathBuf, PathBuf)>),
     /// A change that would spoil the signatures of a tab's file.
-    BreakSignature(u64, Edit),
+    BreakSignature(Revision, Edit),
     /// A web address a link in a file leads to.
     OpenLink(String),
     /// A dialog with things to fill in.
     Form(Sheet),
+    Document(Revision, Sheet),
+}
+
+impl App {
+    /// File-specific sheets must still refer to the same revision on OK.
+    pub(crate) fn document_sheet(&mut self, sheet: Sheet) {
+        if let Some(t) = self.tab() {
+            self.dialog = Some(Dialog::Document(t.revision(), sheet));
+        }
+    }
 }
 
 impl Dialog {
+    fn target(&self) -> Option<Revision> {
+        match self {
+            Self::BreakSignature(r, _)
+            | Self::ConfirmDelete(DeletePages { target: r, .. })
+            | Self::ConfirmRedact(r)
+            | Self::OtherFont(r, ..)
+            | Self::Document(r, _) => Some(*r),
+            _ => None,
+        }
+    }
+
     pub fn recovery(left: Vec<(PathBuf, PathBuf)>) -> Option<Self> {
         (!left.is_empty()).then_some(Dialog::Recover(left))
     }
@@ -61,7 +88,7 @@ fn buttons(app: &App, ui: &mut Ui, choices: &[(Answer, &str)]) -> Option<Answer>
     answer
 }
 
-fn text_of(dialog: &Dialog) -> (&'static str, String) {
+fn text_of(app: &App, dialog: &Dialog) -> (&'static str, String) {
     match dialog {
         Dialog::Error(e) => ("That did not work", e.clone()),
         Dialog::About => (
@@ -72,25 +99,33 @@ fn text_of(dialog: &Dialog) -> (&'static str, String) {
                 env!("CARGO_PKG_VERSION")
             ),
         ),
-        Dialog::ConfirmRedact => (
+        Dialog::ConfirmRedact(_) => (
             "Redact the marked areas?",
             "What is under them is removed, and each such page becomes a picture. The \
              file's title, contents list and other pages are not searched for the same words."
                 .to_string(),
         ),
-        Dialog::ConfirmDelete(pages) => {
+        Dialog::ConfirmDelete(DeletePages { pages, .. }) => {
             let list: Vec<String> = pages.iter().map(|p| (p + 1).to_string()).collect();
             (
                 "Delete pages?",
                 format!("Pages to delete: {}.", list.join(", ")),
             )
         }
-        Dialog::ConfirmClose(_) => ("Save the changes?", "This file has unsaved changes.".into()),
+        Dialog::ConfirmClose(target) => {
+            let name = app
+                .tabs
+                .iter()
+                .find(|t| t.id == target.tab)
+                .map(|t| t.name())
+                .unwrap_or_else(|| "This file".into());
+            ("Save the changes?", format!("{name} has unsaved changes."))
+        }
         Dialog::ConfirmQuit => (
             "Quit without saving?",
             "Some files have unsaved changes.".into(),
         ),
-        Dialog::OtherFont(letters, _) => (
+        Dialog::OtherFont(_, letters, _) => (
             "The font lacks some letters",
             format!(
                 "This file's copy of the font cannot write: {letters}\nThe line can be \
@@ -108,7 +143,7 @@ fn text_of(dialog: &Dialog) -> (&'static str, String) {
                 bear_pdf_core::links::site(address)
             ),
         ),
-        Dialog::Form(sheet) => sheet.text(),
+        Dialog::Form(sheet) | Dialog::Document(_, sheet) => sheet.text(),
         Dialog::Recover(left) => {
             let names: Vec<String> = left.iter().map(|l| l.0.display().to_string()).collect();
             (
@@ -126,7 +161,7 @@ fn choices(dialog: &Dialog) -> &'static [(Answer, &'static str)] {
     use Answer::{Cancel, No, Yes};
     match dialog {
         Dialog::Error(_) | Dialog::About => &[(Cancel, "Close")],
-        Dialog::ConfirmRedact => &[(Yes, "Redact"), (Cancel, "Cancel")],
+        Dialog::ConfirmRedact(_) => &[(Yes, "Redact"), (Cancel, "Cancel")],
         Dialog::ConfirmDelete(_) => &[(Yes, "Delete"), (Cancel, "Cancel")],
         Dialog::ConfirmClose(_) => &[(Yes, "Save"), (No, "Discard"), (Cancel, "Cancel")],
         Dialog::ConfirmQuit => &[(Yes, "Save all"), (No, "Discard"), (Cancel, "Cancel")],
@@ -134,62 +169,51 @@ fn choices(dialog: &Dialog) -> &'static [(Answer, &'static str)] {
         Dialog::Recover(_) => &[(Yes, "Recover"), (No, "Discard"), (Cancel, "Later")],
         Dialog::BreakSignature(..) => &[(Yes, "Change it"), (Cancel, "Cancel")],
         Dialog::OpenLink(_) => &[(Yes, "Open"), (Cancel, "Cancel")],
-        Dialog::Form(sheet) => sheet.choices(),
+        Dialog::Form(sheet) | Dialog::Document(_, sheet) => sheet.choices(),
     }
 }
 
-fn save_tab(app: &mut App, id: u64) {
-    if let Some(t) = app.tabs.iter().find(|t| t.id == id) {
-        let bytes = t.history.current().clone();
-        app.jobs
-            .save(t.id, t.path.clone(), bytes, t.password.clone());
+fn confirm_revision(app: &mut App, target: Revision, answer: Answer) -> bool {
+    if answer != Answer::Cancel && app.at_revision(target) {
+        return true;
     }
+    if let Some(t) = app.tabs.iter_mut().find(|t| t.revision() == target) {
+        t.after_edit = None;
+    }
+    if answer != Answer::Cancel {
+        app.message = "The document changed. Choose that command again.".into();
+    }
+    false
 }
 
 fn answer(app: &mut App, ctx: &egui::Context, dialog: Dialog, answer: Answer) {
+    if let Some(target) = dialog.target()
+        && !confirm_revision(app, target, answer)
+    {
+        return;
+    }
     let yes = answer == Answer::Yes;
     match dialog {
-        Dialog::Form(sheet) => sheets::answer(app, sheet, answer),
+        Dialog::Form(sheet) | Dialog::Document(_, sheet) => sheets::answer(app, sheet, answer),
         // An update waiting to take over is not wanted any more.
         Dialog::ConfirmQuit if answer == Answer::Cancel => update::succeed(None),
         _ if answer == Answer::Cancel => {}
-        Dialog::BreakSignature(id, edit) => {
-            if let Some(tab) = app.tabs.iter_mut().find(|t| t.id == id) {
+        Dialog::BreakSignature(_, edit) => {
+            if let Some(tab) = app.tab_mut() {
                 tab.may_break = true;
                 app.apply(edit);
             }
         }
         Dialog::OpenLink(address) => ctx.open_url(egui::OpenUrl::new_tab(address)),
-        Dialog::ConfirmRedact => {
+        Dialog::ConfirmRedact(_) => {
             let areas = app.tools.redactions.clone();
             app.apply(Edit::Redact { areas });
         }
-        Dialog::ConfirmDelete(pages) => app.apply(Edit::DeletePages { pages }),
-        Dialog::ConfirmClose(id) if yes => save_tab(app, id),
-        Dialog::ConfirmClose(id) => {
-            if let Some(index) = app.tabs.iter().position(|t| t.id == id) {
-                app.close(index);
-            }
-        }
-        Dialog::ConfirmQuit => {
-            app.quitting = true;
-            if yes {
-                let ids: Vec<u64> = app
-                    .tabs
-                    .iter()
-                    .filter(|t| t.history.is_unsaved())
-                    .map(|t| t.id)
-                    .collect();
-                ids.into_iter().for_each(|id| save_tab(app, id));
-            } else {
-                app.tabs
-                    .iter()
-                    .filter(|t| t.history.is_unsaved())
-                    .for_each(|t| recovery::drop_copy(&t.path));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-        }
+        Dialog::ConfirmDelete(DeletePages { pages, .. }) => app.apply(Edit::DeletePages { pages }),
+        Dialog::ConfirmClose(target) => app.finish_close(target, yes),
+        Dialog::ConfirmQuit => app.finish_quit(ctx, yes),
         Dialog::OtherFont(
+            _,
             _,
             Edit::ReplaceText {
                 page, glyph, text, ..
@@ -295,7 +319,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(mut dialog) = app.dialog.take() else {
         return;
     };
-    let (title, text) = text_of(&dialog);
+    let (title, text) = text_of(app, &dialog);
     let (modal, closed) = popup(app, ctx, title, |app, ui| {
         if !text.is_empty() {
             // A report or a list of files can be long.
@@ -303,7 +327,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 ui.label(&text);
             });
         }
-        if let Dialog::Form(sheet) = &mut dialog {
+        if let Dialog::Form(sheet) | Dialog::Document(_, sheet) = &mut dialog {
             sheets::body(app, ui, sheet);
         }
         buttons(app, ui, choices(&dialog))
@@ -316,10 +340,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let harmless = !matches!(
         dialog,
         Dialog::ConfirmDelete(_)
-            | Dialog::ConfirmRedact
+            | Dialog::ConfirmRedact(_)
             | Dialog::BreakSignature(..)
             | Dialog::OpenLink(_)
-            | Dialog::Form(Sheet::Details(..))
+            | Dialog::Document(_, Sheet::Details(..))
     );
     if harmless && ctx.input(|i| i.key_pressed(Key::Enter)) {
         pressed = pressed.or(Some(choices(&dialog)[0].0));
@@ -329,3 +353,6 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         None => app.dialog = Some(dialog),
     }
 }
+
+#[cfg(test)]
+mod review_tests;

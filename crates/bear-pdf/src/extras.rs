@@ -14,14 +14,19 @@ use crate::jobs::Pick;
 use crate::marking::What;
 use crate::recovery;
 use crate::sheets::{self, Sheet};
+use crate::tab::Revision;
 
 impl App {
     pub(crate) fn run_extra(&mut self, command: Command) {
         match command {
             Command::Recognise => self.apply(Edit::Recognise),
-            Command::Reduce => self.dialog = Some(Dialog::Form(Sheet::Reduce)),
+            Command::Reduce => self.document_sheet(Sheet::Reduce),
             Command::Password => self.password_command(),
-            Command::Compare => self.jobs.pick(Pick::Compare),
+            Command::Compare => {
+                if let Some(tab) = self.tab() {
+                    self.jobs.pick(Pick::Compare(tab.revision()));
+                }
+            }
             Command::Batch => self.dialog = Some(Dialog::Form(Sheet::Batch)),
             _ => {}
         }
@@ -79,7 +84,7 @@ impl App {
             let why = "A signed file cannot be given a password without spoiling its signature.";
             return self.dialog = Some(Dialog::Error(why.to_string()));
         };
-        self.dialog = Some(Dialog::Form(sheet));
+        self.document_sheet(sheet);
     }
 
     /// Sets or, with `None`, removes the password of the open file.
@@ -87,6 +92,10 @@ impl App {
         let Some(tab) = self.tab_mut() else {
             return;
         };
+        if tab.working() {
+            return;
+        }
+        tab.version += 1;
         tab.password = password;
         tab.history.mark_unsaved();
         let kept = recovery::keep(&tab.path, tab.history.current(), tab.password.as_ref());
@@ -107,10 +116,10 @@ impl App {
 
     pub(crate) fn picked_extra(&mut self, what: Pick, paths: Vec<PathBuf>) {
         match what {
-            Pick::Compare => {
+            Pick::Compare(target) if self.at_revision(target) => {
                 if let (Some(other), Some(tab)) = (paths.into_iter().next(), self.tab()) {
                     let current = tab.history.current().clone();
-                    let id = tab.id;
+                    let id = tab.revision();
                     let watch = self.watch(self.jobs.ctx(), "Comparing", "step");
                     self.jobs.compare(id, other, current, watch);
                     self.message = "Ready".to_string();
@@ -136,11 +145,13 @@ impl App {
         }
     }
 
-    pub(crate) fn compared(&mut self, id: u64, result: Result<Vec<Change>, String>) {
-        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) else {
+    pub(crate) fn compared(&mut self, id: Revision, result: Result<Vec<Change>, String>) {
+        let active = self.tab().is_some_and(|t| t.id == id.tab);
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.revision() == id && !t.busy) else {
             return;
         };
         match result {
+            Ok(changes) if !active => tab.changes = Some(changes),
             Ok(changes) if changes.is_empty() => {
                 tab.changes = Some(changes);
                 self.message = "✓ No differences".to_string();

@@ -8,6 +8,20 @@ use bear_pdf_core::protect::Protection;
 
 use crate::jobs::write_safely;
 
+#[cfg(test)]
+fn folder() -> Option<PathBuf> {
+    use std::sync::LazyLock;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static ROOT: LazyLock<PathBuf> = LazyLock::new(|| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let name = format!("bear-pdf-recovery-tests-{}", now.as_nanos());
+        std::env::temp_dir().join(name)
+    });
+    Some(ROOT.clone())
+}
+
+#[cfg(not(test))]
 fn folder() -> Option<PathBuf> {
     Some(dirs::data_local_dir()?.join("bear-pdf").join("recovery"))
 }

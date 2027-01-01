@@ -10,14 +10,14 @@ use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
 use crate::annotate::{self, Annotation, Shape};
 use crate::appearance::numbers;
 use crate::geometry::{PageGeometry, Point, Rect};
+use crate::markup::SIZE_KEY;
 use crate::pdf::{array_at, page_id, resolve};
 use crate::{Error, Result};
 
 const KEY: &[u8] = b"BearShape";
 
 /// Entries that say how a mark is drawn, replaced when it is drawn again.
-const DRAWN: [&str; 16] = [
-    "RC",
+const DRAWN: [&str; 15] = [
     "DS",
     "DA",
     "AS",
@@ -345,7 +345,12 @@ pub fn change(
 ) -> Result<()> {
     rewrite(doc, page, index, |doc, target, mut old| {
         let mut drawn = annotate::dictionary_of(doc, g, target, new)?;
-        // Who made it and when stay as they were.
+        // On a shape without words, Contents and RC hold the comment.
+        if new.shape.words().is_none() {
+            drawn.remove(b"Contents");
+        } else {
+            old.remove(b"RC");
+        }
         for key in ["T", "CreationDate", "F"] {
             if old.has(key.as_bytes()) {
                 drawn.remove(key.as_bytes());
@@ -362,18 +367,72 @@ pub fn change(
     })
 }
 
-fn nudged(object: &Object, by: (f32, f32)) -> Object {
-    match object {
-        Object::Array(items) if items.iter().all(|i| i.as_float().is_ok()) => {
-            let moved: Vec<f32> = items
-                .iter()
-                .enumerate()
-                .map(|(i, v)| v.as_float().unwrap_or(0.0) + if i % 2 == 0 { by.0 } else { by.1 })
-                .collect();
-            numbers(&moved)
+/// A uniform scale followed by a translation, both in file coordinates.
+#[derive(Clone, Copy)]
+pub(crate) struct Fit {
+    pub scale: f32,
+    pub by: (f32, f32),
+}
+
+impl Fit {
+    fn points(self, doc: &Document, value: &Object) -> Object {
+        let Ok(items) = resolve(doc, value).as_array() else {
+            return value.clone();
+        };
+        let shift = [self.by.0, self.by.1];
+        let one = |(i, item): (usize, &Object)| match resolve(doc, item).as_float() {
+            Ok(v) => Object::from(v * self.scale + shift[i % 2]),
+            Err(_) => item.clone(),
+        };
+        Object::Array(items.iter().enumerate().map(one).collect())
+    }
+
+    fn length(self, doc: &Document, dict: &mut Dictionary, key: &[u8]) {
+        if self.scale != 1.0
+            && let Ok(value) = dict.get(key)
+            && let Ok(length) = resolve(doc, value).as_float()
+        {
+            dict.set(key, length * self.scale);
         }
-        Object::Array(items) => Object::Array(items.iter().map(|i| nudged(i, by)).collect()),
-        other => other.clone(),
+    }
+
+    /// Keep the editing handles and sizes in step with the visible annotation.
+    fn move_record(self, doc: &Document, mark: &mut Dictionary) {
+        if let Ok(value) = mark.get(KEY)
+            && let Ok(record) = resolve(doc, value).as_dict()
+        {
+            let mut record = record.clone();
+            if let Ok(value) = record.get(b"Points") {
+                record.set("Points", self.points(doc, value));
+            }
+            self.length(doc, &mut record, b"Size");
+            mark.set(KEY, record);
+        }
+        self.length(doc, mark, SIZE_KEY.as_bytes());
+    }
+
+    /// Copy nested entries before moving them. Other marks can share them.
+    pub(crate) fn move_mark(self, doc: &Document, mark: &mut Dictionary) {
+        for key in ["Rect", "QuadPoints", "L", "CL", "Vertices"] {
+            if let Ok(value) = mark.get(key.as_bytes()) {
+                mark.set(key, self.points(doc, value));
+            }
+        }
+        if let Ok(value) = mark.get(b"InkList")
+            && let Ok(strokes) = resolve(doc, value).as_array()
+        {
+            let moved: Vec<_> = strokes.iter().map(|s| self.points(doc, s)).collect();
+            mark.set("InkList", moved);
+        }
+        self.move_record(doc, mark);
+        if self.scale != 1.0
+            && let Ok(value) = mark.get(b"BS")
+            && let Ok(style) = resolve(doc, value).as_dict()
+        {
+            let mut style = style.clone();
+            self.length(doc, &mut style, b"W");
+            mark.set("BS", style);
+        }
     }
 }
 
@@ -389,20 +448,7 @@ pub fn shift(
     let to = g.to_file(by);
     let by = (to.0 - zero.0, to.1 - zero.1);
     rewrite(doc, page, index, |doc, _, mut dict| {
-        for key in ["Rect", "QuadPoints", "L", "CL", "Vertices", "InkList"] {
-            if let Ok(value) = dict.get(key.as_bytes()) {
-                let value = resolve(doc, value).clone();
-                dict.set(key, nudged(&value, by));
-            }
-        }
-        if let Ok(record) = dict.get(KEY) {
-            let mut record = resolve(doc, record).as_dict()?.clone();
-            if let Ok(points) = record.get(b"Points") {
-                let points = nudged(&points.clone(), by);
-                record.set("Points", points);
-            }
-            dict.set(KEY, record);
-        }
+        Fit { scale: 1.0, by }.move_mark(doc, &mut dict);
         Ok(dict)
     })
 }

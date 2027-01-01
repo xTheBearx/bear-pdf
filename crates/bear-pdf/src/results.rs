@@ -15,7 +15,6 @@ use crate::doc::DocInfo;
 use crate::find::Searched;
 use crate::jobs::{Done, Pick};
 use crate::pick;
-use crate::recovery;
 use crate::sheets;
 use crate::tab::Tab;
 use crate::tools::Chosen;
@@ -50,10 +49,12 @@ impl App {
                     && std::sync::Arc::ptr_eq(t.history.current(), &bytes)
                 {
                     t.busy = false;
+                    let success = result.is_ok();
                     match result {
                         Ok(info) => t.refresh(info),
                         Err(e) => self.dialog = Some(Dialog::Error(e)),
                     }
+                    self.edited(tab, success);
                 }
             }
             Done::Saved {
@@ -63,21 +64,20 @@ impl App {
                 result,
             } => self.saved(tab, path, bytes, result),
             Done::Picked { what, paths } => self.picked(what, paths),
-            Done::SaveAs { tab, path } => {
-                if let (Some(path), Some(t)) = (path, self.tabs.iter().find(|t| t.id == tab)) {
-                    let bytes = t.history.current().clone();
-                    self.jobs.save(tab, path, bytes, t.password.clone());
-                }
-            }
-            Done::ExportTo { bytes, pages, path } => {
-                let password = self.tab().and_then(|t| t.password.clone());
+            Done::SaveAs { tab, path } => self.save_to(tab, path),
+            Done::ExportTo {
+                bytes,
+                pages,
+                path,
+                password,
+            } => {
                 self.jobs.export(bytes, pages, path, password);
             }
             Done::Exported(result) => self.exported(result),
             Done::Printed(result) => self.report(result, "✓ Sent to the printer", "Not printed"),
             Done::Found { wanted, hits } => self.found(wanted, hits),
             Done::RunFound { tab, page, result } => match result {
-                Ok(run) if self.tab().is_some_and(|t| t.id == tab) => {
+                Ok(run) if self.at_revision(tab) => {
                     let text = run.text.clone();
                     self.tools.editing = Some(Editing { page, run, text });
                 }
@@ -111,7 +111,7 @@ impl App {
         }
     }
 
-    fn report(&mut self, result: Result<(), String>, good: &str, bad: &str) {
+    pub(crate) fn report(&mut self, result: Result<(), String>, good: &str, bad: &str) {
         match result {
             Ok(()) => self.message = good.to_string(),
             Err(e) => {
@@ -131,16 +131,41 @@ impl App {
     ) {
         match result {
             Ok((bytes, info)) => {
+                let path = if recovered || path.is_absolute() {
+                    path
+                } else {
+                    match std::path::absolute(&path) {
+                        Ok(path) => path,
+                        Err(e) => return self.dialog = Some(Dialog::Error(e.to_string())),
+                    }
+                };
                 if let Some(index) = self.tabs.iter().position(|t| t.path == path) {
                     // The file is open already. Recovered work takes the place of a tab
                     // with nothing to lose; otherwise the open tab is shown.
                     // So does a file unlocked with its password.
                     let unlocked = password.is_some() && self.tabs[index].info.locked.is_some();
-                    if !(recovered || unlocked) || self.tabs[index].history.is_unsaved() {
-                        return self.choose_tab(index);
+                    if !(recovered || unlocked)
+                        || self.needs_attention(&self.tabs[index])
+                        || self.dialog.is_some()
+                    {
+                        if self.dialog.is_none() {
+                            self.choose_tab(index);
+                        }
+                        return;
                     }
                     self.pictures.forget(self.tabs.remove(index).id);
-                    self.active = self.active.min(self.tabs.len().saturating_sub(1));
+                    if index < self.active {
+                        self.active -= 1;
+                    } else if index == self.active {
+                        self.tools.clear();
+                        self.find.forget();
+                        self.active = self.active.min(self.tabs.len().saturating_sub(1));
+                    }
+                }
+                // Save As may have reserved the destination while reading.
+                if self.in_use(&path, self.next_tab) {
+                    self.message = "Save in progress. Open the file again when it finishes.".into();
+                    return;
                 }
                 eprintln!("bear-pdf: opened {}", path.display());
                 let mut tab = Tab::new(self.next_tab, path, bytes, info);
@@ -156,7 +181,9 @@ impl App {
                 self.recent.add(&tab.path, tab.page, count);
                 self.next_tab += 1;
                 self.tabs.push(tab);
-                self.choose_tab(self.tabs.len() - 1);
+                if self.dialog.is_none() {
+                    self.choose_tab(self.tabs.len() - 1);
+                }
                 self.message = "Ready".to_string();
             }
             Err(e) => {
@@ -174,6 +201,7 @@ impl App {
         change: Edit,
         result: Result<(Vec<u8>, DocInfo), Error>,
     ) {
+        let active = self.tab().is_some_and(|t| t.id == id);
         let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) else {
             return;
         };
@@ -181,27 +209,41 @@ impl App {
             return;
         }
         tab.busy = false;
+        let success = result.is_ok();
         match result {
             Ok((bytes, info)) => {
                 tab.history.push(bytes);
                 tab.refresh(info);
-                // A mark that was moved or changed stays chosen.
-                let kept = self.tools.picked.take();
-                self.tools.clear();
-                self.tools.picked = kept.filter(|_| pick::keeps_numbering(&change));
-                self.message = "✓ Done".to_string();
+                if let Edit::FillField { id: field, value } = &change {
+                    let key = (id, *field);
+                    if self.typed.get(&key) == Some(value) {
+                        self.typed.remove(&key);
+                    }
+                }
+                if matches!(change, Edit::PageSize { .. }) {
+                    tab.scale = None;
+                }
+                if active {
+                    // A mark that was moved or changed stays chosen.
+                    let kept = self.tools.picked.take();
+                    self.tools.clear();
+                    self.tools.picked = kept.filter(|_| pick::keeps_numbering(&change));
+                    self.message = "✓ Done".to_string();
+                }
             }
             Err(Error::Letters(letters))
-                if matches!(
-                    change,
-                    Edit::ReplaceText {
-                        standard_font: false,
-                        ..
-                    }
-                ) =>
+                if active
+                    && self.dialog.is_none()
+                    && matches!(
+                        change,
+                        Edit::ReplaceText {
+                            standard_font: false,
+                            ..
+                        }
+                    ) =>
             {
                 self.message = "× Not changed".to_string();
-                self.dialog = Some(Dialog::OtherFont(letters, change));
+                self.dialog = Some(Dialog::OtherFont(tab.revision(), letters, change));
             }
             // Cancelled work shows nothing.
             Err(Error::Cancelled) => self.message = "Ready".to_string(),
@@ -210,21 +252,7 @@ impl App {
                 self.dialog = Some(Dialog::Error(e.to_string()));
             }
         }
-    }
-
-    fn saved(&mut self, id: u64, path: PathBuf, bytes: Bytes, result: Result<(), String>) {
-        if let Err(e) = result {
-            self.quitting = false;
-            return self.report(Err(e), "", "Not saved");
-        }
-        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) {
-            recovery::drop_copy(&tab.path);
-            tab.path = path;
-            tab.history.mark_saved(&bytes);
-            self.recent.add(&tab.path, tab.page, tab.info.pages.len());
-            let path = tab.path.clone();
-            self.wrote("✓ Saved", path);
-        }
+        self.edited(id, success);
     }
 
     fn picked(&mut self, what: Pick, paths: Vec<PathBuf>) {
@@ -235,7 +263,7 @@ impl App {
                 }
                 return;
             }
-            Pick::BatchFiles | Pick::Folder | Pick::Compare | Pick::Pictures => {
+            Pick::BatchFiles | Pick::Folder | Pick::Compare(_) | Pick::Pictures => {
                 return self.picked_extra(what, paths);
             }
             _ => {}
@@ -250,15 +278,18 @@ impl App {
         match what {
             Pick::Picture => self.tools.picture = Some(data),
             Pick::Signature => self.tools.signature = Some(data),
-            Pick::InsertFile => {
-                let at = self.tab().map_or(0, |t| t.page + 1);
-                self.apply(Edit::Insert { data, at });
+            Pick::InsertFile(target, at) => {
+                if self.at_revision(target) {
+                    self.apply(Edit::Insert { data, at });
+                } else {
+                    self.message = "The document changed. Choose Insert again.".into();
+                }
             }
             Pick::Certificate => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 self.tools.certificate = Some(Chosen::File(name.into_owned(), data));
             }
-            Pick::Open | Pick::Compare | Pick::BatchFiles | Pick::Folder | Pick::Pictures => {}
+            Pick::Open | Pick::Compare(_) | Pick::BatchFiles | Pick::Folder | Pick::Pictures => {}
         }
     }
 
@@ -266,8 +297,13 @@ impl App {
         let Some(t) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let (query, match_case, tab, _) = &wanted;
-        if t.id != *tab || *query != self.find.query || *match_case != self.find.match_case {
+        let (query, match_case, tab, version) = &wanted;
+        if t.id != *tab
+            || t.version != *version
+            || t.busy
+            || *query != self.find.query
+            || *match_case != self.find.match_case
+        {
             return;
         }
         self.message = match hits.len() {

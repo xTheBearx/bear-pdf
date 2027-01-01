@@ -1,7 +1,7 @@
 //! Finds the words on a page and where they are, for search, highlighting and text editing.
 
 use hayro::hayro_interpret::font::{Glyph, GlyphRun};
-use hayro::hayro_interpret::hayro_cmap::BfString;
+use hayro::hayro_interpret::hayro_cmap::{BfString, WritingMode};
 use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
     InterpreterCache, InterpreterSettings, RenderContent, SoftMask, interpret_page,
@@ -12,11 +12,63 @@ use crate::geometry::{PageGeometry, Point, Rect};
 use crate::render::Source;
 use crate::{Error, Result};
 
+/// The direction letters advance on the displayed page, to the nearest quarter turn.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    #[default]
+    Right,
+    Down,
+    Left,
+    Up,
+}
+
+impl Direction {
+    fn of(place: Affine, mode: WritingMode) -> Self {
+        let [a, b, c, d, _, _] = place.as_coeffs();
+        let (x, y) = match mode {
+            WritingMode::Horizontal => (a, b),
+            WritingMode::Vertical => (-c, -d),
+        };
+        match (x.abs() >= y.abs(), x < 0.0, y < 0.0) {
+            (true, false, _) => Self::Right,
+            (true, true, _) => Self::Left,
+            (false, _, false) => Self::Down,
+            (false, _, true) => Self::Up,
+        }
+    }
+
+    /// Use local coordinates where reading always advances to the right.
+    fn local(self, p: Point) -> Point {
+        match self {
+            Self::Right => p,
+            Self::Down => Point::new(p.y, -p.x),
+            Self::Left => Point::new(-p.x, -p.y),
+            Self::Up => Point::new(-p.y, p.x),
+        }
+    }
+
+    fn rect(self, r: Rect) -> Rect {
+        Rect::from_corners(
+            self.local(Point::new(r.x0, r.y0)),
+            self.local(Point::new(r.x1, r.y1)),
+        )
+    }
+
+    fn inverse(self) -> Self {
+        match self {
+            Self::Down => Self::Up,
+            Self::Up => Self::Down,
+            other => other,
+        }
+    }
+}
+
 /// One drawn letter.
 #[derive(Debug, Clone)]
 pub struct Letter {
     pub text: String,
     pub rect: Rect,
+    pub direction: Direction,
     /// Its place in drawing order; `None` for a space that is only a gap in the file.
     pub glyph: Option<usize>,
 }
@@ -28,6 +80,13 @@ pub struct Line {
 }
 
 impl Line {
+    fn direction(&self) -> Direction {
+        self.letters
+            .first()
+            .map(|l| l.direction)
+            .unwrap_or_default()
+    }
+
     pub fn text(&self) -> String {
         self.letters.iter().map(|l| l.text.as_str()).collect()
     }
@@ -64,7 +123,13 @@ impl<'a> Device<'a> for Collector {
             let place = props.transform * glyph.transform();
             let rect = glyph_box(place, advance.unwrap_or(500.0) as f64);
             let glyph = Some(self.letters.len());
-            self.letters.push(Letter { text, rect, glyph });
+            let direction = Direction::of(place, run.writing_mode());
+            self.letters.push(Letter {
+                text,
+                rect,
+                direction,
+                glyph,
+            });
         }
     }
 
@@ -139,24 +204,30 @@ fn follows(line: &Line, next: &Letter) -> bool {
     let Some(last) = line.letters.last() else {
         return false;
     };
-    let height = last.rect.height().max(1.0);
-    (next.rect.y1 - last.rect.y1).abs() < height * 0.5
-        && next.rect.x0 > last.rect.x0 - height
-        && next.rect.x0 - last.rect.x1 < height * 3.0
+    if next.direction != last.direction {
+        return false;
+    }
+    let a = last.direction.rect(last.rect);
+    let b = next.direction.rect(next.rect);
+    let height = a.height().max(1.0);
+    (b.y1 - a.y1).abs() < height * 0.5 && b.x0 > a.x0 - height && b.x0 - a.x1 < height * 3.0
 }
 
 fn space_between(line: &Line, next: &Letter) -> Option<Letter> {
     let last = line.letters.last()?;
-    let gap = next.rect.x0 - last.rect.x1;
-    let wide = gap > last.rect.height() * 0.18;
+    let direction = last.direction;
+    let a = direction.rect(last.rect);
+    let b = direction.rect(next.rect);
+    let wide = b.x0 - a.x1 > a.height() * 0.18;
     (wide && last.text != " " && next.text != " ").then(|| Letter {
         text: " ".to_string(),
         glyph: None,
-        rect: Rect {
-            x0: last.rect.x1,
-            x1: next.rect.x0,
-            ..last.rect
-        },
+        direction,
+        rect: direction.inverse().rect(Rect {
+            x0: a.x1,
+            x1: b.x0,
+            ..a
+        }),
     })
 }
 
@@ -194,9 +265,11 @@ pub fn search(lines: &[Line], query: &str, match_case: bool) -> Vec<Rect> {
 /// A place in the text: a line, and how many of its letters come before.
 type Caret = (usize, usize);
 
-/// How far `p` is from a line, above or below counting before left or right.
+/// How far `p` lies across a line and then beyond its ends, in reading order.
 fn distance(line: &Line, p: Point) -> (f32, f32) {
-    let r = line.rect();
+    let direction = line.direction();
+    let r = direction.rect(line.rect());
+    let p = direction.local(p);
     let beyond = |at: f32, low: f32, high: f32| (low - at).max(at - high).max(0.0);
     (beyond(p.y, r.y0, r.y1), beyond(p.x, r.x0, r.x1))
 }
@@ -210,7 +283,12 @@ fn nearest(lines: &[Line], p: Point) -> Option<usize> {
 
 fn caret(lines: &[Line], p: Point) -> Option<Caret> {
     let at = nearest(lines, p)?;
-    let before = |l: &&Letter| (l.rect.x0 + l.rect.x1) / 2.0 < p.x;
+    let direction = lines[at].direction();
+    let x = direction.local(p).x;
+    let before = |l: &&Letter| {
+        let rect = direction.rect(l.rect);
+        (rect.x0 + rect.x1) / 2.0 < x
+    };
     Some((at, lines[at].letters.iter().filter(before).count()))
 }
 
@@ -218,7 +296,7 @@ fn caret(lines: &[Line], p: Point) -> Option<Caret> {
 pub fn on_text(lines: &[Line], p: Point) -> bool {
     nearest(lines, p).is_some_and(|at| {
         let (above, beside) = distance(&lines[at], p);
-        let reach = lines[at].rect().height() / 2.0;
+        let reach = lines[at].direction().rect(lines[at].rect()).height() / 2.0;
         above <= reach && beside <= reach
     })
 }
@@ -268,9 +346,12 @@ pub fn word_at(lines: &[Line], p: Point) -> Selected {
     let letters = &lines[line].letters;
     let gap = |l: &Letter| l.text.trim().is_empty();
     // The letter under the pointer, which may lie just before the nearest caret.
-    let under = letters
-        .iter()
-        .position(|l| p.x >= l.rect.x0 && p.x < l.rect.x1);
+    let direction = lines[line].direction();
+    let x = direction.local(p).x;
+    let under = letters.iter().position(|l| {
+        let rect = direction.rect(l.rect);
+        x >= rect.x0 && x < rect.x1
+    });
     let at = under.unwrap_or(at.min(letters.len().saturating_sub(1)));
     let start = letters[..at].iter().rposition(gap).map_or(0, |i| i + 1);
     let end = letters[at..]

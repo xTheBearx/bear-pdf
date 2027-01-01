@@ -22,6 +22,7 @@ use crate::find::Searched;
 use crate::guard;
 use crate::progress::{Running, Watch};
 use crate::recovery;
+use crate::tab::Revision;
 
 const UNSAFE: &str = "That file was not added, to protect your computer: it takes too much \
                       memory or time to read, or breaks the reader.";
@@ -30,11 +31,11 @@ const UNSAFE: &str = "That file was not added, to protect your computer: it take
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pick {
     Open,
-    InsertFile,
+    InsertFile(Revision, usize),
     Picture,
     Signature,
     Certificate,
-    Compare,
+    Compare(Revision),
     BatchFiles,
     Folder,
     /// Pictures to make a file from.
@@ -56,7 +57,7 @@ pub enum Done {
         wrong: bool,
     },
     Compared {
-        tab: u64,
+        tab: Revision,
         result: Result<Vec<Change>, String>,
     },
     /// The report of a batch, and the folder it wrote to.
@@ -98,6 +99,7 @@ pub enum Done {
     Exported(Result<Option<PathBuf>, String>),
     ExportTo {
         bytes: Bytes,
+        password: Option<Protection>,
         pages: Vec<usize>,
         path: PathBuf,
     },
@@ -106,7 +108,7 @@ pub enum Done {
         hits: Vec<(usize, bear_pdf_core::geometry::Rect)>,
     },
     RunFound {
-        tab: u64,
+        tab: Revision,
         page: usize,
         result: Result<Run, String>,
     },
@@ -154,7 +156,22 @@ impl Jobs {
     }
 
     pub fn read_with(&self, path: PathBuf, from: Option<PathBuf>, password: Option<String>) {
-        self.spawn(move || read(path, from, password));
+        // Resolve ordinary paths before leaving the caller's directory.
+        // A legacy recovery record has no known base directory.
+        let resolved = if from.is_some() {
+            Ok(path.clone())
+        } else {
+            std::path::absolute(&path)
+        };
+        self.spawn(move || match resolved {
+            Ok(path) => read(path, from, password),
+            Err(e) => Done::Read {
+                path,
+                result: Err(e.to_string()),
+                recovered: false,
+                password: None,
+            },
+        });
     }
 
     pub fn change(
@@ -236,7 +253,7 @@ impl Jobs {
 
     pub fn find_run(
         &self,
-        tab: u64,
+        tab: Revision,
         bytes: Bytes,
         source: Arc<Source>,
         at: (usize, bear_pdf_core::geometry::Point),
@@ -253,7 +270,7 @@ impl Jobs {
             let dialog = rfd::FileDialog::new();
             let paths = match what {
                 Pick::Open => dialog.add_filter("PDF", &["pdf"]).pick_files(),
-                Pick::InsertFile => dialog
+                Pick::InsertFile(..) => dialog
                     .add_filter("PDF", &["pdf"])
                     .pick_file()
                     .map(|p| vec![p]),
@@ -261,7 +278,7 @@ impl Jobs {
                     .add_filter("Certificates", &["p12", "pfx"])
                     .pick_file()
                     .map(|p| vec![p]),
-                Pick::Compare => dialog
+                Pick::Compare(_) => dialog
                     .add_filter("PDF", &["pdf"])
                     .pick_file()
                     .map(|p| vec![p]),
@@ -303,7 +320,7 @@ impl Jobs {
     }
 
     /// Finds what changed from the file at `other` to the open version.
-    pub fn compare(&self, tab: u64, other: PathBuf, current: Bytes, watch: Watch) {
+    pub fn compare(&self, tab: Revision, other: PathBuf, current: Bytes, watch: Watch) {
         self.spawn(move || {
             let running = Running(watch);
             let result = read_checked(&other).and_then(|old| {
@@ -363,9 +380,20 @@ impl Jobs {
         });
     }
 
-    pub fn pick_export(&self, bytes: Bytes, pages: Vec<usize>, suggestion: String) {
+    pub fn pick_export(
+        &self,
+        bytes: Bytes,
+        pages: Vec<usize>,
+        password: Option<Protection>,
+        suggestion: String,
+    ) {
         self.spawn(move || match save_dialog(&suggestion) {
-            Some(path) => Done::ExportTo { bytes, pages, path },
+            Some(path) => Done::ExportTo {
+                bytes,
+                pages,
+                path,
+                password,
+            },
             None => Done::Exported(Ok(None)),
         });
     }
@@ -522,15 +550,29 @@ fn save_dialog(suggestion: &str) -> Option<PathBuf> {
 
 /// Writes beside the target first, so that a failure leaves the old file whole.
 pub fn write_safely(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".bear-part");
-    let temporary = PathBuf::from(temporary);
-    let written = std::fs::write(&temporary, bytes).and_then(|()| {
-        if let Ok(old) = std::fs::metadata(path) {
-            std::fs::set_permissions(&temporary, old.permissions())?;
+    use std::io::{ErrorKind, Write};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let (temporary, mut file) = loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!(".bear-{}-{n}.part", std::process::id());
+        let candidate = path.with_file_name(name);
+        match std::fs::File::create_new(&candidate) {
+            Ok(file) => break (candidate, file),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
         }
+    };
+    let written = (|| {
+        file.write_all(bytes)?;
+        if let Ok(old) = std::fs::metadata(path) {
+            file.set_permissions(old.permissions())?;
+        }
+        file.sync_all()?;
+        drop(file);
         std::fs::rename(&temporary, path)
-    });
+    })();
     if written.is_err() {
         // Nothing to do if even the cleanup fails.
         let _ = std::fs::remove_file(&temporary);

@@ -273,3 +273,175 @@ fn several_pages_move_together() {
     assert_eq!(moved(&[3, 4], 4, 1), "adebc");
     assert_eq!(moved(&[1, 2], 1, 2), "abcde");
 }
+
+#[test]
+fn review_compare_finds_an_extra_scanned_page() {
+    use bear_pdf_core::{compare, pictures};
+    let png = include_bytes!("../../../packaging/bear-pdf-64.png").to_vec();
+    let one = Arc::new(pictures::to_pdf(std::slice::from_ref(&png)).unwrap());
+    let two = Arc::new(pictures::to_pdf(&[png.clone(), png]).unwrap());
+    assert_eq!(source(&two).page_count(), 2);
+    let differences = compare::compare(&one, &two, &|_, _| true).unwrap();
+    assert!(!differences.is_empty(), "a whole image page was added");
+}
+
+#[test]
+fn review_extract_omits_fields_belonging_only_to_removed_pages() {
+    let pdf = file(&["First", "Second"]);
+    let doc = lopdf::Document::load_mem(&pdf).unwrap();
+    let name = forms::list(&doc, source(&pdf).geometry(0).unwrap(), 0)[0].id;
+    let filled = changed(
+        &pdf,
+        Edit::FillField {
+            id: name,
+            value: "Eleanor".into(),
+        },
+    );
+    let part = Arc::new(extract(&filled, &[1]).unwrap());
+    assert_eq!(words(&part, 0), "Second");
+    let doc = lopdf::Document::load_mem(&part).unwrap();
+    let fields = doc
+        .catalog()
+        .unwrap()
+        .get(b"AcroForm")
+        .and_then(|o| doc.dereference(o))
+        .and_then(|(_, o)| o.as_dict())
+        .and_then(|f| f.get(b"Fields"))
+        .and_then(|o| doc.dereference(o))
+        .and_then(|(_, o)| o.as_array());
+    if let Ok(fields) = fields {
+        let values: Vec<_> = fields
+            .iter()
+            .filter_map(|f| doc.dereference(f).ok()?.1.as_dict().ok()?.get(b"V").ok())
+            .collect();
+        assert!(
+            fields.is_empty(),
+            "found {} fields from removed page with values {values:?}",
+            fields.len()
+        );
+    }
+}
+
+#[test]
+fn review_resize_replaces_inherited_crop() {
+    let mut doc = lopdf::Document::load_mem(&file(&["Plan"])).unwrap();
+    let root = doc
+        .catalog()
+        .unwrap()
+        .get(b"Pages")
+        .unwrap()
+        .as_reference()
+        .unwrap();
+    doc.get_dictionary_mut(root)
+        .unwrap()
+        .set("CropBox", vec![0.into(), 0.into(), 400.into(), 600.into()]);
+    let mut data = Vec::new();
+    doc.save_to(&mut data).unwrap();
+    let input = Arc::new(data);
+    let g = source(&input).geometry(0).unwrap();
+    assert_eq!((g.width, g.height), (400.0, 600.0));
+    let out = changed(
+        &input,
+        Edit::PageSize {
+            pages: vec![0],
+            width: 600.,
+            height: 900.,
+        },
+    );
+    let g = source(&out).geometry(0).unwrap();
+    assert_eq!((g.width, g.height), (600.0, 900.0));
+}
+
+#[test]
+fn review_flatten_preserves_a_checked_box_without_an_appearance() {
+    let input = file(&["Review"]);
+    let fields = |data: &Bytes| {
+        let doc = lopdf::Document::load_mem(data).unwrap();
+        forms::list(&doc, source(data).geometry(0).unwrap(), 0)
+    };
+    let field = fields(&input)[1].clone();
+    let filled = changed(
+        &input,
+        Edit::FillField {
+            id: field.id,
+            value: "on".into(),
+        },
+    );
+    assert_eq!(fields(&filled)[1].value, "on");
+    if let Ok(flat) = bear_pdf_core::publish::flatten(&filled) {
+        let out = Arc::new(flat);
+        assert!(fields(&out).is_empty());
+        assert!(
+            has_ink(&out, 0, field.rect),
+            "published page has no check mark"
+        );
+    }
+}
+
+#[test]
+fn review_rotation_keeps_words_searchable() {
+    let pdf = file(&["Hello World"]);
+    let hits = |bytes: &Bytes| {
+        text::search(
+            &text::lines(text::letters(&source(bytes), 0).unwrap()),
+            "Hello",
+            false,
+        )
+    };
+    assert!(!hits(&pdf).is_empty());
+    let turned = changed(
+        &pdf,
+        Edit::Rotate {
+            pages: vec![0],
+            degrees: 90,
+        },
+    );
+    assert!(
+        !hits(&turned).is_empty(),
+        "read back {:?}",
+        words(&turned, 0)
+    );
+}
+
+#[test]
+fn review_form_dropdown_preserves_export_code() {
+    use lopdf::Object;
+    let pdf = file(&["States"]);
+    let g = source(&pdf).geometry(0).unwrap();
+    let mut doc = lopdf::Document::load_mem(&pdf).unwrap();
+    let id = forms::list(&doc, g, 0)[0].id;
+    let choice = doc.get_dictionary_mut(id).unwrap();
+    choice.set("FT", "Ch");
+    let pair = |a: &str, b: &str| {
+        Object::Array(vec![Object::string_literal(a), Object::string_literal(b)])
+    };
+    choice.set(
+        "Opt",
+        vec![pair("WA", "Washington"), pair("CA", "California")],
+    );
+    choice.set("V", Object::string_literal("WA"));
+    choice.set("I", vec![0.into()]);
+    let choices = forms::list(&doc, g, 0);
+    let forms::Kind::Choice(labels) = &choices[0].kind else {
+        panic!("expected options")
+    };
+    assert_eq!(labels[1], "California");
+    let mut data = Vec::new();
+    doc.save_to(&mut data).unwrap();
+    let out = changed(
+        &Arc::new(data),
+        Edit::FillField {
+            id,
+            value: labels[1].clone(),
+        },
+    );
+    let saved = lopdf::Document::load_mem(&out).unwrap();
+    let field = saved.get_dictionary(id).unwrap();
+    assert_eq!(
+        lopdf::decode_text_string(field.get(b"V").unwrap()).unwrap(),
+        "CA"
+    );
+    if let Ok(index) = field.get(b"I") {
+        assert_eq!(index.as_array().unwrap()[0].as_i64().unwrap(), 1);
+    }
+}

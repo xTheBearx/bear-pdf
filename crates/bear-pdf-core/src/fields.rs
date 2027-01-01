@@ -1,10 +1,12 @@
 //! Makes new form fields, and takes fields away.
 
+use std::collections::HashSet;
+
 use lopdf::{Dictionary, Document, Object, ObjectId, dictionary};
 
 use crate::appearance::{self, helvetica, numbers};
 use crate::geometry::{PageGeometry, Rect};
-use crate::pdf::{array_at, dict_at, page_id, resolve};
+use crate::pdf::{array_at, dict_at, page_id};
 use crate::{Error, Result};
 
 const RADIO: i64 = 1 << 15;
@@ -68,7 +70,7 @@ fn set_fields(doc: &mut Document, fields: Vec<Object>) -> Result<()> {
 }
 
 /// The drawing of a box's outline, with `mark` inside it.
-fn look(doc: &mut Document, w: f32, h: f32, round: bool, mark: bool) -> ObjectId {
+pub(crate) fn look(doc: &mut Document, w: f32, h: f32, round: bool, mark: bool) -> ObjectId {
     let mut commands = "1 g 0.45 G 1 w\n".to_string();
     let (x, y, r) = (w / 2.0, h / 2.0, w.min(h) / 2.0 - 0.5);
     commands += &if round {
@@ -249,36 +251,88 @@ pub fn add(
     set_fields(doc, fields)
 }
 
-fn without(list: Vec<Object>, id: ObjectId) -> Vec<Object> {
-    list.into_iter()
-        .filter(|o| o.as_reference().ok() != Some(id))
-        .collect()
+/// Visit children before their parents. Bound the walk by the number of
+/// objects even if a field points back to one of its ancestors.
+fn field_order(doc: &Document, mut pending: Vec<Object>) -> Vec<ObjectId> {
+    let mut visited = HashSet::new();
+    let mut order = Vec::new();
+    while let Some(field) = pending.pop() {
+        let Ok(id) = field.as_reference() else {
+            continue;
+        };
+        if !visited.insert(id) {
+            continue;
+        }
+        if let Ok(dict) = doc.get_dictionary(id) {
+            pending.extend(array_at(doc, dict, b"Kids"));
+            order.push(id);
+        }
+    }
+    order.reverse();
+    order
+}
+
+fn trim_children(
+    doc: &mut Document,
+    roots: Vec<Object>,
+    discarded: impl Fn(ObjectId, &Dictionary) -> bool,
+) -> Result<HashSet<ObjectId>> {
+    let mut gone = HashSet::new();
+    for id in field_order(doc, roots) {
+        let dict = doc.get_dictionary(id)?;
+        let mut kids = array_at(doc, dict, b"Kids");
+        let changed = trim(&mut kids, &gone);
+        if discarded(id, dict) || (changed && kids.is_empty()) {
+            gone.insert(id);
+        } else if changed {
+            doc.get_dictionary_mut(id)?.set("Kids", kids);
+        }
+    }
+    Ok(gone)
+}
+
+/// Removes discarded boxes and the branches they leave empty.
+pub(crate) fn prune(
+    doc: &mut Document,
+    discarded: impl Fn(ObjectId, &Dictionary) -> bool,
+) -> Result<()> {
+    let mut form = dict_at(doc, doc.catalog()?, b"AcroForm");
+    let mut fields = array_at(doc, &form, b"Fields");
+    let gone = trim_children(doc, fields.clone(), discarded)?;
+    if gone.is_empty() {
+        return Ok(());
+    }
+    trim(&mut fields, &gone);
+    if fields.is_empty() {
+        doc.catalog_mut()?.remove(b"AcroForm");
+    } else {
+        // The calculation order can keep removed values reachable.
+        let mut order = array_at(doc, &form, b"CO");
+        if trim(&mut order, &gone) {
+            form.set("CO", order);
+        }
+        form.set("Fields", fields);
+        form.remove(b"XFA");
+        doc.catalog_mut()?.set("AcroForm", form);
+    }
+    Ok(())
+}
+
+fn trim(items: &mut Vec<Object>, gone: &HashSet<ObjectId>) -> bool {
+    let before = items.len();
+    items.retain(|item| !item.as_reference().is_ok_and(|id| gone.contains(&id)));
+    items.len() != before
 }
 
 /// Takes the box `widget` off its page, and its field off the form once no box is left.
 pub fn remove(doc: &mut Document, widget: ObjectId) -> Result<()> {
-    let dict = doc.get_dictionary(widget)?;
-    let parent = dict.get(b"Parent").and_then(Object::as_reference).ok();
-    let mut gone = vec![widget];
-    if let Some(parent) = parent {
-        let kids = without(array_at(doc, doc.get_dictionary(parent)?, b"Kids"), widget);
-        if kids.is_empty() {
-            gone.push(parent);
-        }
-        doc.get_dictionary_mut(parent)?.set("Kids", kids);
-    }
+    doc.get_dictionary(widget)?;
+    let gone = HashSet::from([widget]);
     for page in doc.get_pages().into_values() {
-        let Ok(list) = doc.get_dictionary(page)?.get(b"Annots") else {
-            continue;
-        };
-        let list = resolve(doc, list).as_array().cloned().unwrap_or_default();
-        let kept = without(list.clone(), widget);
-        if kept.len() != list.len() {
-            doc.get_dictionary_mut(page)?.set("Annots", kept);
+        let mut list = array_at(doc, doc.get_dictionary(page)?, b"Annots");
+        if trim(&mut list, &gone) {
+            doc.get_dictionary_mut(page)?.set("Annots", list);
         }
     }
-    let fields = gone
-        .iter()
-        .fold(top_fields(doc), |list, &id| without(list, id));
-    set_fields(doc, fields)
+    prune(doc, |id, _| id == widget)
 }

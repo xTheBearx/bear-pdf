@@ -46,6 +46,7 @@ Run from the repository root with a current stable Rust.
 | Run | `cargo run --release -- file.pdf` |
 | One test | `cargo test -p bear-pdf-core redaction` |
 | Mobile and desktop appearance checks | `bash tools/check_mobile.sh` |
+| Release readiness | `python3 tools/check_release.py v0.1.5` (use the intended tag) |
 | Desktop and Rust checks | `bash tools/check.sh` |
 | Windows build from Linux | `cargo build --release --target x86_64-pc-windows-gnu` (needs mingw-w64) |
 | Code map | `python tools/code_map.py` |

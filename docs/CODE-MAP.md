@@ -190,5 +190,6 @@
 | `crates/bear-pdf-mobile/src/session/view.rs` | Produces page images, text, annotations and page-local form controls. |
 | `crates/bear-pdf-mobile/src/session.rs` | Routes commands for one open document through the shared PDF engine. |
 | `crates/bear-pdf-mobile/src/tests.rs` | Exercises the native host contract with real PDF files and recovery folders. |
+| `tools/check_release.py` | Check desktop release versions, links, package names and optional assets. |
 | `tools/code_map.py` | Writes the file list of docs/CODE-MAP.md from each source file's own first sentence. |
 | `tools/mobile_assets.py` | Prepare the offline UI from Bear PDF fonts and design values. |

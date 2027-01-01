@@ -13,7 +13,9 @@ equivalents). The program uses the desktop's file dialogs (XDG portal) and `lp` 
 
 ## Test
 
-Tests run on your own computer, not on GitHub. Before committing, and before tagging:
+Run the source tests locally with Rust, Bash and Python 3.11 or newer.
+The desktop suite includes the release checks and their regression tests.
+Run it before committing and before tagging.
 
 ```sh
 bash tools/check.sh
@@ -139,6 +141,9 @@ picker paths. Use small injected budgets and clock values for boundary
 tests. The suite exercises both host interfaces in Chromium, including
 interruption, stale results, recovery confirmation and raw draft export. It also
 compares 48 desktop scenes with the desktop after PR #22 at `458d1d7`.
+The comparison sets the temporary reference desktop package to the
+candidate version so both status bars show the same version. It still
+checks all text, positions, colours and meshes. The candidate is unchanged.
 A shallow checkout can pass `--reference /path/to/checkout` for a trusted
 copy of that revision. The two ARM targets are checked when installed.
 These tests do not exercise native system pickers or assistive technology.
@@ -151,25 +156,51 @@ references unchanged for mobile work.
 
 ## Publish a release
 
-A release is the only thing that runs on GitHub.
+The release workflow runs only for a stable `vX.Y.Z` tag. Mobile apps are
+available to build from source and are outside this desktop workflow.
 
-1. Raise `version` in `Cargo.toml`, run `cargo build` to update `Cargo.lock`, and merge to `main`.
-2. Run `bash tools/check.sh`.
-3. Tag the commit with the same version and push the tag:
+1. Update `workspace.package.version` in `Cargo.toml` and the local path
+   dependency versions in the desktop, keys and mobile manifests. Refresh
+   the four workspace entries in `Cargo.lock` with `cargo metadata --format-version=1`.
+2. Update `integration/release-notes.md`. Keep the version and download
+   placeholders. Check that the installation link opens the correct heading.
+   The package scripts include offline desktop help and link other guides
+   to the tagged revision.
+3. Run both local suites. Check the proposed tag explicitly before pushing.
+   For example, use the following commands for 0.1.5.
 
 ```sh
-git tag v0.1.0
+bash tools/check.sh
+bash tools/check_mobile.sh
+python3 tools/check_release.py v0.1.5
 ```
+
+4. Merge to `main`, check that its tree matches the tested tree and tag
+   that commit. Never move a published tag.
 
 ```sh
-git push origin v0.1.0
+git tag v0.1.5
+git push origin v0.1.5
 ```
 
-**Check for updates** in the program finds these files by their names and `SHA256SUMS`, so keep
-both unchanged.
+The release builds 11 desktop packages. Both native Windows runners check
+a real upgrade from the published 0.1.4 installer. They verify the prior
+download against the pinned digest, install the new version over it,
+check the new binary against the portable ZIP and verify that settings,
+a recovery PDF and other PDF associations survive. The workflow also
+checks fresh installation, reinstallation and removal. Update the two
+fixture digests and version together when changing the upgrade baseline.
 
-The workflow builds every package, checks that each installs on the system it is for, then
-publishes the release with `SHA256SUMS`. If a step fails, nothing is published.
+Keep package names and `SHA256SUMS` compatible with **Check for updates**.
+The offline checker validates workspace versions, documentation links,
+the package matrix and release note targets. To verify downloaded assets,
+place only the 11 packages and their `SHA256SUMS` file in one directory.
+Keep the rendered Markdown outside that directory. Both options are
+independent.
+
+```sh
+python3 tools/check_release.py v0.1.5 --assets out --notes notes.md
+```
 
 ## Windows signing
 

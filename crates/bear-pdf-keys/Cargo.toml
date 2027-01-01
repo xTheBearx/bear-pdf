@@ -5,7 +5,7 @@ license.workspace = true
 edition = "2024"
 
 [dependencies]
-bear-pdf-core = { version = "0.1.4", path = "../bear-pdf-core" }
+bear-pdf-core = { version = "0.1.5", path = "../bear-pdf-core" }
 cryptoki = "0.12"
 ed25519-dalek = "3"
 p256 = "0.14.0"

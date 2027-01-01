@@ -273,3 +273,14 @@ fn several_pages_move_together() {
     assert_eq!(moved(&[3, 4], 4, 1), "adebc");
     assert_eq!(moved(&[1, 2], 1, 2), "abcde");
 }
+
+#[test]
+fn review_compare_finds_an_extra_scanned_page() {
+    use bear_pdf_core::{compare, pictures};
+    let png = include_bytes!("../../../packaging/bear-pdf-64.png").to_vec();
+    let one = Arc::new(pictures::to_pdf(std::slice::from_ref(&png)).unwrap());
+    let two = Arc::new(pictures::to_pdf(&[png.clone(), png]).unwrap());
+    assert_eq!(source(&two).page_count(), 2);
+    let differences = compare::compare(&one, &two, &|_, _| true).unwrap();
+    assert!(!differences.is_empty(), "a whole image page was added");
+}

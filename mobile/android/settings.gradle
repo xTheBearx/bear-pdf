@@ -1,0 +1,9 @@
+// Only the Android packaging plug-in requires an external repository.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+rootProject.name = 'BearPDF'

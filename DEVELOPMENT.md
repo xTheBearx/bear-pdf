@@ -21,6 +21,57 @@ bash tools/check.sh
 
 The commands it runs are listed in [AGENTS.md](AGENTS.md).
 
+## Mobile development
+
+Start with the [mobile guide](docs/MOBILE.md). The
+[Android host](mobile/android/README.md) and
+[iOS and iPadOS host](mobile/ios/README.md) each have their own device
+build and test instructions. Neither is part of the desktop tag workflow.
+
+The operating system selects the app. Only the mobile hosts load
+`mobile/web/index.html`. Local scripts and packaged fonts provide the
+[Bear Design mobile controls](https://github.com/xTheBearx/bear-design/blob/main/MOBILE.md).
+After safe insets, a usable height below 480 selects the header picker (B).
+Otherwise a width below 600 selects bottom views (A). At 600 the rail (C)
+appears, with a thumbnail pane at 840 when 480 remains for work. Keyboard
+height is added back for this decision. Desktop controls ignore all
+`touch-*` dimensions, including on touchscreens and in narrow windows.
+
+The UI sends commands to a serial native worker. A host supplies a private
+path for import, staging or recovery. JavaScript cannot supply the path or
+acknowledge a save. The Rust service owns the document, validates edits and
+inspects imports, including recovery copies. File bytes stay in the app.
+Only the picker host transfers a copy to a chosen provider. See the
+[code map](docs/CODE-MAP.md) for the entry points.
+
+### Mobile checks
+
+Run the usual desktop checks and the following in a full checkout. Use
+Python 3.11.4 or later, a JDK with the Java compiler, and a Python virtual
+environment. If Chromium is installed, set `BEAR_CHROMIUM` to its executable
+and skip the browser installation.
+
+```sh
+python3 -m pip install playwright pillow reportlab pypdf
+python3 -m playwright install chromium
+rustup target add aarch64-linux-android aarch64-apple-ios
+bash tools/check_mobile.sh
+```
+
+The script stages generated mobile assets, runs Rust and JVM tests, and
+drives the production HTML through the host Rust library with temporary
+picker paths. It exercises both message formats in Chromium. It also
+compares 48 desktop scenes with the desktop after PR #22 at `458d1d7`.
+A shallow checkout can pass `--reference /path/to/checkout` for a trusted
+copy of that revision. The two ARM targets are checked when installed.
+These tests do not exercise native system pickers or assistive technology.
+Use the platform checklists on real devices before distribution.
+
+The eight mobile reference frames use Chromium on Linux. For an intentional
+visual change, run `python3 mobile/tests/test_visual.py --update` after the
+mobile build, review the changed PNGs and repeat the checks. Keep desktop
+references unchanged for mobile work.
+
 ## Publish a release
 
 A release is the only thing that runs on GitHub.

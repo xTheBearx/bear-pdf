@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en" data-platform="mobile">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bear PDF</title>
+<meta http-equiv="Content-Security-Policy"
+ content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
+          img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mobile.css">
+<script defer src="layout.js"></script>
+<script defer src="sheets.js"></script>
+<script defer src="document.js"></script>
+<script defer src="zoom.js"></script>
+<script defer src="actions.js"></script>
+<body>
+<section id="start">
+  <img src="icon.png" width="76" height="76" alt="">
+  <h1>Bear PDF</h1>
+  <p>Read, annotate and arrange pages on this device.</p>
+  <button data-action="Open PDF" class="primary">Open PDF</button>
+  <button data-action="Recover" hidden>Recover unsaved changes</button>
+  <button data-action="Discard draft" hidden>Discard recovery copy…</button>
+  <button data-open="Help">Help</button>
+</section>
+<div id="window" hidden>
+  <header>
+    <button id="picker" data-open="Views" aria-haspopup="dialog"></button>
+    <button id="panels" aria-label="Show pages" aria-pressed="true">
+      <svg aria-hidden="true"><use href="#sidebar"/></svg>
+    </button>
+    <span class="name" dir="auto"></span>
+    <div id="wide-steps"></div>
+    <button data-open="More" aria-label="More" aria-haspopup="dialog">
+      <svg aria-hidden="true"><use href="#more"/></svg>
+    </button>
+  </header>
+  <div id="rail"></div>
+  <main>
+    <div id="top"></div>
+    <div class="work">
+      <aside aria-label="Page thumbnails">
+        <h2>Pages</h2>
+        <div id="thumbs"></div>
+      </aside>
+      <div id="paper" tabindex="0" aria-label="Page">
+        <div id="sheet"><img id="picture" alt="" draggable="false"></div>
+      </div>
+    </div>
+    <div id="page-steps">
+      <div id="steps" role="group" aria-label="Page and zoom">
+        <button id="prev" aria-label="Previous page">
+          <svg aria-hidden="true"><use href="#left"/></svg>
+        </button>
+        <button data-open="Page" aria-haspopup="dialog" aria-label="Go to page"></button>
+        <button id="next" aria-label="Next page">
+          <svg aria-hidden="true"><use href="#right"/></svg>
+        </button>
+        <button data-open="Zoom" aria-haspopup="dialog">
+          <span id="zoom">Fit page</span>
+          <svg class="arrow" aria-hidden="true"><use href="#down"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="foot">
+      <div id="tools" role="group" aria-label="Tools">
+        <div id="groups"></div>
+        <button data-open="Tools" aria-haspopup="dialog">Tools</button>
+      </div>
+    </div>
+    <div id="bottom">
+      <nav aria-label="Views">
+        <button data-view="Read"><svg aria-hidden="true"><use href="#read"/></svg>Read</button>
+        <button data-view="Edit"><svg aria-hidden="true"><use href="#edit"/></svg>Edit</button>
+        <button data-view="Pages"><svg aria-hidden="true"><use href="#pages"/></svg>Pages</button>
+        <button data-view="Forms"><svg aria-hidden="true"><use href="#forms"/></svg>Forms</button>
+        <button data-open="Views" aria-haspopup="dialog"></button>
+      </nav>
+    </div>
+  </main>
+</div>
+<output role="status" hidden></output>
+<dialog aria-labelledby="heading">
+  <header>
+    <h1 id="heading"></h1>
+    <button id="close" aria-label="Close">
+      <svg aria-hidden="true"><use href="#cross"/></svg>
+    </button>
+  </header>
+  <p id="error" role="alert" hidden></p>
+  <div id="choices"></div>
+</dialog>
+<svg hidden aria-hidden="true">
+  <symbol id="read" viewBox="0 0 16 16">
+    <path d="M3 2h10v12H3z M5.5 5.5h5M5.5 8h5M5.5 10.5H9"/>
+  </symbol>
+  <symbol id="edit" viewBox="0 0 16 16">
+    <path d="M3 13l1-3.5 7-7L13.5 5l-7 7zM9.5 4L12 6.5"/>
+  </symbol>
+  <symbol id="pages" viewBox="0 0 16 16">
+    <path d="M2 2h5v5H2z M9 2h5v5H9z M2 9h5v5H2z M9 9h5v5H9z"/>
+  </symbol>
+  <symbol id="forms" viewBox="0 0 16 16"><path d="M2 2h12v12H2zM4.5 8L7 10.5l4.5-5"/></symbol>
+  <symbol id="sidebar" viewBox="0 0 16 16"><path d="M1 2h14v12H1zM6 2v12M3 5h1M3 8h1"/></symbol>
+  <symbol id="more" viewBox="0 0 16 16"><path stroke-width="2" d="M2 8h.1M8 8h.1M14 8h.1"/></symbol>
+  <symbol id="cross" viewBox="0 0 16 16"><path d="M3 3l10 10M3 13L13 3"/></symbol>
+  <symbol id="left" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5"/></symbol>
+  <symbol id="right" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></symbol>
+  <symbol id="down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+  <symbol id="bars" viewBox="0 0 16 16"><path d="M2 3h12M2 8h12M2 13h12"/></symbol>
+  <symbol id="text" viewBox="0 0 16 16"><path d="M2 3h12M8 3v10M5 13h6"/></symbol>
+  <symbol id="rectangle" viewBox="0 0 16 16"><path d="M2 4h12v8H2z"/></symbol>
+  <symbol id="ellipse" viewBox="0 0 16 16"><ellipse cx="8" cy="8" rx="6" ry="4"/></symbol>
+</svg>
+</body>
+</html>

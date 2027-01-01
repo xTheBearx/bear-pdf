@@ -1,0 +1,164 @@
+//! Produces page images, text, annotations and page-local form controls.
+
+use base64::prelude::*;
+use bear_pdf_core::forms::{self, Field, Kind};
+use bear_pdf_core::geometry::PageGeometry;
+use bear_pdf_core::{Document, annotate, load, text};
+use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+use serde_json::{Value, json};
+
+use super::{File, Reply};
+
+// Bound decoded buffers as well as the data sent to the native WebView.
+const MAX_SIDE: f32 = 2048.0;
+const MAX_PIXELS: f32 = 2_000_000.0;
+const MAX_TEXT: usize = 1024 * 1024;
+
+pub(super) fn supported(g: &PageGeometry) -> bool {
+    let sizes = 1.0..=1_000_000.0;
+    sizes.contains(&g.width) && sizes.contains(&g.height)
+}
+
+fn scale(g: PageGeometry, requested: f32) -> f32 {
+    let fit = MAX_SIDE / g.width.max(g.height);
+    let budget = (MAX_PIXELS / g.width / g.height).sqrt();
+    (requested / g.width).min(fit).min(budget)
+}
+
+impl File {
+    pub(super) fn geometry(&self, page: usize) -> Result<PageGeometry, String> {
+        self.source.geometry(page).map_err(|e| e.to_string())
+    }
+
+    pub(super) fn render(&self, req: &Value) -> Reply {
+        let page = self.page_index(req, "page")?;
+        let width = req["width"]
+            .as_f64()
+            .filter(|n| *n > 0.0)
+            .ok_or("Choose a positive image width.")?;
+        let g = self.geometry(page)?;
+        let factor = scale(g, width.clamp(1.0, f64::from(MAX_SIDE)) as f32);
+        let image = self
+            .source
+            .render(page, factor)
+            .map_err(|e| e.to_string())?;
+        if image.width == 0 || image.height == 0 {
+            return Err("This page is too narrow to display.".into());
+        }
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png)
+            .write_image(
+                &image.rgba,
+                image.width as u32,
+                image.height as u32,
+                ExtendedColorType::Rgba8,
+            )
+            .map_err(|e| e.to_string())?;
+        let mut url = String::from("data:image/png;base64,");
+        BASE64_STANDARD.encode_string(&png, &mut url);
+        Ok(json!({"image": url, "width": g.width, "height": g.height}))
+    }
+
+    fn lines(&self, page: usize) -> Result<Vec<text::Line>, String> {
+        text::letters(&self.source, page)
+            .map(text::lines)
+            .map_err(|e| e.to_string())
+    }
+
+    pub(super) fn text(&self, req: &Value) -> Reply {
+        let page = self.page_index(req, "page")?;
+        let mut words = String::new();
+        for line in self.lines(page)? {
+            if !words.is_empty() {
+                words.push('\n');
+            }
+            words.push_str(&line.text());
+            if words.len() > MAX_TEXT {
+                return Err("Too much text to display at once.".into());
+            }
+        }
+        Ok(json!({"text": words}))
+    }
+
+    pub(super) fn search(&self, req: &Value) -> Reply {
+        let query = req["query"]
+            .as_str()
+            .map(str::trim)
+            .filter(|q| !q.is_empty() && q.len() <= 1024)
+            .ok_or("Enter a word or short phrase to find.")?;
+        let mut matches = Vec::new();
+        for page in 0..self.source.page_count() {
+            if !text::search(&self.lines(page)?, query, false).is_empty() {
+                matches.push(page);
+            }
+        }
+        Ok(json!({"matches": matches}))
+    }
+
+    fn document(&self) -> Result<Document, String> {
+        load(&self.versions.current().bytes).map_err(|e| e.to_string())
+    }
+
+    pub(super) fn notes(&self) -> Reply {
+        let doc = self.document()?;
+        let page = self.page();
+        let list = annotate::list(&doc, self.geometry(page)?, page);
+        let mut notes = Vec::new();
+        let mut size = 0;
+        for note in list {
+            size += note.text.len() + note.kind.len();
+            if size > MAX_TEXT || notes.len() >= 2048 {
+                return Err("Too many notes to list here.".into());
+            }
+            notes.push(json!({"kind": note.kind, "text": note.text}));
+        }
+        Ok(json!({"notes": notes}))
+    }
+
+    pub(super) fn fields(&self) -> Result<Vec<Field>, String> {
+        let doc = self.document()?;
+        Ok(forms::list(&doc, self.geometry(self.page())?, self.page()))
+    }
+
+    pub(super) fn forms(&self) -> Reply {
+        let mut fields = Vec::new();
+        let mut size = 0;
+        for field in self.fields()? {
+            size += field.name.len() + field.value.len();
+            if let Kind::Choice(labels) = &field.kind {
+                size += labels.iter().map(|s| s.len() + 16).sum::<usize>();
+            }
+            if size > MAX_TEXT || fields.len() >= 2048 {
+                return Err("This form is too large to fill on mobile.".into());
+            }
+            fields.push(describe(&field));
+        }
+        Ok(json!({"fields": fields}))
+    }
+}
+
+pub(super) fn field_id(field: &Field) -> String {
+    format!("{}-{}", field.id.0, field.id.1)
+}
+
+fn describe(field: &Field) -> Value {
+    let kind = match field.kind {
+        Kind::Text => "text",
+        Kind::CheckBox => "checkbox",
+        Kind::Radio => "radio",
+        Kind::Choice(_) => "choice",
+    };
+    let choices: Vec<Value> = field
+        .choice_rows()
+        .into_iter()
+        .map(|(index, label)| json!({"index": index, "label": label}))
+        .collect();
+    json!({
+        "id": field_id(field),
+        "label": field.name,
+        "value": field.value,
+        "kind": kind,
+        "choices": choices,
+        "selected": field.selected,
+    })
+}

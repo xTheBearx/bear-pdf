@@ -4,6 +4,10 @@
 
 | Task | Files and functions |
 |---|---|
+| Phone and tablet controls | `mobile/web/layout.js`, `actions.js`, `sheets.js`, `zoom.js` and `mobile.css` |
+| Mobile document bridge | `mobile/web/document.js`, `crates/bear-pdf-mobile/src/{bridge,lib,files,session}.rs` |
+| Native picker and lifecycle | `mobile/android/src/main/java/org/beardesign/pdf/`, `mobile/ios/Sources/` |
+| Mobile and desktop visual regression | `mobile/tests/`, `integration/desktop_appearance.py`, `integration/desktop/paint.rs` |
 | Add a way of changing a file | `core/edit.rs` `Edit`, then `apply`; a test in `core/tests/` |
 | Passwords, signatures, recognition, size, comparison, batches | `core/protect.rs`, `sign.rs`, `verify.rs`, `ocr.rs`, `compress.rs`, `compare.rs`, `batch.rs`; `app/extras.rs`, `sheets.rs`, `panels.rs` |
 | Moving, reshaping and retyping marks | `core/editable.rs`, `core/shape.rs`, `app/pick.rs`, `app/typing.rs`, `app/markprops.rs` |
@@ -154,4 +158,15 @@
 | `crates/bear-pdf-keys/src/store_windows.rs` | The certificates Windows holds for the person, smart cards included. Windows signs, and |
 | `crates/bear-pdf-keys/src/token.rs` | Smart cards and tokens, through their PKCS #11 drivers: a library the card's maker or |
 | `crates/bear-pdf-keys/tests/signing.rs` | Signing with a made identity and with SSH keys, checked as the window would check it. |
+| `crates/bear-pdf-mobile/src/bridge.rs` | Native picker and integration test entry points. |
+| `crates/bear-pdf-mobile/src/files.rs` | Private import, export and recovery paths supplied only by the native hosts. |
+| `crates/bear-pdf-mobile/src/lib.rs` | Serial document service shared by the Android and Apple hosts. |
+| `crates/bear-pdf-mobile/src/session/changes.rs` | Turns validated touch controls and form choices into PDF edits. |
+| `crates/bear-pdf-mobile/src/session/guard.rs` | Checks incoming PDF files and identifies signed documents. |
+| `crates/bear-pdf-mobile/src/session/tests.rs` | Exercises real PDFs through the same operations used by both mobile hosts. |
+| `crates/bear-pdf-mobile/src/session/versions.rs` | Bounds undo memory and remembers each revision’s last page. |
+| `crates/bear-pdf-mobile/src/session/view.rs` | Produces page images, text, annotations and page-local form controls. |
+| `crates/bear-pdf-mobile/src/session.rs` | Routes commands for one open document through the shared PDF engine. |
+| `crates/bear-pdf-mobile/src/tests.rs` | Exercises the native host contract with real PDF files and recovery folders. |
 | `tools/code_map.py` | Writes the file list of docs/CODE-MAP.md from each source file's own first sentence. |
+| `tools/mobile_assets.py` | Prepare the offline UI from Bear PDF fonts and design values. |

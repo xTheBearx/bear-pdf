@@ -35,7 +35,8 @@ The things people do most.
 - The **Contents** panel lists the bookmarks. **Bookmark this page** adds one; right click one to
   rename or remove it.
 - **View → Two pages side by side** lays the pages in pairs. **View → Rotate view** turns them to
-  look at, and leaves the file as it is.
+  look at, and leaves the file as it is. At high zoom, going to a page brings that side of the
+  pair into view. Drag on either page to select its text.
 - The files opened lately are listed when no file is open, and each opens at the page you left it
   on. Only their places are kept. **Clear list** empties it; **Settings → Remember recent files**
   switches it off.
@@ -45,6 +46,15 @@ The things people do most.
 - The panel at the left shows the pages, the contents list, the markups and the changes.
 - A file is tried before it opens. One that would take too much memory or time, or break the
   reader, is refused. Large files take a few seconds to try.
+
+### Saving and recovery
+
+If you press **Save** or close a tab while an edit is finishing, Bear PDF waits for the edit.
+**Save** in the close prompt closes the tab after the write succeeds. Cancelling or a failed
+write leaves the tab open. **Close other tabs** keeps tabs with pending or unsaved work open.
+
+After a crash, choose **Recover** to open the saved working copies. If an older copy has only
+a file name, Bear PDF asks where to save it. Choose the original folder or a new location.
 
 ## Editing text and pictures
 
@@ -67,11 +77,15 @@ revision marks, a revision table and measuring.
 - Press `Delete` to remove the chosen mark.
 - While typing on the page, click elsewhere or press `Ctrl+Enter` to keep the words; Esc drops them.
 - To measure, set the scale of the drawing first. The scale is saved with the file.
+  Resizing all pages by the same factor adjusts the scale. If pages change by different
+  factors, set the scale again before measuring.
 - **Edit the table…**, beside the revision table tool, changes or removes rows.
 
 ## Pages
 
 The **Pages** view shows every page. Choose pages, then rotate, move, delete or extract them.
+Extracting or splitting keeps form fields on the pages you include. A field shared by several
+pages keeps its value if any of its boxes remain.
 **Insert file** in the Document menu adds another PDF.
 Drag a page to move it; when several are chosen, they move together.
 
@@ -95,7 +109,12 @@ the file is not searched for the same words.
 
 ## Forms and signing
 
-- **Forms** view: fill in fields in the panel, or add new ones by dragging out their boxes.
+- In **Forms**, fill in fields in the panel or drag a box on the page to add a field.
+  Save, Close and switching tabs finish the field you are typing in. If the change fails, the
+  text stays in the panel so you can correct it.
+- If two choices have the same label, Bear PDF shows their option numbers in the list.
+  The page shows the original label and the file stores the selected option’s value.
+- Publishing turns fields into fixed page content, including ticks in selected boxes.
 - **Sign** view: place a picture of your signature, or sign with a certificate.
 - Under **Certificate signature**, choose **Certificate file**, or **Keys and cards** for the
   certificates your computer or smart card holds and your git identity's SSH keys. A card asks
@@ -118,7 +137,10 @@ found and copied. It reads printed English and other Latin-alphabet text, with s
 ## Whole files
 
 The **Document** menu compares two versions, reduces the size, and sets or removes a password.
-**Do to many files** in the File menu does this to many at once, and never writes over a file.
+The changes list includes added and removed pages even when the pages are blank or scanned.
+The comparison looks at reduced page images, so it can miss very fine visual changes.
+
+**Do to many files** in the File menu runs a batch and leaves the original files in place.
 
 To limit what a reader may do, untick **Allow printing**, **Allow copying** or **Allow changes**
 when setting a password, and give a second password that lifts the limits.

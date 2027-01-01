@@ -34,6 +34,8 @@
 | `crates/bear-pdf/src/clock.rs` | The computer's own time, as stamps show it and as PDF files write it. |
 | `crates/bear-pdf/src/command.rs` | Every command of the program, with its words and keys: menus, buttons and keys all use these. |
 | `crates/bear-pdf/src/diagnostics.rs` | A short log of what went wrong, kept on this computer. Only the kind of operation and of |
+| `crates/bear-pdf/src/dialogs/review_tests/saving.rs` | Save, close and quit while a form or document edit is pending. |
+| `crates/bear-pdf/src/dialogs/review_tests.rs` | Exercises tab lifetimes, pending work and forms with headless egui frames. |
 | `crates/bear-pdf/src/dialogs.rs` | The questions and messages that stop the window until they are answered. |
 | `crates/bear-pdf/src/doc.rs` | What the window needs to know about one version of a file, read in the background. |
 | `crates/bear-pdf/src/exporting.rs` | Writing pages out as pictures or text, and showing what a file says about itself. |
@@ -54,6 +56,7 @@
 | `crates/bear-pdf/src/menu.rs` | The menu bar: every command with its key. |
 | `crates/bear-pdf/src/organize.rs` | The Pages view: all pages side by side, to choose, move and drag. |
 | `crates/bear-pdf/src/panels.rs` | The panels for new form fields, certificate signatures and the results of a comparison. |
+| `crates/bear-pdf/src/pending.rs` | Coordinates field drafts, background edits, saves and closing documents. |
 | `crates/bear-pdf/src/pick.rs` | Taking hold of a mark on the page: choosing it, moving it and stretching it. |
 | `crates/bear-pdf/src/print/windows.rs` | Prints on Windows: asks for the printer, then sends each page as a picture. |
 | `crates/bear-pdf/src/print.rs` | Sends a file to a printer. |
@@ -91,7 +94,7 @@
 | `crates/bear-pdf-core/src/batch.rs` | One action done to many files, and many files joined into one. |
 | `crates/bear-pdf-core/src/certificate.rs` | A signing certificate with the means to sign with its private key. The key is read from a |
 | `crates/bear-pdf-core/src/cms_build.rs` | The detached CMS signature that goes inside a PDF. |
-| `crates/bear-pdf-core/src/compare.rs` | Finds what differs between two files: the words added and removed, and pages whose |
+| `crates/bear-pdf-core/src/compare.rs` | Finds changes to words, whole pages and the way pages look. |
 | `crates/bear-pdf-core/src/compress.rs` | Makes a file smaller: pictures are sampled down and packed harder, and so is the rest. |
 | `crates/bear-pdf-core/src/details.rs` | What a file says about itself (its title, author, dates and the like), and removing it. |
 | `crates/bear-pdf-core/src/edit.rs` | The one entry point for changing a file: an [`Edit`] applied to its bytes. |
@@ -133,6 +136,7 @@
 | `crates/bear-pdf-core/tests/common/mod.rs` | Builds the small files the tests work on. |
 | `crates/bear-pdf-core/tests/edits.rs` | Changes files as the program does and reads the results back. |
 | `crates/bear-pdf-core/tests/features.rs` | Passwords, compression, new fields, comparison, signatures, text recognition and batches. |
+| `crates/bear-pdf-core/tests/form_edits.rs` | Form fields that survive a page edit or become part of a published page. |
 | `crates/bear-pdf-core/tests/links.rs` | Which of a file's links are offered, and where they lead. |
 | `crates/bear-pdf-core/tests/marks.rs` | Marks can be moved, reshaped and retyped after they are placed. |
 | `crates/bear-pdf-core/tests/redline.rs` | Redline marks, their authors, the revision table, flattening and the markup list. |

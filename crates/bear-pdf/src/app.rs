@@ -605,24 +605,32 @@ impl App {
         for command in pressed {
             self.run(ctx, command);
         }
-        let copy = !typing && ctx.input(|i| i.events.contains(&egui::Event::Copy));
+        if !typing {
+            self.page_keys(ctx);
+        }
+    }
+
+    fn page_keys(&mut self, ctx: &egui::Context) {
+        // Escape belongs to the open menu before it can cancel a page edit.
+        let escape =
+            ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !egui::Popup::is_any_open(ctx);
         // The file is hidden behind the help, so no key may act on it.
         if self.help.shown {
-            if !typing && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if escape {
                 self.close_help();
             }
             return;
         }
-        if copy {
+        if ctx.input(|i| i.events.contains(&egui::Event::Copy)) {
             self.copy(ctx);
         }
         let delete = |i: &egui::InputState| {
             i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)
         };
-        if !typing && self.tools.picked.is_some() && ctx.input(delete) {
+        if self.tools.picked.is_some() && ctx.input(delete) {
             pick::delete(self);
         }
-        if !typing && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if escape {
             viewing::set_full_screen(ctx, false);
             self.tools.clear();
             self.find.hits.clear();

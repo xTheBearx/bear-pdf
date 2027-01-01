@@ -23,6 +23,23 @@ The things people do most.
 3. Click a mark to move it. Double-click its words to type over them.
 4. Save with `Ctrl+S`.
 
+## Toolbar buttons with arrows
+
+The icon and name on the left run the current command. The arrow on the right opens
+its menu. Each part lights up separately. A selected tool stays blue while you browse.
+Choose an item to use it now and make it the command on the left.
+
+- **Edit** has **Text** and **Shape**. For example, choose **Rectangle** from the
+  **Shape** menu. After using another tool, click the **Shape** icon or name to
+  draw rectangles again.
+- **Pages** has **Rotate** and **Move**. On the first page, **Move page earlier**
+  is greyed out. Use the arrow to choose **Move page later** if there is another page.
+- **Forms** has **New field**. **Redline** has **Mark**, **Note** and **Revision**.
+
+Use `Tab` to reach each available part and `Enter` or `Space` to activate it.
+In the menu, use the up and down arrows to move and `Enter` to choose. Press `Esc`
+to close the menu and return to the arrow without changing tools.
+
 ## Reading
 
 - Drag to select text. A double click takes a word, a triple click a line.

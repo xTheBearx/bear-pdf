@@ -36,6 +36,13 @@ Everything runs on your computer; no file is sent anywhere. The program connects
 when you choose **Help → Check for updates**, and to a time server only when you sign with one
 typed in. Press F1 for [help](docs/HELP.md).
 
+## Using toolbar buttons with arrows
+
+Click the icon or name to use the current tool. Click the **arrow on the right** to see
+the other choices. Each part lights up separately. For example, choose **Ellipse** from
+the **Shape** menu in **Edit**. The next time you click **Shape**, you get the ellipse
+tool again.
+
 ## Harmful files
 
 - Scripts, actions and attachments in a file are never run or opened. They stay in the file when

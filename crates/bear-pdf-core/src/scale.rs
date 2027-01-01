@@ -22,6 +22,23 @@ pub fn set(doc: &mut Document, per_unit: f32, unit: &str) -> Result<()> {
         return Err(Error::Refused("Trace a longer line to set the scale."));
     }
     let entry: Vec<Object> = vec![per_unit.into(), lopdf::text_string(unit)];
-    doc.catalog_mut()?.set("BearScale", entry);
+    doc.catalog_mut()?.set(KEY, entry);
+    Ok(())
+}
+
+/// The calibration covers the whole document. Keep it only if one factor describes
+/// every page, counting the pages left alone as having a factor of one.
+pub(crate) fn resized(doc: &mut Document, factors: &[f32]) -> Result<()> {
+    let Some(&first) = factors.first() else {
+        return Ok(());
+    };
+    let Some((per_unit, unit)) = read(doc) else {
+        return Ok(());
+    };
+    if factors.iter().any(|&factor| factor != first) {
+        doc.catalog_mut()?.remove(KEY);
+    } else if first != 1.0 {
+        set(doc, per_unit * first, &unit)?;
+    }
     Ok(())
 }

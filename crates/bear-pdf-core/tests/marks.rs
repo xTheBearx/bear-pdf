@@ -10,15 +10,23 @@ use bear_pdf_core::shape::Part;
 use lopdf::{Document, Object, dictionary};
 
 fn blank() -> Arc<Vec<u8>> {
+    sheets(&[(600, 800)])
+}
+
+fn sheets(sizes: &[(i64, i64)]) -> Arc<Vec<u8>> {
     let mut doc = Document::with_version("1.5");
     let pages = doc.new_object_id();
-    let page = doc.add_object(dictionary! {
-        "Type" => "Page", "Parent" => pages,
-        "MediaBox" => vec![0.into(), 0.into(), 600.into(), 800.into()],
-    });
+    let mut kids: Vec<Object> = Vec::new();
+    for &(w, h) in sizes {
+        let page = doc.add_object(dictionary! {
+            "Type" => "Page", "Parent" => pages,
+            "MediaBox" => vec![0.into(), 0.into(), w.into(), h.into()],
+        });
+        kids.push(page.into());
+    }
     doc.objects.insert(
         pages,
-        dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 }.into(),
+        dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => sizes.len() as i64 }.into(),
     );
     let root = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
     doc.trailer.set("Root", Object::Reference(root));
@@ -194,4 +202,115 @@ fn a_picture_keeps_its_bytes_when_reshaped() {
     // Fitted without stretching.
     assert!(near(Point::new(area.x1, area.y1), Point::new(200.0, 150.0)));
     assert_eq!(kept, data);
+}
+
+fn review_cloud() -> Shape {
+    Shape::Cloud(Rect::from_corners(
+        Point::new(100., 100.),
+        Point::new(200., 160.),
+    ))
+}
+
+#[test]
+fn review_resize_keeps_cloud_selectable() {
+    let pdf = placed(review_cloud());
+    let small = edit(
+        &pdf,
+        Edit::PageSize {
+            pages: vec![0],
+            width: 300.,
+            height: 400.,
+        },
+    );
+    let mark = only(&small);
+    let cloud = mark.shape.unwrap();
+    let area = cloud.bounds();
+    assert!(
+        area.contains(Point::new(75., 65.)),
+        "drawn at {:?}, handles at {:?}",
+        mark.rect,
+        area
+    );
+    assert_eq!(
+        cloud.part_at(Point::new(50., 50.), 1.),
+        Some(Part::Handle(0))
+    );
+}
+
+#[test]
+fn review_restyle_keeps_cloud_comment() {
+    let noted = edit(
+        &placed(review_cloud()),
+        Edit::CommentAnnotation {
+            page: 0,
+            index: 0,
+            text: "Review".into(),
+        },
+    );
+    assert_eq!(only(&noted).text, "Review");
+    let mut a = annotation(review_cloud());
+    a.width = 3.;
+    let result = edit(
+        &noted,
+        Edit::ChangeAnnotation {
+            page: 0,
+            index: 0,
+            annotation: a,
+        },
+    );
+    let changed = only(&result);
+    assert_eq!(changed.text, "Review");
+    assert_eq!(changed.width, 3.);
+}
+
+fn resized_scale(sizes: &[(i64, i64)], pages: Vec<usize>) -> Option<(f32, String)> {
+    let pdf = edit(
+        &sheets(sizes),
+        Edit::SetScale {
+            per_unit: 100.,
+            unit: "m".into(),
+        },
+    );
+    let small = edit(
+        &pdf,
+        Edit::PageSize {
+            pages,
+            width: 300.,
+            height: 400.,
+        },
+    );
+    let doc = bear_pdf_core::load(&small).unwrap();
+    bear_pdf_core::scale::read(&doc)
+}
+
+#[test]
+fn review_resize_preserves_or_invalidates_calibration() {
+    let sizes = [(600, 800), (800, 600)];
+    assert_eq!(resized_scale(&sizes[..1], vec![0]), Some((50., "m".into())));
+    assert_eq!(resized_scale(&sizes, vec![0, 1]), Some((50., "m".into())));
+    assert_eq!(resized_scale(&sizes, vec![0]), None);
+    assert_eq!(resized_scale(&[(600, 800), (900, 1200)], vec![0, 1]), None);
+    assert_eq!(resized_scale(&sizes, vec![]), Some((100., "m".into())));
+}
+
+#[test]
+fn fitting_a_page_moves_the_callout_handles_and_scales_the_lettering() {
+    let small = edit(
+        &placed(callout()),
+        Edit::PageSize {
+            pages: vec![0],
+            width: 360.,
+            height: 400.,
+        },
+    );
+    let mark = only(&small);
+    assert_eq!(mark.width, 1.);
+    let Some(Shape::Callout { at, tip, size, .. }) = mark.shape else {
+        panic!("the callout must remain editable");
+    };
+    // Half size with 30 points of margin on either side.
+    assert!(near(tip, Point::new(55., 30.)));
+    assert!(near(at, Point::new(130., 50.)));
+    assert_eq!(size, 6.);
+    assert!(mark.rect.contains(tip) && mark.rect.contains(at));
 }

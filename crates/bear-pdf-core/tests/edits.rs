@@ -284,3 +284,58 @@ fn review_compare_finds_an_extra_scanned_page() {
     let differences = compare::compare(&one, &two, &|_, _| true).unwrap();
     assert!(!differences.is_empty(), "a whole image page was added");
 }
+
+#[test]
+fn review_resize_replaces_inherited_crop() {
+    let mut doc = lopdf::Document::load_mem(&file(&["Plan"])).unwrap();
+    let root = doc
+        .catalog()
+        .unwrap()
+        .get(b"Pages")
+        .unwrap()
+        .as_reference()
+        .unwrap();
+    doc.get_dictionary_mut(root)
+        .unwrap()
+        .set("CropBox", vec![0.into(), 0.into(), 400.into(), 600.into()]);
+    let mut data = Vec::new();
+    doc.save_to(&mut data).unwrap();
+    let input = Arc::new(data);
+    let g = source(&input).geometry(0).unwrap();
+    assert_eq!((g.width, g.height), (400.0, 600.0));
+    let out = changed(
+        &input,
+        Edit::PageSize {
+            pages: vec![0],
+            width: 600.,
+            height: 900.,
+        },
+    );
+    let g = source(&out).geometry(0).unwrap();
+    assert_eq!((g.width, g.height), (600.0, 900.0));
+}
+
+#[test]
+fn review_rotation_keeps_words_searchable() {
+    let pdf = file(&["Hello World"]);
+    let hits = |bytes: &Bytes| {
+        text::search(
+            &text::lines(text::letters(&source(bytes), 0).unwrap()),
+            "Hello",
+            false,
+        )
+    };
+    assert!(!hits(&pdf).is_empty());
+    let turned = changed(
+        &pdf,
+        Edit::Rotate {
+            pages: vec![0],
+            degrees: 90,
+        },
+    );
+    assert!(
+        !hits(&turned).is_empty(),
+        "read back {:?}",
+        words(&turned, 0)
+    );
+}

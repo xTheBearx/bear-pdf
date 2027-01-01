@@ -23,12 +23,20 @@ final class Transfers {
 
     static void copy(InputStream source, OutputStream target, long limit)
             throws IOException {
+        copy(source, target, limit, null);
+    }
+
+    static void copy(InputStream source, OutputStream target, long limit,
+            ProviderIO guard) throws IOException {
         if (source == null || target == null) {
             throw new IOException("The file provider is unavailable.");
         }
         byte[] chunk = new byte[64 * 1024];
-        int count;
-        while ((count = source.read(chunk)) != -1) {
+        while (true) {
+            if (guard != null) guard.check();
+            int count = source.read(chunk);
+            if (guard != null) guard.check();
+            if (count == -1) return;
             if (count == 0) {
                 throw new IOException("No data from the file provider.");
             }
@@ -40,10 +48,19 @@ final class Transfers {
         }
     }
 
+    static void verifyImport(long expected, long actual) throws IOException {
+        if (actual > IMPORT_LIMIT || expected > IMPORT_LIMIT) {
+            throw new TooLarge();
+        }
+        if (actual < 1 || (expected >= 0 && actual != expected)) {
+            throw new IOException("Incomplete PDF from the file provider.");
+        }
+    }
+
     static String copyName(String name) {
         int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
         String leaf = name.substring(slash + 1);
-        if (leaf.isEmpty()) {
+        if (leaf.isEmpty() || leaf.length() > 192 || leaf.matches("(?s).*\\p{Cc}.*")) {
             return "Document.pdf";
         }
         if (!leaf.regionMatches(true, leaf.length() - 4, ".pdf", 0, 4)) {

@@ -22,6 +22,11 @@ public final class WorkerTest {
     private static void workerProcess() throws Exception {
         var parser = DocumentBuilderFactory.newInstance().newDocumentBuilder();
         var manifest = parser.parse(new File("src/main/AndroidManifest.xml"));
+        var permissions = manifest.getElementsByTagName("uses-permission");
+        check(permissions.getLength() == 0);
+        var activity = (Element) manifest.getElementsByTagName("activity").item(0);
+        check("singleTask".equals(activity.getAttribute("android:launchMode")));
+        externalFilters(activity);
         var services = manifest.getElementsByTagName("service");
         for (int i = 0; i < services.getLength(); i++) {
             Element service = (Element) services.item(i);
@@ -32,6 +37,27 @@ public final class WorkerTest {
             }
         }
         throw new AssertionError("Missing PDF processing service");
+    }
+
+    private static void externalFilters(Element activity) {
+        var filters = activity.getElementsByTagName("intent-filter");
+        int found = 0;
+        for (int i = 0; i < filters.getLength(); ++i) {
+            var filter = (Element) filters.item(i);
+            var entry = (Element) filter.getElementsByTagName("action").item(0);
+            String action = entry.getAttribute("android:name");
+            if (action.equals("android.intent.action.MAIN")) continue;
+            var data = (Element) filter.getElementsByTagName("data").item(0);
+            check("application/pdf".equals(data.getAttribute("android:mimeType")));
+            if (action.equals("android.intent.action.VIEW")) {
+                check("content".equals(data.getAttribute("android:scheme")));
+                found |= 1;
+            } else {
+                check(action.equals("android.intent.action.SEND"));
+                found |= 2;
+            }
+        }
+        check(found == 3);
     }
 
     private static void commandAndImage(File dir) throws IOException {

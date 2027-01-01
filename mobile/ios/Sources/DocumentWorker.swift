@@ -55,10 +55,12 @@ final class DocumentWorker {
             reply(WorkerResult(gate.rejection(op) ?? Command.busy))
             return
         }
+        let lease = EditLease(operation: op)
         watch(ticket, reply: reply)
         queue.async {
             let result = Self.process(ticket, work)
             DispatchQueue.main.async {
+                lease.end()
                 self.finish(ticket, result, reply)
                 drained()
             }
@@ -103,9 +105,14 @@ final class DocumentWorker {
             return try work(ticket)
         } catch FileIssue.oversized {
             return WorkerResult(Command.oversized)
+        } catch FileIssue.incomplete {
+            return WorkerResult(Command.incomplete)
         } catch FileIssue.expired {
             return WorkerResult(Command.timeout)
         } catch {
+            if ticket.operation == "open" {
+                return WorkerResult(Command.providerError)
+            }
             return WorkerResult(Command.failure)
         }
     }

@@ -5,12 +5,15 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -29,15 +32,24 @@ public final class MainActivity extends Activity {
     private static final String FAILURE =
             "{\"ok\":false,\"error\":\"Could not complete that action."
                     + " Please try again.\"}";
+    private static final String CANCELLED_SAVE =
+            "{\"ok\":false,\"error\":\"Save stopped. Check the destination"
+                    + " for a partial copy.\"}";
+    private static final String PROVIDER_BUSY =
+            "{\"ok\":false,\"error\":\"The provider is taking too long."
+                    + " Check any partial copy and try a local folder.\"}";
     private static final String TOO_LARGE =
             "{\"ok\":false,\"error\":\"Choose a PDF of 32 MiB or less.\"}";
     // Recreated activities must wait for any in-flight writes.
     private static final ExecutorService WORKER =
             Executors.newSingleThreadExecutor();
+    private final PendingOpen<Uri> incoming = new PendingOpen<>();
     private WebView web;
+    private FrameLayout frame;
     private Documents documents;
     private JSONObject pending;
     private PdfWorker worker;
+    private int nextPicker;
     private int pickerId;
     private long activeId;
     private boolean ready;
@@ -46,6 +58,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // Run after all prior transfers, before this reader can start one.
+        WORKER.execute(() -> PrivateCache.clean(getCacheDir()));
+        if (state == null) ExternalPdf.offer(this, getIntent(), incoming);
         web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setAllowFileAccess(false);
@@ -55,6 +70,9 @@ public final class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         web.setSaveEnabled(false);
+        web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        web.setImportantForContentCapture(
+                View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
         web.setWebViewClient(new LocalAssets(
                 getAssets(), this::pageReady, this::replaceRenderer));
         web.addJavascriptInterface(new Bridge(), "BearAndroid");
@@ -70,8 +88,10 @@ public final class MainActivity extends Activity {
     private void fitWindow() {
         if (Build.VERSION.SDK_INT < 35) {
             getWindow().setDecorFitsSystemWindows(false);
+            getWindow().setStatusBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(Color.TRANSPARENT);
         }
-        FrameLayout frame = new FrameLayout(this);
+        frame = new FrameLayout(this);
         frame.addView(web);
         frame.setOnApplyWindowInsetsListener((view, window) -> {
             Insets safe = window.getInsets(WindowInsets.Type.systemBars()
@@ -100,6 +120,21 @@ public final class MainActivity extends Activity {
         ready = true;
         sendKeyboard();
         sendTextScale();
+        offerIncoming();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (ExternalPdf.offer(this, intent, incoming)) offerIncoming();
+    }
+
+    private void offerIncoming() {
+        String token = incoming.token();
+        if (ready && web != null && token != null) {
+            web.evaluateJavascript("window.bearIncoming?.("
+                    + JSONObject.quote(token) + ")", null);
+        }
     }
 
     private void sendTextScale() {
@@ -114,8 +149,31 @@ public final class MainActivity extends Activity {
         if (web != null) web.requestApplyInsets();
     }
 
+    private void trimPageCache() {
+        if (ready && web != null) {
+            web.evaluateJavascript("window.bearMemoryPressure?.()", null);
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        trimPageCache();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onLowMemory() {
+        super.onLowMemory();
+        trimPageCache();
+    }
+
     private void goBack() {
-        if (pending != null || web == null) return;
+        if (web == null) return;
+        if (pending != null) {
+            if (documents != null) documents.cancel();
+            return;
+        }
         web.evaluateJavascript("window.bearBack?.()", result -> {
             if ("false".equals(result) || !ready) moveTaskToBack(true);
         });
@@ -127,7 +185,23 @@ public final class MainActivity extends Activity {
         goBack();
     }
 
+    private void updateChrome(boolean dark, int background) {
+        if (web == null || isDestroyed()) return;
+        frame.setBackgroundColor(background);
+        WindowInsetsController bars = getWindow().getInsetsController();
+        if (bars == null) return;
+        int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        bars.setSystemBarsAppearance(dark ? 0 : mask, mask);
+    }
+
     public final class Bridge {
+        @JavascriptInterface
+        public void setChrome(boolean dark, String color) {
+            if (color == null || !color.matches("#[0-9A-Fa-f]{6}")) return;
+            runOnUiThread(() -> updateChrome(dark, Color.parseColor(color)));
+        }
+
         @JavascriptInterface
         public void postMessage(String message) {
             if (!Exchange.admissible(message)) return;
@@ -144,7 +218,12 @@ public final class MainActivity extends Activity {
     private void accept(long id, JSONObject request) {
         if (isDestroyed() || web == null) return;
         String op = request.optString("op");
-        if (pending != null || request.has("path")
+        if ("decline".equals(op) && !request.has("path")) {
+            Uri uri = incoming.take(request.optString("incoming"));
+            deliver(id, uri == null ? CANCEL : "{\"ok\":true}");
+            return;
+        }
+        if (activeId != 0 || pending != null || request.has("path")
                 || !Transfers.allowed(op, worker != null)) {
             deliver(id, FAILURE);
             return;
@@ -154,12 +233,21 @@ public final class MainActivity extends Activity {
             documents = new Documents(this, worker);
         }
         activeId = id;
+        if ("open".equals(op) && request.has("incoming")) {
+            Uri uri = incoming.take(request.optString("incoming"));
+            request.remove("incoming");
+            pending = request;
+            transfer(uri);
+            return;
+        }
         if ("open".equals(op) || "save".equals(op)) {
             pending = request;
-            pickerId = pickerId % 65535 + 1;
+            nextPicker = nextPicker % 65535 + 1;
+            pickerId = nextPicker;
             try {
                 startActivityForResult(Documents.picker(request), pickerId);
             } catch (ActivityNotFoundException | SecurityException e) {
+                pickerId = 0;
                 pending = null;
                 activeId = 0;
                 deliver(id, FAILURE);
@@ -189,6 +277,7 @@ public final class MainActivity extends Activity {
         runOnUiThread(() -> {
             if (source != worker || web == null || isDestroyed()) return;
             worker = null;
+            pickerId = 0;
             pending = null;
             documents = null;
             // A success already sent to the WebView is now an idle loss.
@@ -200,11 +289,15 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int status, Intent data) {
         super.onActivityResult(code, status, data);
-        if (code != pickerId || pending == null) return;
-        Uri uri = data == null ? null : data.getData();
+        if (pickerId == 0 || code != pickerId || pending == null) return;
+        pickerId = 0;
+        transfer(status == RESULT_OK && data != null ? data.getData() : null);
+    }
+
+    private void transfer(Uri uri) {
         JSONObject request = pending;
         long id = request.optLong("id");
-        if (status != RESULT_OK || uri == null) {
+        if (uri == null) {
             pending = null;
             activeId = 0;
             deliver(id, CANCEL);
@@ -216,6 +309,11 @@ public final class MainActivity extends Activity {
             if (source.stopped()) return;
             try {
                 reply(source, id, files.transfer(request, uri), true);
+            } catch (ProviderIO.Cancelled e) {
+                boolean save = "save".equals(request.optString("op"));
+                reply(source, id, save ? CANCELLED_SAVE : CANCEL, true);
+            } catch (ProviderIO.Unavailable e) {
+                reply(source, id, PROVIDER_BUSY, true);
             } catch (Transfers.TooLarge e) {
                 reply(source, id, TOO_LARGE, true);
             } catch (IOException | JSONException | RuntimeException e) {

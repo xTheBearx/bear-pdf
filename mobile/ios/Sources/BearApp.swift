@@ -17,6 +17,21 @@ final class BearApp: UIResponder, UIApplicationDelegate {
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
+    private let cover = UIView()
+
+    // Keep the current PDF and filenames out of the app switcher snapshot.
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        guard let window else { return }
+        cover.frame = window.bounds
+        cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cover.backgroundColor = .systemBackground
+        cover.accessibilityViewIsModal = true
+        window.addSubview(cover)
+    }
+
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        cover.removeFromSuperview()
+    }
 
     func scene(
         _ scene: UIScene,
@@ -25,9 +40,26 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     ) {
         guard let scene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = ReaderViewController()
+        let reader = ReaderViewController()
+        window.rootViewController = reader
         self.window = window
         window.makeKeyAndVisible()
+        offer(options.urlContexts, to: reader)
+    }
+
+    func scene(
+        _ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>
+    ) {
+        let root = window?.rootViewController
+        guard let reader = root as? ReaderViewController else { return }
+        offer(contexts, to: reader)
+    }
+
+    private func offer(
+        _ contexts: Set<UIOpenURLContext>, to reader: ReaderViewController
+    ) {
+        guard contexts.count == 1, let context = contexts.first else { return }
+        reader.offer(context.url)
     }
 }
 
@@ -38,6 +70,7 @@ final class ReaderViewController: UIViewController, WKNavigationDelegate {
     private var web: WKWebView?
     private var keyboardHeight: CGFloat?
     private var loadingReader = false
+    private var ready = false
     private lazy var bridge = DocumentBridge(host: self)
 
     override func viewDidLoad() {
@@ -89,6 +122,7 @@ final class ReaderViewController: UIViewController, WKNavigationDelegate {
 
     private func loadIndex() {
         guard let index, let web else { return }
+        ready = false
         loadingReader = true
         let assets = index.deletingLastPathComponent()
         web.loadFileURL(index, allowingReadAccessTo: assets)
@@ -127,9 +161,45 @@ final class ReaderViewController: UIViewController, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        ready = true
+        announceIncoming()
         syncTextSize()
         keyboardHeight = nil
         updateKeyboard()
+    }
+
+    func offer(_ url: URL) {
+        if bridge.incoming.offer(url) { announceIncoming() }
+    }
+
+    private func announceIncoming() {
+        guard ready, let token = bridge.incoming.token else { return }
+        web?.callAsyncJavaScript(
+            "window.bearIncoming?.(token)", arguments: ["token": token],
+            in: nil, in: .page, completionHandler: nil
+        )
+    }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        guard ready else { return }
+        web?.callAsyncJavaScript(
+            "window.bearMemoryPressure?.()", arguments: [:],
+            in: nil, in: .page, completionHandler: nil
+        )
+    }
+
+    // VoiceOver's two-finger scrub follows the same guarded close path.
+    override func accessibilityPerformEscape() -> Bool {
+        guard ready, presentedViewController == nil, let web else {
+            return super.accessibilityPerformEscape()
+        }
+        if (keyboardHeight ?? 0) > 0 && view.endEditing(false) { return true }
+        web.callAsyncJavaScript(
+            "window.bearBack?.()", arguments: [:],
+            in: nil, in: .page, completionHandler: nil
+        )
+        return true
     }
 
     override func viewDidLayoutSubviews() {
@@ -151,6 +221,7 @@ final class ReaderViewController: UIViewController, WKNavigationDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // The render process may be reclaimed while switching apps.
+        ready = false
         bridge.whenIdle { [weak self] in self?.loadIndex() }
     }
 

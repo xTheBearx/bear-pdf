@@ -1,26 +1,61 @@
 // Package the same Rust library and offline mobile interface used by iOS.
 plugins {
-    id 'com.android.application' version '8.8.2'
+    id 'com.android.application' version '8.10.1'
 }
 
 def workspace = file('../..')
 def manifest = new File(workspace, 'Cargo.toml').text
 def bearVersion = (manifest =~ /(?m)^version\s*=\s*"([\d.]+)"/)[0][1]
+def mobileVersion = providers.environmentVariable('BEAR_MOBILE_VERSION').orNull
+def mobileBuild = providers.environmentVariable('BEAR_MOBILE_BUILD').orNull
 def parts = bearVersion.tokenize('.').collect { it.toInteger() }
+def debugCode = parts[0] * 1000000 + parts[1] * 1000 + parts[2]
+def keyPath = providers.environmentVariable('BEAR_ANDROID_KEYSTORE').orNull
+def aliasName = providers.environmentVariable('BEAR_ANDROID_KEY_ALIAS').orNull
+def keyPass = providers.environmentVariable('BEAR_ANDROID_KEY_PASSWORD').orNull
+def storePass = providers.environmentVariable('BEAR_ANDROID_STORE_PASSWORD').orNull
+def credentials = [keyPath, aliasName, keyPass, storePass].every { it }
+if (mobileVersion != null && !(mobileVersion ==~ /[0-9]+[.][0-9]+[.][0-9]+/)) {
+    throw new GradleException('Set BEAR_MOBILE_VERSION to the mobile X.Y.Z version.')
+}
+if (mobileBuild != null && (!(mobileBuild ==~ /[1-9][0-9]{0,9}/) ||
+        mobileBuild.toLong() > 2100000000L)) {
+    throw new GradleException('Use a mobile build number from 1 through 2100000000.')
+}
+def tokens = file('../web/tokens.css')
 def staged = layout.buildDirectory.dir('host')
 def library = new File(workspace, 'target/aarch64-linux-android/release/libbear_pdf_mobile.so')
 
 android {
     namespace 'org.beardesign.pdf'
-    compileSdk 35
+    compileSdk 36
+    buildToolsVersion '36.0.0'
 
     defaultConfig {
         applicationId 'org.beardesign.pdf'
+        testInstrumentationRunner 'org.beardesign.pdf.DeviceChecks'
         minSdk 30
-        targetSdk 35
-        versionName bearVersion
-        versionCode parts[0] * 1000000 + parts[1] * 1000 + parts[2]
+        targetSdk 36
+        versionName mobileVersion ?: bearVersion
+        versionCode mobileBuild == null ? debugCode : mobileBuild.toInteger()
         ndk { abiFilters 'arm64-v8a' }
+    }
+
+    signingConfigs {
+        if (credentials) {
+            distribution {
+                storeFile file(keyPath)
+                storePassword storePass
+                keyAlias aliasName
+                keyPassword keyPass
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (credentials) signingConfig signingConfigs.distribution
+        }
     }
 
     compileOptions {
@@ -37,6 +72,7 @@ android {
 
 def prepare = tasks.register('prepareBear', Sync) {
     inputs.file library
+    inputs.file '../web/notices.generated.js'
     inputs.files '../web/index.html', '../web/tokens.css', '../web/fonts/Inter-Regular.ttf'
     from(library) { into 'jni/arm64-v8a' }
     from(new File(workspace, 'packaging/bear-pdf-256.png')) {
@@ -46,3 +82,21 @@ def prepare = tasks.register('prepareBear', Sync) {
     into staged
 }
 tasks.named('preBuild') { dependsOn prepare }
+
+// Release tasks fail before packaging an unsigned or unversioned candidate.
+def checkDistribution = tasks.register('checkDistribution') {
+    doLast {
+        if (!mobileVersion || !mobileBuild) {
+            throw new GradleException('Set BEAR_MOBILE_VERSION and BEAR_MOBILE_BUILD.')
+        }
+        if (!tokens.getText('UTF-8').contains("--version: ${mobileVersion};")) {
+            throw new GradleException('Prepare the mobile assets with this release version.')
+        }
+        if (!credentials) {
+            throw new GradleException('Supply all four BEAR_ANDROID signing variables.')
+        }
+    }
+}
+tasks.configureEach {
+    if (name == 'preReleaseBuild') dependsOn checkDistribution
+}

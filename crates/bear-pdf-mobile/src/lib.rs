@@ -96,16 +96,18 @@ impl App {
         }
         let draft = path.join("recovery.pdf");
         files::cleanup(&draft)?;
-        if !draft.exists() {
+        let has_draft = files::has_draft(&draft)?;
+        if !has_draft {
             files::clear_attempt(&draft)?;
         }
         self.copying_draft = false;
+        self.session.cancel_save();
         self.directory = Some(path.to_owned());
         if self.session.bytes().is_ok() {
             return self.session.request(&json!({"op":"state"}));
         }
         Ok(json!({
-            "draft": draft.exists(),
+            "draft": has_draft,
             "draftBlocked": files::blocked(&draft)
         }))
     }
@@ -125,16 +127,16 @@ impl App {
             return Err("There is no interrupted recovery copy.".into());
         }
         self.copying_draft = false;
-        files::write_new(path, &files::read(draft)?)?;
+        files::copy_draft(draft, path)?;
         self.copying_draft = true;
         Ok(json!({}))
     }
 
     fn open(&mut self, path: &Path, req: &Value, draft: &Path) -> Reply {
-        if self.dirty() || draft.exists() {
+        if self.dirty() || files::has_draft(draft)? {
             return Err("Save or discard your changes first.".into());
         }
-        let name = req["name"].as_str().unwrap_or("Document.pdf");
+        let name = files::display_name(req["name"].as_str());
         self.session.open(files::read(path)?, name)
     }
 
@@ -161,8 +163,14 @@ impl App {
         }
         self.copying_draft = false;
         if req["op"] == "recover" {
+            // Resource refusal before parsing is safe to retry. A failed
+            // parse or interrupted first display still leaves the marker.
+            if files::blocked(draft) {
+                return Err("Recovery paused. Save the unopened draft.".into());
+            }
+            let bytes = files::read(draft)?;
             files::begin_attempt(draft)?;
-            self.session.open(files::read(draft)?, "Recovered.pdf")?;
+            self.session.open(bytes, "Recovered.pdf")?;
             self.recovery = Recovery::Opened;
             return self.session.request(&json!({"op":"recovered"}));
         }
@@ -174,6 +182,10 @@ impl App {
     }
 
     fn save(&mut self, path: &Path) -> Reply {
+        // A failed retry must not leave an older acknowledgement valid.
+        self.copying_draft = false;
+        self.session.cancel_save();
+        budget::checkpoint()?;
         files::write_new(path, self.session.bytes()?)?;
         self.session.preparing_save()?;
         // Only the native provider's later acknowledgement marks it saved.
@@ -190,7 +202,7 @@ impl App {
             req["id"] = req["field"].take();
         }
         let mut reply = self.session.request(&req)?;
-        let frame = req["op"] == "render" && req["preview"] != true;
+        let frame = req["op"] == "render" && req["preview"] != true && req.get("region").is_none();
         if frame && self.recovery != Recovery::Idle {
             self.recovery = Recovery::Rendered;
             reply["confirmDisplay"] = true.into();

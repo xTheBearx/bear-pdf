@@ -28,7 +28,9 @@ The commands it runs are listed in [AGENTS.md](AGENTS.md).
 Start with the [mobile guide](docs/MOBILE.md). The
 [Android host](mobile/android/README.md) and
 [iOS and iPadOS host](mobile/ios/README.md) each have their own device
-build and test instructions. Neither is part of the desktop tag workflow.
+build and test instructions. The [mobile release guide](docs/MOBILE-RELEASE.md)
+covers the local signing workflow, physical devices and beta checks.
+Mobile builds use separate source tags and independent build numbers.
 
 The operating system selects the app. Only the mobile hosts load
 `mobile/web/index.html`. Local scripts and packaged fonts provide the
@@ -45,6 +47,21 @@ acknowledge a save. The Rust service owns the document, validates edits and
 inspects imports, including recovery copies. File bytes stay in the app.
 Only the picker host transfers a copy to a chosen provider. See the
 [code map](docs/CODE-MAP.md) for the entry points.
+
+Only the native host holds incoming URIs and URLs. It offers a one-use
+identifier to the reader, which defers switching during edits, modal
+operations and recovery. Both pickers and incoming files go through the
+same private staging path. Android provider operations have a separate
+120-second wait and a bounded pool. Late completion cannot mark a save.
+
+The base page remains available behind a high-detail viewport. The
+renderer clips the rotated page to a normalized rectangle. Each raster
+is bounded by 2 million pixels and 2,048 per side, with a 16,384-unit
+virtual dimension cap for regions. New requests cancel queued refinements
+and invalidate superseded replies. An active Rust render runs to its
+next checkpoint or completion. The web cache keeps only previously
+visited neighbors within 12 MiB of estimated decoded and encoded storage.
+This excludes browser overhead. Edits and memory warnings clear the cache.
 
 ### Mobile PDF safeguards
 
@@ -132,10 +149,13 @@ and skip the browser installation.
 python3 -m pip install playwright pillow reportlab pypdf
 python3 -m playwright install chromium
 rustup target add aarch64-linux-android aarch64-apple-ios
+cargo fetch --locked
 bash tools/check_mobile.sh
 ```
 
-The script stages generated mobile assets, runs Rust and JVM tests, and
+Run packaging and checks sequentially. Both regenerate versioned assets.
+The notice generator uses both locked mobile dependency trees offline.
+The script stages these assets, runs Rust, JVM and Apple packaging tests, and
 drives the production HTML through the host Rust library with temporary
 picker paths. Use small injected budgets and clock values for boundary
 tests. The suite exercises both host interfaces in Chromium, including
@@ -154,7 +174,7 @@ visual change, run `python3 mobile/tests/test_visual.py --update` after the
 mobile build, review the changed PNGs and repeat the checks. Keep desktop
 references unchanged for mobile work.
 
-## Publish a release
+## Publish a desktop release
 
 The release workflow runs only for a stable `vX.Y.Z` tag. Mobile apps are
 available to build from source and are outside this desktop workflow.

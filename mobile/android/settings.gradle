@@ -1,4 +1,4 @@
-// Only the Android packaging plug-in requires an external repository.
+// The Android plugin and its resource compiler use Google Maven.
 pluginManagement {
     repositories {
         google()
@@ -7,3 +7,10 @@ pluginManagement {
     }
 }
 rootProject.name = 'BearPDF'
+
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}

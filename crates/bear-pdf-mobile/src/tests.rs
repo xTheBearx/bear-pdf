@@ -282,6 +282,11 @@ fn interrupted_recovery_can_only_be_copied_or_explicitly_discarded() {
     assert!(host.send(DISPLAYED).is_err());
     host.send(r#"{"op":"render","preview":true,"page":0,"width":120}"#)
         .unwrap();
+    let area = json!({
+        "op":"render", "page":0, "width":240,
+        "region":{"x":0.1, "y":0.1, "w":0.25, "h":0.25}
+    });
+    assert!(host.send(&area.to_string()).unwrap()["confirmDisplay"].is_null());
     assert!(host.send(DISPLAYED).is_err());
     assert_eq!(host.restart()["draftBlocked"], true);
     assert!(host.send(RECOVER).is_err());
@@ -352,4 +357,110 @@ fn large_scan_recovery_renders_a_reduced_view_and_keeps_original_bytes() {
     let saved = fs::read(copy).unwrap();
     assert!(saved.windows(compressed.len()).any(|b| b == compressed));
     assert_eq!(fs::read(host.input()).unwrap(), input);
+}
+
+#[test]
+fn dead_pickers_cannot_clear_a_draft_after_failed_retry_or_reader_restart() {
+    let mut host = Host::opened();
+    host.send(ROTATE).unwrap();
+    let edited = fs::read(host.draft()).unwrap();
+    for restart in [false, true] {
+        let path = host.folder.join(format!("Attempt-{restart}.pdf"));
+        host.app.command(SAVE, &path).unwrap();
+        if restart {
+            assert_eq!(
+                host.app.command(START, &host.folder).unwrap()["dirty"],
+                true
+            );
+        } else {
+            assert!(host.app.command(SAVE, &path).is_err());
+        }
+        assert!(host.send(r#"{"op":"saved"}"#).is_err());
+        assert_eq!(fs::read(&path).unwrap(), edited);
+        assert_eq!(fs::read(host.draft()).unwrap(), edited);
+    }
+    assert_eq!(host.restart()["draft"], true);
+    assert_eq!(host.send(RECOVER).unwrap()["dirty"], true);
+    assert_eq!(host.app.session.bytes().unwrap(), edited);
+}
+
+#[test]
+fn refusing_recovery_before_parsing_keeps_the_draft_retryable() {
+    use crate::budget::limited;
+    use std::time::Duration;
+
+    let mut host = Host::opened();
+    host.send(ROTATE).unwrap();
+    let edited = fs::read(host.draft()).unwrap();
+    host.restart();
+    for (ram, time) in [(1, Duration::from_secs(5)), (usize::MAX, Duration::ZERO)] {
+        limited(ram, time, || assert!(host.send(RECOVER).is_err()));
+        assert_eq!(host.restart()["draftBlocked"], false);
+        assert_eq!(fs::read(host.draft()).unwrap(), edited);
+    }
+    assert_eq!(host.send(RECOVER).unwrap()["dirty"], true);
+}
+
+#[test]
+fn quarantined_export_is_bounded_and_cleans_up_interrupted_writes() {
+    use crate::budget::limited;
+    use std::time::Duration;
+
+    let mut host = Host::new();
+    let data = vec![42; 129 * 1024 + 1];
+    fs::write(host.draft(), &data).unwrap();
+    assert!(host.send(RECOVER).is_err());
+    let copy = host.folder.join("Unopened.pdf");
+    limited(usize::MAX, Duration::ZERO, || {
+        assert!(host.app.command(COPY_DRAFT, &copy).is_err());
+    });
+    assert!(!copy.exists());
+    assert!(host.send(r#"{"op":"saved"}"#).is_err());
+    limited(32 * 1024, Duration::from_secs(5), || {
+        host.app.command(COPY_DRAFT, &copy).unwrap();
+    });
+    assert_eq!(fs::read(&copy).unwrap(), data);
+    assert_eq!(host.restart()["draftBlocked"], true);
+    assert_eq!(fs::read(host.draft()).unwrap(), data);
+}
+
+#[test]
+fn incoming_documents_cannot_replace_edits_or_recovery_without_confirmation() {
+    let mut host = Host::opened();
+    host.send(ROTATE).unwrap();
+    let changed = fs::read(host.draft()).unwrap();
+    let staged = host.folder.join("handoff.pdf");
+    fs::write(&staged, file(&["Incoming"]).as_slice()).unwrap();
+    let incoming = json!({
+        "op":"open", "discard":true, "confirmed":true, "name":"folder/Hello.pdf"
+    })
+    .to_string();
+    assert!(host.app.command(&incoming, &staged).is_err());
+    assert_eq!(host.app.session.bytes().unwrap(), changed);
+    host.restart();
+    assert!(host.app.command(&incoming, &staged).is_err());
+    assert_eq!(fs::read(host.draft()).unwrap(), changed);
+    host.send(r#"{"op":"discard","confirmed":true}"#).unwrap();
+    let opened = host.app.command(&incoming, &staged).unwrap();
+    assert_eq!(opened["name"], "Hello.pdf");
+    assert_eq!(
+        host.app.session.bytes().unwrap(),
+        fs::read(&staged).unwrap()
+    );
+}
+
+#[test]
+fn incoming_display_names_are_short_labels_without_paths_or_controls() {
+    use super::files::display_name;
+    for label in [
+        "",
+        ".hidden",
+        "dir/",
+        "x\n.pdf",
+        "x\u{202e}fdp.exe",
+        &"w".repeat(210),
+    ] {
+        assert_eq!(display_name(Some(label)), "Document.pdf");
+    }
+    assert_eq!(display_name(Some(r"dir\東京.pdf")), "東京.pdf");
 }

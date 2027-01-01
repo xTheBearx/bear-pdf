@@ -5,8 +5,8 @@ import ctypes
 import json
 import os
 import sys
-import time
 import tempfile
+import time
 from pathlib import Path
 
 from reportlab.pdfgen.canvas import Canvas
@@ -61,6 +61,8 @@ class Reader:
         self.errors = []
         self.cancel = False
         self.calls = []
+        self.offer = None
+        self.failure = None
         self.browser = api.chromium.launch(
             executable_path=os.environ.get("BEAR_CHROMIUM")
         )
@@ -77,6 +79,17 @@ class Reader:
         command = json.loads(raw)
         op = command["op"]
         self.calls.append(op)
+        if op == self.failure:
+            return {"ok": False, "error": "Storage unavailable"}
+        if "incoming" in command:
+            if command.pop("incoming") != self.offer:
+                return {"ok": False, "cancelled": True}
+            self.offer = None
+            if op == "decline":
+                return {"ok": True}
+            assert op == "open"
+            command["name"] = "Incoming.pdf"
+            return self.dispatch(command, self.input)
         if op == "start":
             return self.dispatch(command, self.root)
         if op == "open":

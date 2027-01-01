@@ -17,12 +17,17 @@ let previousThumbs = "";
 let serial = Promise.resolve();
 let epoch = 0;
 let stopped = false;
+let recoveryPending = false;
 
 function interrupted(reply) {
   epoch++;
   stopped = true;
   for (const deliver of pending.values()) deliver({ cancelled: true });
   pending.clear();
+  if (dialog.open && draftText && draftText.value !== draftText.defaultValue) {
+    one("#retained textarea").value = draftText.value;
+    one("#retained").hidden = false;
+  }
   if (dialog.open) dismiss();
   start(false, false, reply.error || "PDF processing stopped.");
 }
@@ -35,10 +40,10 @@ window.bearReceive = (id, response) => {
   if (deliver) deliver(response);
 };
 
-function request(op, fields = {}) {
+function request(op, fields = {}, needed = () => true) {
   const current = epoch;
   const send = () => {
-    if (current !== epoch || (stopped && op !== "start")) throw null;
+    if (!needed() || current !== epoch || (stopped && op !== "start")) throw null;
     return post(op, fields);
   };
   const result = serial.then(send);
@@ -94,25 +99,40 @@ async function perform(action) {
     position();
   } finally {
     busy = false;
+    queueMicrotask(checkIncoming);
     clearTimeout(timer);
     if (one("output").textContent === "Working…") status("");
   }
 }
 
 async function begin() {
-  const state = await request("start");
+  let state;
+  try {
+    state = await request("start");
+  } catch (error) {
+    // Never expose an open gesture before recovery has been checked.
+    if (error) {
+      stopped = true;
+      start(false, false, error.message || "Could not start the reader.");
+    }
+    return;
+  }
   stopped = false;
   if (state.pages) return display(state, true, true);
   start(state.draft, state.draftBlocked);
 }
 
 function start(draft = false, blocked = false, failure = "") {
+  clearDetail();
+  nearby.clear();
+  recoveryPending = draft;
   previousThumbs = "";
   generation++;
   doc = null;
   geometry = null;
   delete root.dataset.layout;
   picture.removeAttribute("src");
+  one("#reading").textContent = "";
   one("#thumbs").replaceChildren();
   one(".name").replaceChildren();
   one("#window").hidden = true;
@@ -140,11 +160,18 @@ function updateHeader() {
   one("#next").disabled = doc.page === doc.pages - 1;
   one('[data-open="Page"]').textContent = (doc.page + 1) + " / " + doc.pages;
   one("#zoom").textContent = zoom;
+  picture.alt = "Page " + (doc.page + 1);
+  const label = picture.alt + " of " + doc.pages;
+  paper.setAttribute("aria-label", label + ". Use Page text to read the words.");
+  const reading = doc.name + ", " + label + (doc.dirty ? ", unsaved" : "");
+  if (one("#reading").textContent !== reading) one("#reading").textContent = reading;
 }
 
 function prepareDisplay(state, fresh) {
+  recoveryPending = false;
   doc = state;
   if (fresh) {
+    pressure = false;
     view = "Read";
     zoom = fits[0];
     selected = "Pan";
@@ -158,13 +185,13 @@ function prepareDisplay(state, fresh) {
   generation++;
   geometry = null;
   picture.removeAttribute("src");
-  picture.alt = "Page " + (doc.page + 1);
   one("#thumbs").replaceChildren();
   arrange();
 }
 
-async function display(state, fresh = false, defer = false) {
+async function display(state, fresh = false, defer = false, navigating = false) {
   const reset = fresh || doc?.page !== state.page;
+  const hit = pageFromCache(state.page, navigating);
   prepareDisplay(state, fresh);
   if (defer) {
     openSheet("Reader restarted", "Choose whether to display the page.");
@@ -173,11 +200,21 @@ async function display(state, fresh = false, defer = false) {
     row("Close document");
     return;
   }
-  geometry = await request("render", { page: doc.page, width: 1440 });
+  const active = generation;
+  const result = hit || await request("render", { page: doc.page, width: 1440 });
+  if (active !== generation) return;
+  geometry = result;
   picture.src = geometry.image;
   if (geometry.confirmDisplay) {
-    await picture.decode();
+    try {
+      await picture.decode();
+    } catch {
+      if (active !== generation) return;
+      throw Error("Page display failed. Save a copy before closing.");
+    }
+    if (active !== generation) return;
     await request("displayed");
+    if (active !== generation) return;
   }
   arrange();
   if (reset) paper.scrollTo(0, 0);
@@ -203,7 +240,7 @@ function thumbnails() {
     mark(entry, page === doc.page);
     list.append(entry);
   }
-  loadThumbnails(list, key);
+  if (!pressure) loadThumbnails(list, key);
 }
 
 async function loadThumbnails(list, key) {
@@ -213,7 +250,7 @@ async function loadThumbnails(list, key) {
     try {
       const { image } = await request("render", {
         page, width: 180, preview: true,
-      });
+      }, () => key === previousThumbs && !pressure);
       if (key !== previousThumbs) return;
       const thumb = new Image();
       thumb.alt = "";
@@ -238,23 +275,24 @@ function fitPage() {
   const factor = Math.min(scale, 32000 / Math.max(width, height));
   sheet.style.width = Math.max(1, width * factor) + "px";
   sheet.style.height = Math.max(1, height * factor) + "px";
+  scheduleDetail();
   paper.classList.toggle("inking", view === "Edit" && selected !== "Pan");
 }
 
 async function go(page) {
   if (!doc || page < 0 || page >= doc.pages) return;
-  await display(await request("go", { page }));
+  await display(await request("go", { page }), false, false, true);
 }
 
 async function change(op, fields = {}) {
   await display(await request(op, fields));
 }
 
-async function save() {
+async function save(keepPrompt = false) {
   const name = doc.name.replace(/\.pdf$/i, "") + " copy.pdf";
   doc = await request("save", { name });
   updateHeader();
-  if (dialog.open) dismiss();
+  if (dialog.open && !keepPrompt) dismiss();
   if (doc.warning) openSheet("Recovery", doc.warning);
   else status("Copy saved");
 }

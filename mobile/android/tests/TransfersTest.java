@@ -6,6 +6,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 public final class TransfersTest {
@@ -25,13 +27,42 @@ public final class TransfersTest {
         check(!Transfers.allowed("", true));
     }
 
+    private static void offeredDocument() {
+        var pending = new PendingOpen<String>();
+        check(pending.take(null) == null);
+        pending.offer("first");
+        String stale = pending.token();
+        pending.offer("second");
+        String current = pending.token();
+        check(!stale.equals(current));
+        check(pending.take(stale) == null);
+        check(pending.take(null) == null);
+        check(pending.take("second") == null);
+        check("second".equals(pending.take(current)));
+        check(pending.take(current) == null);
+        check(pending.token() == null);
+        check(!Transfers.allowed("decline", true));
+    }
+
     private static void fileNames() {
         check("paper.PDF".equals(Transfers.copyName("/docs/paper.PDF")));
         check("paper.pdf".equals(Transfers.copyName("C:\\docs\\paper")));
         check("Document.pdf".equals(Transfers.copyName("")));
+        check("Document.pdf".equals(Transfers.copyName("line\nbreak.pdf")));
+        check("Document.pdf".equals(Transfers.copyName("x".repeat(2048))));
     }
 
     private static void copies() throws IOException {
+        Transfers.verifyImport(-1, 20);
+        Transfers.verifyImport(20, 20);
+        for (int length : new int[]{0, 19, 21}) {
+            try {
+                Transfers.verifyImport(20, length);
+                throw new AssertionError("Accepted a partial provider read");
+            } catch (IOException expected) {
+                check(expected.getMessage().contains("Incomplete"));
+            }
+        }
         byte[] source = new byte[65537];
         source[65536] = 1;
         ByteArrayOutputStream target = new ByteArrayOutputStream();
@@ -89,9 +120,51 @@ public final class TransfersTest {
         }
     }
 
+    private static void interruptedTransfers() throws IOException {
+        Path root = Files.createTempDirectory("private-cache");
+        Path untouched = Files.createFile(root.resolve("draft.pdf"));
+        Path unrelated = Files.createDirectory(root.resolve("pdf-preview"));
+        Path other = Files.createFile(unrelated.resolve("copy.pdf"));
+        Path foreign = Files.createFile(root.resolve("other.response"));
+        Path stage = new PrivateCache(root.toFile()).copy.toPath();
+        Files.write(stage, new byte[]{1, 2, 3});
+        Exchange abandoned = new Exchange(root.toFile());
+        check(abandoned.send("request"));
+        abandoned.answer("reply");
+        PrivateCache.clean(root.toFile());
+        check(!Files.exists(stage.getParent()));
+        check(!Files.exists(root.resolve(abandoned.token + ".request")));
+        check(!Files.exists(root.resolve(abandoned.token + ".response")));
+        Files.delete(untouched);
+        Files.delete(other);
+        Files.delete(unrelated);
+        Files.delete(foreign);
+        Files.delete(root);
+    }
+
+    private static void preserveSymlinks() throws IOException {
+        Path root = Files.createTempDirectory("private-cache");
+        Path real = Files.createDirectory(root.resolve("other"));
+        Path keep = Files.createFile(real.resolve("copy.pdf"));
+        Path alias = root.resolve("pdf-123");
+        try {
+            Files.createSymbolicLink(alias, real);
+            PrivateCache.clean(root.toFile());
+            Files.delete(alias);
+        } catch (UnsupportedOperationException e) {
+            // This filesystem has no symbolic links.
+        }
+        Files.delete(keep);
+        Files.delete(real);
+        Files.delete(root);
+    }
+
     public static void main(String[] args) throws IOException {
+        interruptedTransfers();
+        preserveSymlinks();
         permissions();
         fileNames();
+        offeredDocument();
         copies();
         failures();
         stalledRead();

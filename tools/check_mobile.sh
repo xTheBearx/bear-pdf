@@ -6,6 +6,7 @@ python3 tools/mobile_assets.py
 cargo test --locked -p bear-pdf-mobile --lib
 cargo rustc --locked -p bear-pdf-mobile --lib --crate-type cdylib
 bash mobile/android/test.sh
+python3 -m unittest discover -s mobile/ios/checks -v
 python3 -m unittest discover -s mobile/tests -v
 python3 integration/desktop_appearance.py "$@"
 for target in aarch64-linux-android aarch64-apple-ios; do

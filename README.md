@@ -80,7 +80,8 @@ installed from the archive, run `bash integration/uninstall.sh`. Settings are ke
 
 ## Phones and tablets
 
-Open a PDF from your device, search and zoom, add notes and shapes, arrange
+Open a PDF from Files, Downloads or an email app with **Open with**
+or **Share** where offered. Search and zoom, add notes and shapes, arrange
 pages, fill in forms and save a copy. The mobile preview supports one
 unprotected PDF at a time, up to 32 MiB. Signed documents open read-only.
 You can read scans stored as CCITT Group 3 or 4, JBIG2 and JPEG 2000,
@@ -93,7 +94,9 @@ process. On iPhone and iPad it shares the app process, so a difficult PDF
 can still close the app. Bear PDF never reopens a draft automatically.
 
 See [using the mobile preview](docs/MOBILE.md) for screenshots, supported
-features, recovery and limits. Mobile builds are separate from the desktop
+features, recovery and limits. The [privacy policy](docs/MOBILE-PRIVACY.md)
+and open-source licenses are also available offline under **Help**.
+Mobile builds are separate from the desktop
 installers. Resizing a desktop window keeps the desktop controls.
 
 ## Build from source

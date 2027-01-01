@@ -45,6 +45,33 @@ final class TransferTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source.file), bytes)
     }
 
+    func testEmptyAndInterruptedImportsAreNotAccepted() throws {
+        let source = try StagedPDF(name: "Offline.pdf")
+        try Data().write(to: source.file)
+        let stage = try StagedPDF(name: "open.pdf")
+        XCTAssertThrowsError(try stage.importFile(source.file))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stage.file.path))
+        for count in [0, 1, 1025] {
+            XCTAssertThrowsError(try StagedPDF.verifyImport(
+                expected: 1024, actual: count
+            ))
+        }
+        try StagedPDF.verifyImport(expected: 1024, actual: 1024)
+        try StagedPDF.verifyImport(expected: nil, actual: 1024)
+        XCTAssertThrowsError(
+            try StagedPDF.verifyImport(expected: nil, actual: 0)
+        )
+    }
+
+    func testBackgroundTimeOnlyCoversEditsWithRecoveryWrites() {
+        for op in ["rotate", "delete", "move", "fill", "mark", "undo", "redo"] {
+            XCTAssertTrue(EditLease.needsTime(op))
+        }
+        for op in ["recover", "open", "render", "save", "state", "start"] {
+            XCTAssertFalse(EditLease.needsTime(op))
+        }
+    }
+
     func testImportRefusesLargeFilesBeforeCopying() throws {
         let source = try StagedPDF(name: "Large.pdf")
         try Data().write(to: source.file)
@@ -66,7 +93,10 @@ final class TransferTests: XCTestCase {
         let bundle = Bundle(for: ReaderViewController.self)
         let root = try XCTUnwrap(bundle.resourceURL)
         let web = root.appendingPathComponent("web")
-        let assets = ["index.html", "tokens.css", "fonts/Inter-Regular.ttf"]
+        let assets = [
+            "index.html", "tokens.css", "fonts/Inter-Regular.ttf",
+            "incoming.js", "detail.js", "about.js", "notices.generated.js"
+        ]
         for name in assets + ["icon.png"] {
             let url = web.appendingPathComponent(name)
             let valid = FileManager.default.isReadableFile(atPath: url.path)

@@ -35,6 +35,8 @@ const system = matchMedia("(prefers-color-scheme: dark)");
 
 function followSystem() {
   if (automatic) root.dataset.theme = system.matches ? "dark" : "light";
+  window.BearAndroid?.setChrome?.(root.dataset.theme === "dark",
+    getComputedStyle(root).getPropertyValue("--chrome").trim());
 }
 
 function size(key) {

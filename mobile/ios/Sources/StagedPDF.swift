@@ -2,7 +2,7 @@
 import Foundation
 
 enum FileIssue: Error {
-    case unsupported, oversized, expired
+    case unsupported, oversized, expired, incomplete
 }
 
 final class StagedPDF {
@@ -62,12 +62,18 @@ final class StagedPDF {
     }
 
     func importFile(
-        _ url: URL, ticket: WorkerGate.Ticket? = nil
+        _ url: URL, ticket: WorkerGate.Ticket? = nil,
+        external: Bool = false
     ) throws {
         try ticket?.checkTime()
         guard url.isFileURL else { throw FileIssue.unsupported }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        // Files grants scoped access. Apps using the legacy copy handoff
+        // supply a file in Documents/Inbox, which is already in our sandbox.
+        if external && !scoped && !Self.fromInbox(url) {
+            throw FileIssue.unsupported
+        }
         var coordinationError: NSError?
         var result: Result<Void, Error> = .failure(FileIssue.unsupported)
         let coordinator = ticket?.coordinator
@@ -80,6 +86,15 @@ final class StagedPDF {
         }
         if let error = coordinationError { throw error }
         try result.get()
+    }
+
+    static func fromInbox(_ file: URL) -> Bool {
+        guard let documents = FileManager.default.urls(
+            for: .documentDirectory, in: .userDomainMask
+        ).first else { return false }
+        let inbox = documents.appendingPathComponent("Inbox", isDirectory: true)
+        let parent = file.resolvingSymlinksInPath().deletingLastPathComponent()
+        return parent.path == inbox.resolvingSymlinksInPath().path
     }
 
     private func size(_ source: URL) throws -> Int? {
@@ -106,13 +121,21 @@ final class StagedPDF {
         _ source: URL, _ ticket: WorkerGate.Ticket?
     ) throws {
         try ticket?.checkTime()
-        _ = try size(source)
+        let expected = try size(source)
+        guard expected != 0 else { throw FileIssue.incomplete }
         let reader = try FileHandle(forReadingFrom: source)
         defer { try? reader.close() }
         try Data().write(
             to: file, options: [.withoutOverwriting, .completeFileProtection]
         )
         let writer = try FileHandle(forWritingTo: file)
+        var complete = false
+        defer {
+            if !complete {
+                try? writer.close()
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
         var remaining = Self.limit
         while let chunk = try reader.read(upToCount: min(remaining + 1, 65536)),
               !chunk.isEmpty {
@@ -121,6 +144,17 @@ final class StagedPDF {
             try writer.write(contentsOf: chunk)
             remaining -= chunk.count
         }
+        try ticket?.checkTime()
+        let count = Self.limit - remaining
+        try Self.verifyImport(expected: expected, actual: count)
         try writer.close()
+        complete = true
+    }
+
+    // A provider can report EOF early when an offline download is interrupted.
+    static func verifyImport(expected: Int?, actual: Int) throws {
+        guard actual > 0, expected == nil || expected == actual else {
+            throw FileIssue.incomplete
+        }
     }
 }

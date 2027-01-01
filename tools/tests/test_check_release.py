@@ -114,7 +114,8 @@ class SourceChecks(unittest.TestCase):
                              (folder / help_path).read_bytes())
             readme = release.document(folder / "README.md")
             self.assertIn("](docs/HELP.md)", readme)
-            for guide in ("DEVELOPMENT.md", "docs/MOBILE.md"):
+            for guide in ("DEVELOPMENT.md", "docs/MOBILE.md",
+                          "docs/MOBILE-PRIVACY.md"):
                 link = f"{release.REPO}/blob/{self.tag}/{guide}"
                 self.assertIn(link, readme)
             release.check_links(ROOT, ROOT / "README.md", readme, self.version)

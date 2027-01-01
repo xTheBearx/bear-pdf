@@ -56,7 +56,8 @@ final class LocalAssets extends WebViewClient {
         String url = request.getUrl().toString();
         if (url.startsWith(ROOT) && "GET".equals(request.getMethod())) {
             String file = url.substring(ROOT.length());
-            if (file.matches("(fonts/)?[a-zA-Z0-9_-]+[.][a-z0-9]+")) {
+            if ("notices.generated.js".equals(file)
+                        || file.matches("(fonts/)?[a-zA-Z0-9_-]+[.][a-z0-9]+")) {
                 try {
                     String mime = type(file);
                     if (mime != null) {

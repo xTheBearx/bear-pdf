@@ -56,6 +56,12 @@ impl Session {
         Ok(file.versions.current().bytes.as_slice())
     }
 
+    pub(super) fn cancel_save(&mut self) {
+        if let Some(file) = &mut self.file {
+            file.versions.cancel_save();
+        }
+    }
+
     pub(super) fn preparing_save(&mut self) -> Result<&[u8], String> {
         let file = self.file.as_mut().ok_or("Open a PDF first.")?;
         file.versions.prepare_save();

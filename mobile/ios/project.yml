@@ -20,6 +20,8 @@ targets:
     sources:
       - path: Sources
       - path: Assets.xcassets
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: ../web
         type: folder
         buildPhase: resources
@@ -51,6 +53,17 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: io.github.xthebearx.bear-pdf.mobile.tests
+  BearPDFUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: BearPDF
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.xthebearx.bear-pdf.mobile.uitests
+        TEST_TARGET_NAME: BearPDF
 schemes:
   BearPDF:
     build:
@@ -59,3 +72,4 @@ schemes:
     test:
       targets:
         - BearPDFTests
+        - BearPDFUITests

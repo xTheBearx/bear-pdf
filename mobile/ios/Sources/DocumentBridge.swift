@@ -13,6 +13,7 @@ final class DocumentBridge: NSObject, WKScriptMessageHandler,
     private var export: StagedPDF?
     private weak var picker: UIDocumentPickerViewController?
     private var onIdle: (() -> Void)?
+    var incoming = IncomingPDF()
 
     init(host: ReaderViewController) {
         self.host = host
@@ -32,6 +33,10 @@ final class DocumentBridge: NSObject, WKScriptMessageHandler,
         }
         guard command.allowed, transfer == nil, onIdle == nil else {
             host?.respond(id: command.id, json: Command.failure)
+            return
+        }
+        if let token = command.incoming {
+            accept(command, token)
             return
         }
         switch command.operation {
@@ -100,15 +105,34 @@ final class DocumentBridge: NSObject, WKScriptMessageHandler,
             // Only Files can confirm a copy. Keep edits until then.
             execute(command) { _ in WorkerResult(Command.saved()) }
         } else {
-            execute(command) { ticket in
-                let stage = try StagedPDF(name: "Open.pdf")
-                try stage.importFile(file, ticket: ticket)
-                return try withExtendedLifetime(stage) {
-                    try WorkerResult(command.run(
-                        ticket, path: stage.file.path,
-                        filename: file.lastPathComponent
-                    ))
-                }
+            open(command, file)
+        }
+    }
+
+    private func accept(_ command: Command, _ token: String) {
+        guard let file = incoming.consume(token) else {
+            finish(command, Command.cancelled)
+            return
+        }
+        if command.operation == "decline" {
+            finish(command, #"{"ok":true}"#)
+            return
+        }
+        transfer = command
+        open(command, file)
+    }
+
+    private func open(_ command: Command, _ file: URL) {
+        execute(command) { ticket in
+            let stage = try StagedPDF(name: "Open.pdf")
+            try stage.importFile(
+                file, ticket: ticket, external: command.incoming != nil
+            )
+            return try withExtendedLifetime(stage) {
+                try WorkerResult(command.run(
+                    ticket, path: stage.file.path,
+                    filename: file.lastPathComponent
+                ))
             }
         }
     }

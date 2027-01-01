@@ -8,6 +8,6 @@ source_dir=$(cd "$(dirname "$0")/.." && pwd)
 base="https://github.com/xTheBearx/bear-pdf/blob/v$version"
 mkdir -p "$destination/docs"
 cp "$source_dir/docs/HELP.md" "$destination/docs/HELP.md"
-sed -e "s|](docs/MOBILE.md|]($base/docs/MOBILE.md|g" \
+sed -e "s|](docs/MOBILE|]($base/docs/MOBILE|g" \
     -e "s|](DEVELOPMENT.md)|]($base/DEVELOPMENT.md)|g" \
     "$source_dir/README.md" > "$destination/README.md"

@@ -5,6 +5,8 @@
 | Task | Files and functions |
 |---|---|
 | Phone and tablet controls | `mobile/web/layout.js`, `actions.js`, `sheets.js`, `zoom.js` and `mobile.css` |
+| Mobile imports, zoom and license panels | `mobile/web/incoming.js`, `detail.js`, `about.js` |
+| Mobile packaging and trial records | `tools/mobile_release.py`, `mobile_trial.py`, `check_mobile_android.py`, `mobile/ios/package.py` |
 | Mobile document bridge | `mobile/web/document.js`, `crates/bear-pdf-mobile/src/{bridge,lib,files,session}.rs` |
 | Mobile compression and scan fixtures | `crates/bear-pdf-mobile/src/session/streams/`, `session/codec_samples.rs` |
 | Mobile PDF checks and limits | `crates/bear-pdf-mobile/src/budget.rs`, `budget/memory.rs`, `session/{guard,complexity,streams}.rs`, `core/inspect.rs` |
@@ -187,9 +189,14 @@
 | `crates/bear-pdf-mobile/src/session/streams.rs` | Build a bounded display copy. Keep original filters in saved revisions. |
 | `crates/bear-pdf-mobile/src/session/tests.rs` | Exercises real PDFs through the same operations used by both mobile hosts. |
 | `crates/bear-pdf-mobile/src/session/versions.rs` | Bounds undo memory and remembers each revision’s last page. |
+| `crates/bear-pdf-mobile/src/session/view/tests.rs` | Check viewport alignment, raster limits and work on scanned pages. |
 | `crates/bear-pdf-mobile/src/session/view.rs` | Produces page images, text, annotations and page-local form controls. |
 | `crates/bear-pdf-mobile/src/session.rs` | Routes commands for one open document through the shared PDF engine. |
 | `crates/bear-pdf-mobile/src/tests.rs` | Exercises the native host contract with real PDF files and recovery folders. |
+| `tools/check_mobile_android.py` | Verify the signed APK or Play upload from a local, tagged mobile build. |
 | `tools/check_release.py` | Check desktop release versions, links, package names and optional assets. |
 | `tools/code_map.py` | Writes the file list of docs/CODE-MAP.md from each source file's own first sentence. |
 | `tools/mobile_assets.py` | Prepare the offline UI from Bear PDF fonts and design values. |
+| `tools/mobile_notices.py` | Package offline licenses from Bear PDF and its locked mobile crates. |
+| `tools/mobile_release.py` | Build signed mobile artifacts locally from exact tags. Never upload. |
+| `tools/mobile_trial.py` | Collect private, build-specific mobile test evidence before promotion. |

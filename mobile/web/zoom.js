@@ -48,6 +48,7 @@ paper.addEventListener("touchmove", event => {
 }, { passive: false });
 
 function endZoom() {
+  if (gesture) scheduleDetail();
   gesture = null;
 }
 

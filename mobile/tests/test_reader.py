@@ -1,11 +1,10 @@
 """Exercise touch, keyboard, drafts, export and resizing against actual PDFs."""
 
-from itertools import product
 import unittest
+from itertools import product
 
 from playwright.sync_api import sync_playwright
 from pypdf import PdfReader
-
 from reader import Reader
 
 SIZES = [
@@ -64,7 +63,7 @@ class Mobile(unittest.TestCase):
         self.tap("Forms")
         self.tap("Fill fields")
         self.tap("Text · Sample")
-        area = self.page.locator("textarea")
+        area = self.page.locator("dialog textarea")
         area.fill("Blue route")
         self.js("bearKeyboard(400)")
         self.resize(390, 392, "bottom")
@@ -94,6 +93,7 @@ class Mobile(unittest.TestCase):
         self.app.cancel = False
         self.tap("Save a copy")
         self.assertFalse(self.js("doc.dirty"))
+        self.assertNotIn("unsaved", self.js("one('#reading').textContent"))
         self.assertFalse((self.app.root / "recovery.pdf").exists())
         exported = PdfReader(self.app.output)
         self.assertEqual(exported.pages[0].rotation, 90)
@@ -175,10 +175,10 @@ class Mobile(unittest.TestCase):
         self.tap("Text choices")
         self.tap("Note")
         self.page.locator("#picture").tap(position={"x": 80, "y": 80})
-        self.page.locator("textarea").fill("Review this turn")
+        self.page.locator("dialog textarea").fill("Review this turn")
         self.tap("Close")
         self.tap("Keep editing")
-        entry = self.page.locator("textarea")
+        entry = self.page.locator("dialog textarea")
         self.assertEqual("Review this turn", entry.input_value())
         self.tap("Apply")
         self.tap("Read")

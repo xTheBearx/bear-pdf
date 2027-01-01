@@ -51,6 +51,10 @@ impl Versions {
         self.exporting = Some(Arc::downgrade(&self.current().bytes));
     }
 
+    pub fn cancel_save(&mut self) {
+        self.exporting = None;
+    }
+
     pub fn saved(&mut self) -> Result<(), String> {
         self.saved = self.exporting.take().ok_or("No copy is being saved.")?;
         Ok(())

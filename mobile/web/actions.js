@@ -32,8 +32,8 @@ async function finishClose(action, discard = false) {
   if (action === "Open PDF") await openDocument();
 }
 
-async function openDocument() {
-  const result = await request("open");
+async function openDocument(incoming) {
+  const result = await request("open", incoming ? { incoming } : {});
   corner = null;
   await display(result, true);
 }
@@ -41,11 +41,25 @@ async function openDocument() {
 async function application(name) {
   switch (name) {
     case "Open PDF":
+      if (recoveryPending || stopped) return;
       if (doc?.dirty) return confirmClose(name);
       return openDocument();
     case "Save a copy": return save();
     case "Close document": return confirmClose(name);
-    case "Restart": return begin();
+    case "Select text":
+      one("#retained textarea").focus();
+      return one("#retained textarea").select();
+    case "Restart":
+      if (one("#retained").hidden) return begin();
+      openSheet("Restart reader?", "The text shown here will be cleared.");
+      row("Keep text", false, "Keep");
+      danger("Clear text and restart");
+      return;
+    case "Clear text and restart":
+      dismiss();
+      one("#retained textarea").value = "";
+      one("#retained").hidden = true;
+      return begin();
     case "Export draft":
       await request("save", { draft: true, name: "Unverified draft.pdf" });
       status("Copy saved. The original draft is still here.");
@@ -161,6 +175,10 @@ function place(event) {
   const box = picture.getBoundingClientRect();
   const x = (event.clientX - box.left) / box.width;
   const y = (event.clientY - box.top) / box.height;
+  return markAt(x, y);
+}
+
+function markAt(x, y) {
   const kind = selected.toLowerCase();
   if (["text", "note"].includes(kind)) {
     openSheet("Add " + kind);
@@ -198,7 +216,17 @@ function shortcut(event) {
   }
   if (event.altKey || event.isComposing || event.repeat) return;
   if (dialog.open) return dialogKey(event);
-  if (!doc) return;
+  if (event.key === "F1") {
+    event.preventDefault();
+    return perform(() => showMenu("Help", document.activeElement));
+  }
+  if (!doc) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "o") {
+      event.preventDefault();
+      perform(() => application("Open PDF"));
+    }
+    return;
+  }
   if (event.key === "Escape" && corner) return window.bearBack();
   documentKey(event);
 }
@@ -221,9 +249,20 @@ function documentKey(event) {
     if (!busy) stepZoom(event.key === "-" ? 0.8 : 1.25);
     return;
   }
+  if (control && event.key === "0") {
+    event.preventDefault();
+    if (busy) return;
+    zoom = fits[0];
+    updateHeader();
+    arrange();
+    return;
+  }
   const standard = { o: "Open PDF", s: "Save a copy", f: "Find",
     z: event.shiftKey ? "Redo" : "Undo", y: "Redo" };
-  const plain = { ArrowRight: "Next page", ArrowLeft: "Previous page" };
+  const plain = {
+    ArrowRight: "Next page", ArrowLeft: "Previous page",
+    PageDown: "Next page", PageUp: "Previous page",
+  };
   const action = control ? standard[event.key.toLowerCase()] : plain[event.key];
   if (!action) return;
   if (unavailableShortcut(action)) return;

@@ -24,8 +24,17 @@ final class Command {
         self.fields = fields
     }
 
+    var incoming: String? { fields["incoming"] as? String }
+
     var allowed: Bool {
-        fields["path"] == nil && !["saved", "recovered"].contains(operation)
+        if fields["incoming"] != nil || operation == "decline" {
+            guard ["open", "decline"].contains(operation),
+                  let incoming, UUID(uuidString: incoming) != nil else {
+                return false
+            }
+        }
+        return fields["path"] == nil
+            && !["saved", "recovered"].contains(operation)
     }
 
     // os/proc.h returns size_t. Sample again at every admission check.
@@ -48,6 +57,7 @@ final class Command {
         _ ticket: WorkerGate.Ticket, path: String = "", filename: String? = nil
     ) throws -> String {
         var request = fields
+        request.removeValue(forKey: "incoming")
         if let filename { request["name"] = filename }
         let bytes = try JSONSerialization.data(withJSONObject: request)
         guard bytes.count <= Self.requestLimit else { return Self.failure }
@@ -102,6 +112,10 @@ final class Command {
         #"{"ok":false,"error":"Try the action again."}"#
     static let oversized =
         #"{"ok":false,"error":"Choose a PDF of 32 MiB or less."}"#
+    static let providerError =
+        #"{"ok":false,"error":"Check access in Files or choose a local copy."}"#
+    static let incomplete =
+        #"{"ok":false,"error":"Download the PDF in Files and try again."}"#
     static let busy =
         #"{"ok":false,"error":"Finish the current action first."}"#
     static let interrupted =

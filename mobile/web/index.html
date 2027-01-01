@@ -9,9 +9,13 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="mobile.css">
 <script defer src="layout.js"></script>
+<script defer src="notices.generated.js"></script>
+<script defer src="about.js"></script>
 <script defer src="sheets.js"></script>
 <script defer src="document.js"></script>
 <script defer src="zoom.js"></script>
+<script defer src="detail.js"></script>
+<script defer src="incoming.js"></script>
 <script defer src="actions.js"></script>
 <body>
 <section id="start">
@@ -20,6 +24,12 @@
   <p>Read, annotate and arrange pages on this device.</p>
   <button data-action="Open PDF" class="primary">Open PDF</button>
   <p id="interrupted" role="alert" hidden></p>
+  <div id="retained" hidden>
+    <label>Copy this text before restarting. Check the PDF before applying it again.
+      <textarea readonly rows="3"></textarea>
+    </label>
+    <button data-action="Select text">Select text</button>
+  </div>
   <button data-action="Restart" hidden>Restart reader</button>
   <button data-action="Export draft" hidden>Save draft without opening</button>
   <button data-action="Recover" hidden>Recover unsaved changes</button>
@@ -46,7 +56,7 @@
         <h2>Pages</h2>
         <div id="thumbs"></div>
       </aside>
-      <div id="paper" tabindex="0" aria-label="Page">
+      <div id="paper" tabindex="0" role="region" aria-label="Page">
         <div id="sheet"><img id="picture" alt="" draggable="false"></div>
       </div>
     </div>
@@ -82,6 +92,7 @@
     </div>
   </main>
 </div>
+<div id="reading" class="spoken" role="status" aria-atomic="true"></div>
 <output role="status" hidden></output>
 <dialog aria-labelledby="heading">
   <header>
@@ -91,7 +102,7 @@
     </button>
   </header>
   <p id="error" role="alert" hidden></p>
-  <div id="choices"></div>
+  <div id="choices" tabindex="0" role="region" aria-labelledby="heading"></div>
 </dialog>
 <svg hidden aria-hidden="true">
   <symbol id="read" viewBox="0 0 16 16">

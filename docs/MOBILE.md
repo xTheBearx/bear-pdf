@@ -15,6 +15,19 @@ detected digital signatures open for reading only. Use the desktop app for prote
 documents, signing, redaction, editing existing text, creating fields,
 recognising scans, printing, file comparison and batch work.
 
+You can also send a PDF to Bear PDF from another app. On Android select
+**Open with** or **Share** and choose Bear PDF. On iPhone and iPad use
+**Open in Bear PDF** where Files or another app offers it. Bear PDF waits
+for you to finish an open dialog or recovery decision. If another document
+is already open, choose to keep it or switch. Save any changes before
+switching. If several PDFs arrive, only the latest offer is kept.
+
+You can choose Google Drive, OneDrive or iCloud Drive when the provider
+appears in your system picker. Download a local copy before going offline.
+If access expires, open the picker again to grant access. On Android,
+Back can cancel a provider transfer. A provider may still finish writing
+a partial copy after cancellation. Check the destination before retrying.
+
 ## Find your way around
 
 The current view has a blue line. Its name and position stay consistent
@@ -42,6 +55,16 @@ as you turn the device, change the text size or use split screen.
 
 ![Tablet with page thumbnails](../mobile/tests/previews/wide-light.png)
 
+After you zoom or pan, Bear PDF redraws visible details when it can.
+The original page stays visible while you move. Low memory can disable
+sharper previews and nearby page caching for the current file. An
+already blurry scan may have no more detail to show.
+
+With a keyboard, Ctrl or Command and 0 fits the page. Page Up and Page
+Down change pages. F1 opens Help. With TalkBack or VoiceOver you can use
+**Read → Page text** for selectable words. Scanned pages without text
+still require recognition in the desktop app.
+
 ## Make and save changes
 
 Tap the right arrow on a tool to see its choices. Tap its name to repeat
@@ -53,6 +76,10 @@ and choose **Apply**. Choose **Pan** to leave the tool.
 An asterisk beside the filename means changes are unsaved. Use **More →
 Undo** or **Redo** to move through recent changes. History holds up to
 24 undo steps within a 64 MiB budget for document versions.
+
+For placement without tapping a precise spot, select a mark, open
+**More** and choose **Place** for that tool. Enter the distance from
+the left and top as percentages. Repeat for the second corner if needed.
 
 Choose **More → Save a copy** and give the new PDF its own name or location.
 The app leaves the source file in place. The system provider controls the
@@ -66,6 +93,9 @@ restart. Saving successfully or explicitly discarding changes clears the
 recovery copy. If recovery fails, save a copy before leaving.
 
 ## Privacy and limits
+
+See **Help → Privacy policy** or the [online policy](MOBILE-PRIVACY.md).
+**Help → Open-source licenses** lists the components and source addresses.
 
 PDF work runs locally. A file provider you select may sync with its cloud
 service. The app does not open links, run scripts or execute embedded
@@ -125,6 +155,10 @@ picker does not count. A failed command is never retried automatically.
   **Restart reader**. An operation may have finished in the meantime.
   Check your document before making the same edit again. If the worker
   stays stuck, close the app and reopen it.
+
+If a timeout interrupts text entry and the interface is still running,
+select and copy the text on the restart screen. Check the reopened
+document before applying it again. This text is only in memory.
 
 These checks reduce risk. They cannot prevent every crash or measure all
 memory used by the device. A PDF that opens successfully can still contain

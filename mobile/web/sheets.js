@@ -11,7 +11,8 @@ function anchor() {
   const target = Array.from(available).find(button =>
     button.dataset.open === menu && button.offsetWidth);
   if (target) return target;
-  if (!doc) return one("#start button:not([hidden])");
+  if (!doc) return Array.from(one("#start").querySelectorAll("button"))
+    .find(item => item.offsetWidth);
   if (variants[menu] && one('[data-open="Tools"]').offsetWidth) {
     return one('[data-open="Tools"]');
   }
@@ -43,6 +44,7 @@ function openSheet(name, message) {
   menu = name;
   submit = draftText = returning = null;
   choices.replaceChildren();
+  choices.scrollTop = 0;
   one("#heading").textContent = name;
   one("#error").hidden = true;
   if (message) paragraph(message);
@@ -55,6 +57,8 @@ function dismiss() {
   const target = anchor();
   opener?.removeAttribute("aria-expanded");
   dialog.close();
+  releaseOffer();
+  if (geometry) scheduleDetail();
   menu = opener = returning = null;
   choices.replaceChildren();
   target.focus({ preventScroll: true });
@@ -70,6 +74,7 @@ function cancel() {
   const entry = draftText;
   const resume = submit;
   openSheet("Discard changes?", "The text you entered has not been applied.");
+  draftText = entry;
   row("Keep editing");
   danger("Discard text");
   returning = () => {
@@ -136,13 +141,47 @@ function field(label, type, value, callback) {
 
 function fileMenu() {
   paragraph(doc.name + (doc.readOnly ? " · Read only" : ""));
+  if (view === "Edit" && selected !== "Pan" && geometry) {
+    row("Place " + selected.toLowerCase()).onclickAction = positionMark;
+  }
   list(["Save a copy", "Open PDF", "Undo", "Redo", "Page", "Zoom",
     "Theme", "Help", "Close document"]);
+}
+
+// A coordinate alternative to aiming a pointer, including the second corner.
+function positionMark() {
+  const prompt = corner?.generation === generation
+    ? "Choose the opposite corner." : "Choose a point on this page.";
+  openSheet("Place " + selected.toLowerCase(),
+    prompt + " Use percentages measured from the top left.");
+  const axis = name => {
+    const label = document.createElement("label");
+    label.textContent = name;
+    const field = document.createElement("input");
+    Object.assign(field, { type: "number", min: 0, max: 100, value: 50 });
+    field.required = true;
+    label.append(field);
+    choices.append(label);
+    return field;
+  };
+  const left = axis("From left (%)");
+  const top = axis("From top (%)");
+  submit = () => {
+    if (!left.reportValidity() || !top.reportValidity()) return;
+    dismiss();
+    return markAt(left.valueAsNumber / 100, top.valueAsNumber / 100);
+  };
+  row("Place", false, "Submit");
+  position();
+  left.focus();
 }
 
 function help() {
   const version = getComputedStyle(root).getPropertyValue("--version");
   paragraph("Bear PDF " + version + " · GPL-3.0-only");
+  row("About").onclickAction = about;
+  row("Privacy policy").onclickAction = privacy;
+  row("Open-source licenses").onclickAction = licenses;
   paragraph("Open one unprotected PDF up to 32 MiB and 500 pages. " +
     "Signed files open read-only. Use More → Save a copy to export.");
   paragraph("The reader may stop if a PDF takes too long or needs too " +
@@ -152,9 +191,12 @@ function help() {
     "and tap the page. Tap opposite corners for a shape or highlight. " +
     "Choose Pan to stop marking. Pinch or use Zoom. Pages moves the " +
     "page. Forms shows fields on the current page.");
+  paragraph("With an Edit tool selected, More → Place lets you enter " +
+    "a position without tapping the page. Use it twice for two corners.");
   paragraph("Use More for page navigation, zoom and undo. Ctrl or Command " +
     "with O opens a file, S saves a copy, F finds text and Z undoes. " +
-    "Use the arrow keys for pages and Escape to close a menu.");
+    "Use Ctrl or Command with 0 to fit the page. Use the arrow keys " +
+    "or Page Up and Page Down for pages, F1 for Help and Escape to close.");
 }
 
 function themeMenu() {
@@ -190,6 +232,7 @@ async function interactiveSheet(name) {
   } else if (name === "Page text") {
     const reply = await request("text", { page: doc.page });
     paragraph(reply.text || "No selectable text on this page.");
+    choices.focus({ preventScroll: true });
   } else if (name === "Notes") {
     const { notes } = await request("notes");
     if (!notes.length) paragraph("No notes on this page.");
@@ -226,7 +269,7 @@ async function findPages(query) {
 function form(item) {
   const fill = fields => change("fill", { field: item.id, ...fields });
   openSheet("Field");
-  one("#heading").textContent = item.label || "Field";
+  if (item.label) paragraph(item.label);
   if (item.kind === "text") {
     return field("Value", "text", item.value, value => fill({ value }));
   }

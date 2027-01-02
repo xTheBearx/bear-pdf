@@ -30,6 +30,7 @@ mod merge;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod ocr;
 pub mod outline;
+pub mod page_index;
 mod pages;
 mod paging;
 mod pdf;

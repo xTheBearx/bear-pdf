@@ -40,7 +40,7 @@ fn leads_to(doc: &Document, item: &Dictionary, pages: &BTreeMap<ObjectId, usize>
 
 struct Walk<'a> {
     doc: &'a Document,
-    pages: BTreeMap<ObjectId, usize>,
+    pages: &'a BTreeMap<ObjectId, usize>,
     seen: HashSet<ObjectId>,
     found: Vec<Heading>,
 }
@@ -55,7 +55,7 @@ impl Walk<'_> {
             let Ok(item) = self.doc.get_dictionary(id) else {
                 return;
             };
-            if let Some(page) = leads_to(self.doc, item, &self.pages) {
+            if let Some(page) = leads_to(self.doc, item, self.pages) {
                 let title = item.get(b"Title").map(|o| resolve(self.doc, o));
                 let title = title.ok().and_then(|o| lopdf::decode_text_string(o).ok());
                 self.found.push(Heading {
@@ -71,14 +71,14 @@ impl Walk<'_> {
     }
 }
 
-fn headings(doc: &Document) -> Vec<Heading> {
+pub(crate) fn headings(doc: &Document, pages: &BTreeMap<ObjectId, usize>) -> Vec<Heading> {
     let Ok(catalog) = doc.catalog() else {
         return Vec::new();
     };
     let root = dict_at(doc, catalog, b"Outlines");
     let mut walk = Walk {
         doc,
-        pages: page_numbers(doc),
+        pages,
         seen: HashSet::new(),
         found: Vec::new(),
     };
@@ -88,7 +88,7 @@ fn headings(doc: &Document) -> Vec<Heading> {
 
 /// The headings in order; empty when the file has none.
 pub fn read(bytes: &[u8]) -> Vec<Heading> {
-    crate::pdf::load(bytes).map_or_else(|_| Vec::new(), |doc| headings(&doc))
+    crate::pdf::load(bytes).map_or_else(|_| Vec::new(), |doc| headings(&doc, &page_numbers(&doc)))
 }
 
 /// The top of the table of contents, made if the file has none.

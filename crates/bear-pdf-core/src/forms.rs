@@ -7,7 +7,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId, dictionary};
 use crate::appearance;
 use crate::geometry::{PageGeometry, Rect};
 use crate::lettering;
-use crate::pdf::{array_at, dict_at, page_id, resolve};
+use crate::pdf::{annotations, array_at, dict_at, resolve};
 use crate::{Error, Result};
 
 const RADIO: i64 = 1 << 15;
@@ -218,10 +218,11 @@ impl Field {
 
 /// The fields of a page that can be filled in.
 pub fn list(doc: &Document, g: PageGeometry, page: usize) -> Vec<Field> {
-    let Ok(dict) = page_id(doc, page).and_then(|id| Ok(doc.get_dictionary(id)?)) else {
-        return Vec::new();
-    };
-    array_at(doc, dict, b"Annots")
+    from_annotations(doc, g, annotations(doc, doc.page_iter().nth(page)))
+}
+
+pub(crate) fn from_annotations(doc: &Document, g: PageGeometry, entries: &[Object]) -> Vec<Field> {
+    entries
         .iter()
         .filter_map(|a| field_at(doc, g, a.as_reference().ok()?))
         .collect()

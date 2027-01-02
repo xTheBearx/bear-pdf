@@ -6,8 +6,9 @@ use std::time::{Duration, Instant};
 use lopdf::{Dictionary, Document, Object};
 
 use crate::history::Bytes;
+use crate::page_index::PageIndex;
 use crate::render::Source;
-use crate::{Error, Result, annotate, forms, links, outline, protect, text, verify};
+use crate::{Error, Result, annotate, forms, pdf, protect, text, verify};
 
 /// The most pixels a picture in a file may claim: an E-size sheet scanned at 600 dpi has 540
 /// million. A larger one would need more memory than the computer can be asked for.
@@ -39,16 +40,21 @@ fn unpack(doc: &Document) -> Result<()> {
 
 /// What the window reads of a file besides its pages.
 fn details(doc: &Document, source: &Source, bytes: &Bytes) {
+    let index = PageIndex::new(doc);
+    // As in pdf::load, the window cannot show bookmarks of a locked file.
+    if !doc.is_encrypted() && !doc.was_encrypted() {
+        drop(index.headings());
+    }
     drop(verify::signatures(doc, bytes));
-    let _ = annotate::stamp_size(doc);
+    let _ = index.stamp_size();
     drop(crate::details::read(doc));
-    drop(crate::revisions::rows(doc));
+    drop(index.revisions());
     drop(crate::scale::read(doc));
-    let numbers = links::page_numbers(doc);
     for (page, &geometry) in source.geometries().iter().enumerate() {
-        drop(annotate::list(doc, geometry, page));
-        drop(forms::list(doc, geometry, page));
-        drop(links::list(doc, geometry, page, &numbers));
+        let entries = index.page(page, geometry);
+        drop(entries.notes());
+        drop(entries.fields());
+        drop(entries.links());
     }
 }
 
@@ -80,7 +86,6 @@ pub fn inspect(bytes: Vec<u8>, password: Option<&str>) -> Result<()> {
         bytes = Arc::new(open);
     }
     let source = Source::new(bytes.clone())?;
-    drop(outline::read(&bytes));
     if let Ok(doc) = Document::load_mem(&bytes) {
         unpack(&doc)?;
         details(&doc, &source, &bytes);
@@ -97,10 +102,12 @@ pub fn mobile(
     checkpoint: impl Fn() -> std::result::Result<(), String>,
 ) -> std::result::Result<(), String> {
     let start = Instant::now();
+    let mut ids = doc.page_iter();
     for (page, geometry) in source.geometries().into_iter().enumerate() {
         checkpoint()?;
-        drop(annotate::list(doc, geometry, page));
-        drop(forms::list(doc, geometry, page));
+        let entries = pdf::annotations(doc, ids.next());
+        drop(annotate::from_annotations(doc, geometry, page, entries));
+        drop(forms::from_annotations(doc, geometry, entries));
         checkpoint()?;
         let glyphs = text::bounded_letters(source, page, MOBILE_TEXT_BYTES);
         drop(glyphs.map_err(|e| e.to_string())?);

@@ -4,12 +4,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bear_pdf_core::annotate::{self, Listed};
-use bear_pdf_core::forms::{self, Field};
+use bear_pdf_core::annotate::Listed;
+use bear_pdf_core::forms::Field;
 use bear_pdf_core::geometry::PageGeometry;
 use bear_pdf_core::history::Bytes;
-use bear_pdf_core::links::{self, Link};
-use bear_pdf_core::outline::{self, Heading};
+use bear_pdf_core::links::Link;
+use bear_pdf_core::outline::Heading;
+use bear_pdf_core::page_index::PageIndex;
 use bear_pdf_core::render::Source;
 use bear_pdf_core::revisions::Row;
 use bear_pdf_core::text::{self, Line};
@@ -52,6 +53,7 @@ impl DocInfo {
     pub fn read(bytes: &Bytes) -> bear_pdf_core::Result<Self> {
         let source = Arc::new(Source::new(bytes.clone())?);
         let pages = source.geometries();
+        let mut headings = Vec::new();
         let mut notes = Vec::new();
         let mut fields = Vec::new();
         let mut signatures = Vec::new();
@@ -61,21 +63,22 @@ impl DocInfo {
         let (mut scale, mut revisions) = (None, Vec::new());
         let loaded = bear_pdf_core::load(bytes);
         if let Ok(doc) = &loaded {
+            let index = PageIndex::new(doc);
+            headings = index.headings();
             signatures = verify::signatures(doc, bytes);
-            stamp_size = annotate::stamp_size(doc);
+            stamp_size = index.stamp_size();
             details = bear_pdf_core::details::read(doc);
             scale = bear_pdf_core::scale::read(doc);
-            revisions = bear_pdf_core::revisions::rows(doc);
-            let numbers = links::page_numbers(doc);
+            revisions = index.revisions();
             for (page, &g) in pages.iter().enumerate() {
-                let on_page = links::list(doc, g, page, &numbers);
-                found.extend(on_page.into_iter().map(|l| (page, l)));
-                notes.extend(annotate::list(doc, g, page));
-                fields.extend(forms::list(doc, g, page).into_iter().map(|f| (page, f)));
+                let entries = index.page(page, g);
+                found.extend(entries.links().into_iter().map(|l| (page, l)));
+                notes.extend(entries.notes());
+                fields.extend(entries.fields().into_iter().map(|f| (page, f)));
             }
         }
         Ok(Self {
-            headings: outline::read(bytes),
+            headings,
             locked: loaded.err().map(|e| e.to_string()),
             version: pdf_version(bytes),
             source,

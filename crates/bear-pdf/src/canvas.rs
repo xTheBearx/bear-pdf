@@ -14,7 +14,7 @@ use crate::jobs::Pick;
 use crate::links;
 use crate::panels;
 use crate::redline::{self, mark};
-use crate::render_cache::Key;
+use crate::render_cache::{Key, Part, tiles};
 use crate::select;
 use crate::tab::{Fit, Tab};
 use crate::tools::{Drag, Tool, View};
@@ -116,14 +116,42 @@ fn picture(app: &mut App, ui: &Ui, sheet: Sheet) {
     };
     let pixels = sheet.scale * ui.ctx().pixels_per_point();
     let key = Key {
+        part: Part::Page,
         tab: tab.id,
         version: tab.version,
         page: sheet.page,
         scale: (pixels * 1000.0) as u32,
     };
     ui.painter().rect_filled(sheet.rect, 0.0, Color32::WHITE);
-    if let Some(texture) = app.pictures.get(key, &tab.info.source) {
+    let geometry = tab.info.pages[sheet.page];
+    let source = &tab.info.source;
+    let Some(tiles) = tiles(geometry, key.scale) else {
+        if let Some(texture) = app.pictures.get(key, source) {
+            sheet.paint(ui.painter(), texture.id());
+        }
+        return;
+    };
+
+    // The grid belongs to the page. Turning the view or panning reuses
+    // the same pixels. Paint a whole-page preview beneath missing pieces.
+    let mut ready = Vec::new();
+    let mut missing = false;
+    for tile in tiles {
+        let rect = sheet.area(tile.area(geometry));
+        if ui.is_rect_visible(rect) {
+            let part = Part::Tile(tile);
+            if let Some(texture) = app.pictures.get(Key { part, ..key }, source) {
+                ready.push((rect, texture));
+            } else {
+                missing = true;
+            }
+        }
+    }
+    if missing && let Some(texture) = app.pictures.preview(key) {
         sheet.paint(ui.painter(), texture.id());
+    }
+    for (rect, texture) in ready {
+        Sheet { rect, ..sheet }.paint(ui.painter(), texture.id());
     }
 }
 
@@ -460,7 +488,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         // Intermediate rows during a jump would overwrite the chosen page.
         .animated(false)
         .auto_shrink(false)
-        .show(ui, |ui| {
+        .show_viewport(ui, |ui, viewport| {
             let width = ui.available_width().max(widest + 2.0 * GAP);
             let top = ui.clip_rect().top() + ui.clip_rect().height() / 3.0;
             let mut current = None;
@@ -491,7 +519,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 }
                 ui.add_space(GAP);
             }
-            select::follow(app, ui, &sheets);
+            select::follow(app, ui, &sheets, viewport);
             typing::show(app, ui, &sheets);
             pan(ui);
             // The row a third of the way down is the one being read. A page chosen in it

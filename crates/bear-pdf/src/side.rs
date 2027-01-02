@@ -9,7 +9,7 @@ use crate::bookmarks;
 use crate::command::Command;
 use crate::menu;
 use crate::panels;
-use crate::render_cache::Key;
+use crate::render_cache::{Key, Part};
 use crate::widgets::underlined;
 
 const THUMB_WIDTH: f32 = 96.0;
@@ -41,6 +41,7 @@ pub fn thumbnail(
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     if ui.is_rect_visible(rect) {
         let key = Key {
+            part: Part::Thumbnail,
             tab: tab.id,
             version: tab.version,
             page,

@@ -34,14 +34,18 @@ impl Row {
 
 /// The table of the file, with the page it is on.
 fn find(doc: &Document) -> Option<(usize, ObjectId)> {
-    for (number, page) in doc.get_pages() {
+    find_in(doc, doc.page_iter())
+}
+
+fn find_in(doc: &Document, ids: impl Iterator<Item = ObjectId>) -> Option<(usize, ObjectId)> {
+    for (number, page) in ids.enumerate() {
         let dict = doc.get_dictionary(page).ok()?;
         for annot in array_at(doc, dict, b"Annots") {
             let Ok(id) = annot.as_reference() else {
                 continue;
             };
             if doc.get_dictionary(id).is_ok_and(|d| d.has(ROWS)) {
-                return Some((number as usize - 1, id));
+                return Some((number, id));
             }
         }
     }
@@ -67,7 +71,11 @@ fn rows_of(doc: &Document, table: &Dictionary) -> Vec<Row> {
 
 /// The rows of the file's revision table; none if it has no table.
 pub fn rows(doc: &Document) -> Vec<Row> {
-    find(doc)
+    rows_in(doc, doc.page_iter())
+}
+
+pub(crate) fn rows_in(doc: &Document, ids: impl Iterator<Item = ObjectId>) -> Vec<Row> {
+    find_in(doc, ids)
         .and_then(|(_, id)| Some(rows_of(doc, doc.get_dictionary(id).ok()?)))
         .unwrap_or_default()
 }

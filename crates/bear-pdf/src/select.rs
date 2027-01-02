@@ -58,12 +58,12 @@ pub fn mouse(app: &mut App, response: &Response, sheet: Sheet) {
     let Some(tab) = app.tab() else {
         return;
     };
-    let lines = tab.info.lines(sheet.page);
     let at = response.interact_pointer_pos().map(|p| sheet.to_page(p));
     if let Some(at) = at
         && app.tools.tool == Tool::Select
         && response.clicked()
     {
+        let lines = tab.info.lines(sheet.page);
         let found = if response.triple_clicked() {
             text::line_at(&lines, at)
         } else if response.double_clicked() && text::on_text(&lines, at) {
@@ -147,9 +147,22 @@ fn finish(app: &mut App, page: usize, from: Point, to: Point) {
     }
 }
 
+// Any scroll request, even one that cannot move, asks egui for another frame.
+// The viewport is relative to the document, the pointer to the window.
+fn drag_scroll(ui: &Ui, viewport: egui::Rect, y: f32) {
+    let view = ui.clip_rect();
+    let past = (view.top() - y).max(0.0) - (y - view.bottom()).max(0.0);
+    let limit = (ui.min_size().y - viewport.height()).max(0.0);
+    let offset = viewport.top().clamp(0.0, limit);
+    let delta = offset - (offset - past * 0.3).clamp(0.0, limit);
+    if delta != 0.0 {
+        ui.scroll_with_delta_animation(vec2(0.0, delta), egui::style::ScrollAnimation::none());
+    }
+}
+
 /// Keeps the selection up with the pointer while the button is held, over any page, and
 /// scrolls when the pointer is dragged past the top or bottom.
-pub fn follow(app: &mut App, ui: &Ui, sheets: &[Sheet]) {
+pub fn follow(app: &mut App, ui: &Ui, sheets: &[Sheet], viewport: egui::Rect) {
     let Some((page, from)) = app.tools.anchor else {
         return;
     };
@@ -171,13 +184,53 @@ pub fn follow(app: &mut App, ui: &Ui, sheets: &[Sheet]) {
         finish(app, page, from, head.1);
         return;
     }
-    let view = ui.clip_rect();
-    let past = (view.top() - at.y).max(0.0) - (at.y - view.bottom()).max(0.0);
-    if past != 0.0 {
-        let scrolled = vec2(0.0, past * 0.3);
-        ui.scroll_with_delta_animation(scrolled, egui::style::ScrollAnimation::none());
-        ui.ctx().request_repaint();
+    drag_scroll(ui, viewport, at.y);
+}
+
+#[test]
+fn selection_scroll_sleeps_at_both_edges_and_reverses() {
+    let ctx = egui::Context::default();
+    let mut time = 0.0;
+    let mut frame = |pointer, height| {
+        time += 1.0 / 60.0;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(300., 200.))),
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut offset = 0.0;
+        let output = ctx.run_ui(input, |ui| {
+            let area = egui::ScrollArea::vertical()
+                .animated(false)
+                .auto_shrink(false)
+                .show_viewport(ui, |ui, viewport| {
+                    ui.set_min_height(height);
+                    drag_scroll(ui, viewport, pointer);
+                });
+            offset = area.state.clamped_offset().y;
+        });
+        let delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        output.drop_without_applying_deltas();
+        (offset, delay.is_zero())
+    };
+
+    // Let initial layout and scrollbar animation settle at each limit.
+    for _ in 0..30 {
+        frame(-20., 400.);
     }
+    assert_eq!(frame(-20., 400.), (0., false));
+    let (moved, repaint) = frame(250., 400.);
+    assert!(moved > 0.0 && repaint);
+    for _ in 0..40 {
+        frame(250., 400.);
+    }
+    let (bottom, repaint) = frame(250., 400.);
+    assert!(bottom > moved && !repaint);
+    assert!(frame(-20., 400.).0 < bottom);
+    for _ in 0..30 {
+        frame(250., 100.);
+    }
+    assert_eq!(frame(250., 100.), (0., false));
 }
 
 #[test]

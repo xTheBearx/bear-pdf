@@ -460,7 +460,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         // Intermediate rows during a jump would overwrite the chosen page.
         .animated(false)
         .auto_shrink(false)
-        .show(ui, |ui| {
+        .show_viewport(ui, |ui, viewport| {
             let width = ui.available_width().max(widest + 2.0 * GAP);
             let top = ui.clip_rect().top() + ui.clip_rect().height() / 3.0;
             let mut current = None;
@@ -491,7 +491,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 }
                 ui.add_space(GAP);
             }
-            select::follow(app, ui, &sheets);
+            select::follow(app, ui, &sheets, viewport);
             typing::show(app, ui, &sheets);
             pan(ui);
             // The row a third of the way down is the one being read. A page chosen in it

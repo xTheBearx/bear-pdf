@@ -679,6 +679,10 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn reuse_pointer_frames(&self) -> bool {
+        true
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         for done in self.jobs.take() {

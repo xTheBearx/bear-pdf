@@ -49,6 +49,8 @@ pub struct App {
     pub tools: ToolState,
     pub jobs: Jobs,
     pub pictures: RenderCache,
+    pub(crate) layout: crate::canvas::Layout,
+    pub(crate) thumbnails: crate::rows::Rows,
     pub dialog: Option<Dialog>,
     /// What is going on, in words, for the status bar.
     pub message: String,
@@ -109,6 +111,8 @@ impl App {
             tools: ToolState::default(),
             jobs: Jobs::new(ctx.clone()),
             pictures: RenderCache::new(ctx),
+            layout: Default::default(),
+            thumbnails: Default::default(),
             dialog: dialogs::Dialog::recovery(recovery::left_over()),
             message: "Ready".to_string(),
             written: None,

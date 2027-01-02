@@ -464,6 +464,10 @@ impl<'app> GlowWinitApp<'app> {
             });
         }
 
+        let history = super::present::History::default();
+        if app.reuse_pointer_frames() {
+            history.observe(&integration.egui_ctx);
+        }
         Ok(self.running.insert(GlowWinitRunning {
             integration,
             app,
@@ -471,7 +475,7 @@ impl<'app> GlowWinitApp<'app> {
             painter,
             pending_deltas: Default::default(),
             warned_about_opaque_surface: false,
-            history: Default::default(),
+            history,
         }))
     }
 }
@@ -645,6 +649,8 @@ impl WinitApp for GlowWinitApp<'_> {
     #[cfg(feature = "accesskit")]
     fn on_accesskit_event(&mut self, event: accesskit_winit::Event) -> crate::Result<EventResult> {
         use super::winit_integration;
+        // An initial accessibility tree request can arrive without input.
+        self.invalidate_surface();
 
         if let Some(running) = &self.running {
             let mut glutin = running.glutin.borrow_mut();
@@ -745,11 +751,28 @@ impl GlowWinitRunning<'_> {
             (raw_input, viewport_ui_cb, is_visible, show_ui)
         };
 
-        if !show_ui {
-            self.history.invalidate();
-            // Nothing will be shown, so we run no egui pass at all.
-            // That way all ui state is left untouched, and is still there
-            // when this viewport becomes visible again.
+        // Consume the last redundant wake through egui's logic path.
+        // Ignoring the callback would leave egui thinking work is queued
+        // and suppress the next request from a background worker.
+        let settled = if show_ui
+            && is_visible
+            && viewport_id == ViewportId::ROOT
+            && self.app.reuse_pointer_frames()
+            && self.pending_deltas.is_empty()
+            && self.glutin.borrow().viewports.len() == 1
+            && self.glutin.borrow().viewports[&viewport_id]
+                .actions_requested
+                .is_empty()
+        {
+            self.history
+                .take_settled(&self.integration.egui_ctx, &raw_input)
+        } else {
+            None
+        };
+        if !show_ui || settled.is_some() {
+            if !show_ui {
+                self.history.invalidate();
+            }
             let is_root_viewport = viewport_ui_cb.is_none();
             if is_root_viewport {
                 // The app logic keeps ticking, so it can e.g. ask to be shown again:
@@ -759,11 +782,18 @@ impl GlowWinitRunning<'_> {
                 } = self
                     .integration
                     .update_logic_only(self.app.as_mut(), raw_input);
+                if let Some(expected) = settled {
+                    self.history
+                        .finish_settled(&self.integration.egui_ctx, expected);
+                }
 
                 let mut glutin = self.glutin.borrow_mut();
                 if let Some(viewport) = glutin.viewports.get_mut(&viewport_id) {
                     viewport.info.events.clear(); // they should have been processed
-                    if let Some(window) = viewport.window.clone()
+                    // Empty logic output must not reset the text or link
+                    // cursor selected by the preceding full UI pass.
+                    if (settled.is_none() || platform_output != egui::PlatformOutput::default())
+                        && let Some(window) = viewport.window.clone()
                         && let Some(egui_winit) = viewport.egui_winit.as_mut()
                     {
                         egui_winit.handle_platform_output_with_event_loop(
@@ -926,6 +956,8 @@ impl GlowWinitRunning<'_> {
             && platform_output.embedded_views.is_empty();
         if !reusable {
             history.invalidate();
+        } else if passive {
+            history.check_output(&platform_output);
         }
         egui_winit.handle_platform_output_with_event_loop(&window, event_loop, platform_output);
 

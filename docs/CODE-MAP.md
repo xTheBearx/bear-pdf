@@ -4,6 +4,7 @@
 
 | Task | Files and functions |
 |---|---|
+| Page sizing, visible rows and sidebar focus | `app/canvas/layout.rs`, `app/rows.rs`, `app/side.rs` |
 | Pointer redraws and native window recovery | `vendor/eframe/src/native/present.rs`, `vendor/eframe/src/native/glow_integration.rs`, `crates/bear-pdf/tests/presentation.rs` |
 | Phone and tablet controls | `mobile/web/layout.js`, `actions.js`, `sheets.js`, `zoom.js` and `mobile.css` |
 | Mobile imports, zoom and license panels | `mobile/web/incoming.js`, `detail.js`, `about.js` |
@@ -41,6 +42,7 @@
 | `crates/bear-pdf/src/app.rs` | The program's state and what happens to it: commands run and finished jobs taken in. |
 | `crates/bear-pdf/src/bars.rs` | The bars round the page: views, tabs, the page's own commands and the status. |
 | `crates/bear-pdf/src/bookmarks.rs` | The table of contents at the left, and adding, renaming and removing its bookmarks. |
+| `crates/bear-pdf/src/canvas/layout.rs` | Page measurements shared by fitting, scrolling and hit testing. |
 | `crates/bear-pdf/src/canvas/pointer_tests.rs` | Exercise cursor changes, clicks and text selection over a page link. |
 | `crates/bear-pdf/src/canvas.rs` | The pages themselves, and what the mouse does on them with the tool in hand. |
 | `crates/bear-pdf/src/clock.rs` | The computer's own time, as stamps show it and as PDF files write it. |
@@ -83,9 +85,12 @@
 | `crates/bear-pdf/src/render_cache.rs` | Draws pages on a thread of its own and keeps the pictures on the graphics card. |
 | `crates/bear-pdf/src/results.rs` | Takes in what the background jobs finished: files read, changes made, things saved. |
 | `crates/bear-pdf/src/revising.rs` | The dialog that changes the rows of the revision table. |
+| `crates/bear-pdf/src/rows/tests.rs` | Compare indexed rows to a full egui layout at deep scroll positions. |
+| `crates/bear-pdf/src/rows.rs` | Find visible rows in a variable-height egui scroll area. |
 | `crates/bear-pdf/src/search.rs` | Command search (Ctrl+K): every command of the menus, found by its words. |
 | `crates/bear-pdf/src/select.rs` | Selecting text by dragging over it, for copying, highlighting and striking out. |
 | `crates/bear-pdf/src/sheets.rs` | The dialogs with things to fill in: passwords, file size and batches. |
+| `crates/bear-pdf/src/side/tests.rs` | Check when thumbnail controls must remain available outside the clip. |
 | `crates/bear-pdf/src/side.rs` | The panel at the left: page pictures, the table of contents and the notes. |
 | `crates/bear-pdf/src/splitting.rs` | Splitting the open file into several new ones, by ranges or every so many pages. |
 | `crates/bear-pdf/src/start.rs` | What the window shows with no file open: the recent files, then what can be begun. |

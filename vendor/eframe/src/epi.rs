@@ -165,6 +165,8 @@ pub trait App {
     /// Bear PDF and Bear Torrent patch. Opt into skipping identical Glow
     /// presentations during passive motion. Only for applications whose
     /// entire window is painted through egui, without direct GL drawing.
+    /// Reserves the repaint observer and permits a logic-only final tick
+    /// after two unchanged passes without any other repaint requests.
     fn reuse_pointer_frames(&self) -> bool {
         false
     }

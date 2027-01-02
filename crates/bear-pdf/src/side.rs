@@ -65,13 +65,52 @@ pub fn thumbnail(
     response
 }
 
+fn needs_all_pages(ui: &Ui) -> bool {
+    // Keep all focus targets for keyboard use, assistive technology and
+    // live interactions. Reserve space for clipped pages.
+    ui.ctx().has_accesskit_node(egui::accesskit_root_id())
+        || ui.memory(|m| m.options.screen_reader || m.focused().is_some())
+        || egui::Popup::is_any_open(ui.ctx())
+        || ui.input(|i| {
+            i.pointer.any_down()
+                || i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Key { .. }))
+        })
+}
+
 fn pages(app: &mut App, ui: &mut Ui) {
     let Some(tab) = app.tab() else {
         return;
     };
     let (count, current) = (tab.info.pages.len(), tab.page);
+    let revision = tab.revision();
+    let full = needs_all_pages(ui);
+    let mut rows = std::mem::take(&mut app.thumbnails);
     ui.vertical_centered(|ui| {
-        for page in 0..count {
+        // Use the rounded height of a real line of page numbers. A small
+        // per-page rounding difference would shift a deep scroll position.
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let label = ui
+            .painter()
+            .layout_no_wrap("0".into(), font, egui::Color32::WHITE)
+            .size()
+            .y;
+        let clip = ui.clip_rect().expand(label);
+        let gap = ui.spacing().item_spacing.y;
+        let content = crate::rows::Content::Thumbnails { label };
+        rows.show(ui, revision, content, count, full, |ui, page| {
+            if !full {
+                let g = app.tabs[app.active].info.pages[page];
+                let h = THUMB_WIDTH * g.height / g.width.max(1.0);
+                let y = ui.cursor().top();
+                if y > clip.bottom() || y + h + gap + label < clip.top() {
+                    // Preserve both automatic widget IDs and egui rounding.
+                    ui.allocate_space(vec2(THUMB_WIDTH, h));
+                    ui.allocate_space(vec2(0., label));
+                    return;
+                }
+            }
             let response = thumbnail(app, ui, page, THUMB_WIDTH, page == current);
             if (response.clicked() || response.secondary_clicked())
                 && let Some(tab) = app.tab_mut()
@@ -79,8 +118,9 @@ fn pages(app: &mut App, ui: &mut Ui) {
                 tab.go_to(page);
             }
             page_menu(app, &response);
-        }
+        });
     });
+    app.thumbnails = rows;
 }
 
 fn notes(app: &mut App, ui: &mut Ui) {
@@ -173,3 +213,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             });
     });
 }
+
+#[cfg(test)]
+mod tests;

@@ -202,3 +202,86 @@ fn callbacks_external_textures_and_oversized_frames_are_not_cached() {
         assert!(!history.unchanged(WINDOW, &picture(), &textures));
     }
 }
+
+fn ready_to_settle() -> (egui::Context, History) {
+    let ctx = egui::Context::default();
+    let mut history = shown();
+    for _ in 0..3 {
+        ctx.run_ui(Default::default(), |_| {})
+            .drop_without_applying_deltas();
+    }
+    history.observe(&ctx);
+    let motion = vec![Event::PointerMoved(pos2(25., 75.))];
+    for events in [motion, vec![]] {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        assert!(history.take_settled(&ctx, &input).is_none());
+        assert!(history.passive(&input.events, false));
+        let output = ctx.run_ui(input, |ui| ui.ctx().set_cursor_icon(egui::CursorIcon::Text));
+        history.check_output(&output.platform_output);
+        output.drop_without_applying_deltas();
+    }
+    (ctx, history)
+}
+
+#[test]
+fn only_last_unchanged_pass_can_sleep_and_worker_can_wake_it() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (ctx, mut history) = ready_to_settle();
+    let input = egui::RawInput::default();
+    let ticket = history.take_settled(&ctx, &input).unwrap();
+    assert!(history.take_settled(&ctx, &input).is_none());
+    let _ = ctx.run_logic(&input, |_| {});
+    history.finish_settled(&ctx, ticket);
+    assert!(!ctx.has_requested_repaint());
+    assert!(!history.can_defer(&[], false));
+    let called = Arc::new(AtomicBool::new(false));
+    let wake = Arc::clone(&called);
+    ctx.set_request_repaint_callback(move |_| wake.store(true, Ordering::SeqCst));
+    std::thread::spawn(move || ctx.request_repaint())
+        .join()
+        .unwrap();
+    assert!(called.load(Ordering::SeqCst));
+}
+
+#[test]
+fn workers_and_delayed_tooltips_override_settling_even_when_coalesced() {
+    let input = egui::RawInput::default();
+    let (ctx, mut history) = ready_to_settle();
+    ctx.request_repaint_after(std::time::Duration::from_millis(250));
+    assert!(history.take_settled(&ctx, &input).is_none());
+    let (ctx, mut history) = ready_to_settle();
+    ctx.request_repaint();
+    assert!(history.take_settled(&ctx, &input).is_none());
+
+    // A worker may finish between the last check and run_logic.
+    let (ctx, mut history) = ready_to_settle();
+    let ticket = history.take_settled(&ctx, &input).unwrap();
+    ctx.request_repaint_after(std::time::Duration::from_secs(1));
+    let _ = ctx.run_logic(&input, |_| {});
+    history.finish_settled(&ctx, ticket);
+    assert!(ctx.has_requested_repaint());
+}
+
+#[test]
+fn extra_passes_damage_new_frames_and_fresh_input_require_full_ui() {
+    let input = egui::RawInput::default();
+    let (ctx, mut history) = ready_to_settle();
+    history.check_output(&egui::PlatformOutput {
+        num_completed_passes: 2,
+        ..Default::default()
+    });
+    assert!(history.take_settled(&ctx, &input).is_none());
+    let (ctx, mut history) = ready_to_settle();
+    history.invalidate();
+    assert!(history.take_settled(&ctx, &input).is_none());
+    let (ctx, mut history) = ready_to_settle();
+    history.presented(WINDOW, picture());
+    assert!(history.take_settled(&ctx, &input).is_none());
+    let (ctx, mut history) = ready_to_settle();
+    let mut next = input;
+    next.events.push(Event::PointerMoved(pos2(4., 5.)));
+    assert!(history.take_settled(&ctx, &next).is_none());
+}

@@ -20,6 +20,10 @@ use crate::tab::{Fit, Tab};
 use crate::tools::{Drag, Tool, View};
 use crate::{pick, typing};
 
+mod layout;
+pub(crate) use layout::Layout;
+use layout::row_width;
+
 #[cfg(test)]
 mod pointer_tests;
 
@@ -417,38 +421,6 @@ fn wheel(app: &mut App, ui: &Ui) {
     }
 }
 
-/// Each page's size in points as the view shows it.
-fn shown_sizes(tab: &Tab) -> Vec<egui::Vec2> {
-    let turned = tab.turn % 2 == 1;
-    let size = |g: &bear_pdf_core::geometry::PageGeometry| match turned {
-        false => vec2(g.width, g.height),
-        true => vec2(g.height, g.width),
-    };
-    tab.info.pages.iter().map(size).collect()
-}
-
-/// The zoom that fits the pages, `across` of them side by side, to the room there is, if
-/// they are being fitted.
-fn fitted(tab: &Tab, across: usize, room: egui::Vec2) -> Option<f32> {
-    let sizes = shown_sizes(tab);
-    let row = |pages: &[egui::Vec2]| pages.iter().map(|s| s.x).sum::<f32>();
-    let widest = sizes.chunks(across).map(row).fold(1.0, f32::max);
-    let spare = 48.0 + GAP * (across - 1) as f32;
-    let wide = (room.x - spare) / (widest * PIXELS_PER_POINT);
-    let zoom = match tab.fit {
-        Fit::No => return None,
-        Fit::Opening => wide.min(1.0),
-        Fit::Width => wide,
-        Fit::Page => {
-            let pages = sizes.chunks(across).nth(tab.page / across)?;
-            let height = pages.iter().map(|s| s.y).fold(1.0, f32::max);
-            let across = (room.x - spare) / (row(pages) * PIXELS_PER_POINT);
-            across.min((room.y - 32.0) / (height * PIXELS_PER_POINT))
-        }
-    };
-    Some(zoom.clamp(0.25, 6.0))
-}
-
 /// Acts on one page that is in sight and draws it.
 fn page_shown(app: &mut App, ui: &mut Ui, sheet: Sheet) {
     if !ui.is_rect_visible(sheet.rect) {
@@ -466,62 +438,80 @@ fn page_shown(app: &mut App, ui: &mut Ui, sheet: Sheet) {
     preview(app, ui.painter(), sheet);
 }
 
+/// Reserve the same geometry as allocate_exact_size, but only register
+/// a hover target when it can receive input.
+fn row_area(ui: &mut Ui, size: egui::Vec2) -> egui::Rect {
+    let (id, slot) = ui.allocate_space(size);
+    if ui.is_rect_visible(slot) {
+        ui.interact(slot, id, Sense::hover());
+    }
+    ui.layout().align_size_within_rect(size, slot)
+}
+
 pub fn show(app: &mut App, ui: &mut Ui) {
     wheel(app, ui);
     let across = if app.two_up { 2 } else { 1 };
     let Some(tab) = app.tabs.get_mut(app.active) else {
         return;
     };
-    if let Some(zoom) = fitted(tab, across, ui.available_size())
-        && (zoom - tab.zoom).abs() > 0.001
-    {
-        // The window changed size: stay on the page being read.
-        tab.zoom = zoom;
-        tab.scroll_to.get_or_insert(tab.page);
-    }
+    let mut layout = std::mem::take(&mut app.layout);
+    layout.update(tab, across, ui.available_size());
     let (scale, turn) = (tab.zoom * PIXELS_PER_POINT, tab.turn);
     let jump = tab.scroll_to.take();
-    let sizes: Vec<egui::Vec2> = shown_sizes(tab).into_iter().map(|s| s * scale).collect();
+    let revision = tab.revision();
     let id = tab.id;
-    let row_width =
-        |row: &[egui::Vec2]| row.iter().map(|s| s.x).sum::<f32>() + GAP * (row.len() - 1) as f32;
-    let widest = sizes.chunks(across).map(row_width).fold(0.0, f32::max);
+    let content = crate::rows::Content::Pages {
+        scale,
+        turn,
+        across,
+    };
+    // Jumps and typing may need distant sheets. Selection needs the
+    // nearest sheet to a pointer that can be outside the viewport.
+    let full = jump.is_some()
+        || app.tools.typing.is_some()
+        || app.tools.anchor.is_some()
+        || ui.input(|i| i.pointer.primary_down() || i.pointer.any_released());
     ScrollArea::both()
         .id_salt(("pages", id))
         // Intermediate rows during a jump would overwrite the chosen page.
         .animated(false)
         .auto_shrink(false)
         .show_viewport(ui, |ui, viewport| {
-            let width = ui.available_width().max(widest + 2.0 * GAP);
+            let width = ui.available_width().max(layout.widest + 2.0 * GAP);
             let top = ui.clip_rect().top() + ui.clip_rect().height() / 3.0;
             let mut current = None;
             ui.add_space(GAP);
             let mut sheets = Vec::new();
-            for (row, pages) in sizes.chunks(across).enumerate() {
-                let height = pages.iter().map(|s| s.y).fold(0.0, f32::max);
-                let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-                if area.top() <= top {
-                    current = Some(row);
-                }
-                let mut left = area.center().x - row_width(pages) / 2.0;
-                for (at, &size) in pages.iter().enumerate() {
-                    let rect = egui::Rect::from_min_size(pos2(left, area.top()), size);
-                    left += size.x + GAP;
-                    let sheet = Sheet {
-                        page: row * across + at,
-                        rect,
-                        scale,
-                        turn,
-                    };
-                    // At high zoom even one page can be wider than the viewport.
-                    if jump == Some(sheet.page) {
-                        ui.scroll_to_rect(sheet.rect, Some(egui::Align::TOP));
+            let count = layout.sizes.len().div_ceil(across);
+            layout
+                .rows
+                .show(ui, revision, content, count, full, |ui, row| {
+                    let start = row * across;
+                    let pages = &layout.sizes[start..(start + across).min(layout.sizes.len())];
+                    let height = pages.iter().map(|s| s.y).fold(0.0, f32::max);
+                    let area = row_area(ui, vec2(width, height));
+                    if area.top() <= top {
+                        current = Some(row);
                     }
-                    sheets.push(sheet);
-                    page_shown(app, ui, sheet);
-                }
-                ui.add_space(GAP);
-            }
+                    let mut left = area.center().x - row_width(pages) / 2.0;
+                    for (at, &size) in pages.iter().enumerate() {
+                        let rect = egui::Rect::from_min_size(pos2(left, area.top()), size);
+                        left += size.x + GAP;
+                        let sheet = Sheet {
+                            page: row * across + at,
+                            rect,
+                            scale,
+                            turn,
+                        };
+                        // At high zoom even one page can be wider than the viewport.
+                        if jump == Some(sheet.page) {
+                            ui.scroll_to_rect(sheet.rect, Some(egui::Align::TOP));
+                        }
+                        sheets.push(sheet);
+                        page_shown(app, ui, sheet);
+                    }
+                    ui.add_space(GAP);
+                });
             select::follow(app, ui, &sheets, viewport);
             typing::show(app, ui, &sheets);
             pan(ui);
@@ -533,4 +523,5 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 tab.page = row * across;
             }
         });
+    app.layout = layout;
 }

@@ -41,6 +41,7 @@ mod redline;
 mod render_cache;
 mod results;
 mod revising;
+mod rows;
 mod search;
 mod select;
 mod sheets;

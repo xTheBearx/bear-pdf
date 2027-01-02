@@ -38,14 +38,49 @@ even if they exceed the target. This budget excludes the document, render
 buffers, graphics driver and other process memory. Above 2,359,296 pixels
 per page, the canvas requests only visible tiles up to 1,024 by 768 pixels. Thumbnails stay separate from the tiles.
 
+#### Pointer movement on long documents
+
+The Pages sidebar builds controls for visible thumbnails and a small
+margin. It reserves the same space and widget IDs for clipped pictures
+and their numbers. Use the height of the rendered number at the current
+display scale. A tiny per-row error can shift a thumbnail by many pixels
+near the end of a long file. Keyboard input, focus, screen readers, menus
+and held buttons keep the full list of controls available.
+
+The canvas registers hover targets only for visible rows. It keeps the
+active tab's page dimensions and widest row. A different tab, revision,
+rotation or one-up/two-up mode replaces those measurements. Zoom changes
+replace scaled sizes. Fitting to a new window or page still runs, using
+the cached measurements.
+
+Both views record the row tops and scroll extent during layout. Two
+binary searches locate the visible rows and their neighbours. With a
+stationary viewport, ordinary movement costs a lookup plus the visible
+work. Scrolling changes the absolute origin, so the next pass measures
+all rows again using egui's own rounding. Spacing, width, scale and
+content changes also invalidate positions. During page jumps, text entry
+and selection, the canvas supplies all sheet positions, including pages
+outside the window. Each view keeps only one index.
+
+#### Follow-up passes and presentation
+
 The desktop opts into a local [eframe patch](vendor/eframe/src/native/present.rs).
-The UI still handles every input, updates the system cursor, processes worker
-results and runs the two passes egui schedules after motion. When the pointer
-moves with no buttons held, the renderer compares the final drawing commands
-with the last successful presentation. It skips clearing, drawing and swapping
-only when the meshes, clipping, draw order, surface size, scale and background
-agree. The same rule applies to the two follow-up passes. The renderer retains
-one frame of geometry up to 4 MiB. It never copies the window pixels.
+The UI handles every input, updates the system cursor and processes worker
+results. For passive motion the renderer compares drawing commands with
+the last successful presentation. It skips clearing, drawing and swapping
+only when the meshes, clipping, draw order, surface size, scale and
+background agree. It retains one frame of geometry up to 4 MiB and never
+copies window pixels.
+
+egui 0.38 requests two follow-up passes per input batch. Always run the
+first. The final empty pass can run logic alone when both preceding
+frames matched and no other repaint was requested. egui's repaint
+observer counts even coalesced requests, including delayed tooltips.
+Keep the observer reserved for this check. An edit, focus change,
+accessibility request or native damage requires the normal UI path.
+A logic-only pass consumes the scheduled wake without resetting the
+cursor. If another request arrives during that decision, wake the UI
+again so a worker result never waits for another mouse move.
 
 Changes to textures, button events, dragging, wheel input and changes to the
 window require a fresh draw. Screenshots, multiple windows, custom paint
@@ -60,7 +95,8 @@ entire exposed area repaints.
 
 The override uses [eframe 0.38.1](https://github.com/emilk/egui/tree/4c9460b644b27168d16fdadf646f4390aab2250f/crates/eframe)
 under its [MIT license](vendor/eframe/LICENSE). Cargo uses the published
-manifest, sources and icon. Keep the changes in sync with Bear Torrent.
+manifest, sources and icon. Bear Torrent shares the frame comparison.
+The logic-only follow-up is specific to this checkout.
 When updating, review the renderer pin in `tools/check_release.py` and the
 motion tests. Remove the override and the app's opt-in when upstream can
 skip identical frames and still repaint on native exposure.
@@ -85,6 +121,14 @@ memory over at least three repetitions.
    stay still. Check the cursor over a link, click, drag to select text,
    turn a page and scroll. Verify that exposing, resizing and restoring
    the window redraws it and that the next keyboard command works.
+5. Repeat on 2,000 pages at 120 moves per second, then measure idle.
+   Include 10,000 pages at the original rate where practical. Compare
+   visits to rows and full UI passes separately from buffer swaps.
+   Check a deep thumbnail click, its context menu, fit, zoom and selection
+   with mixed page sizes and 125% scaling. Enable accessibility after a
+   cached pass and check that the final page number remains available.
+   The row, sidebar, canvas and presentation tests cover these paths
+   without imposing a hardware-specific CPU threshold.
 
 ## Mobile development
 

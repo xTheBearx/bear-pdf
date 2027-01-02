@@ -133,3 +133,94 @@ fn dragging_across_a_link_paints_the_selection_without_following_it() {
     assert_eq!(page.app.tools.selection.as_ref().unwrap().text, "Bear");
     assert_eq!(page.app.tab().unwrap().scroll_to, None);
 }
+
+#[test]
+fn measurements_follow_rotation_zoom_two_up_and_document_changes() {
+    use super::{Fit, GAP, Layout, PIXELS_PER_POINT};
+    let mut tab = linked_text();
+    let room = vec2(970., 620.);
+    tab.fit = Fit::No;
+    let pages = &mut tab.info.pages;
+    pages[0].width = 200.;
+    pages[0].height = 100.;
+    pages[1].width = 150.;
+    pages[1].height = 120.;
+    pages.push(pages[1]);
+    let mut layout = Layout::default();
+    layout.update(&mut tab, 1, room);
+    assert_eq!(layout.sizes[0], vec2(200., 100.) * PIXELS_PER_POINT);
+    let first = layout.sizes.as_ptr();
+    layout.update(&mut tab, 1, room);
+    assert_eq!(layout.sizes.as_ptr(), first);
+    tab.turn = 1;
+    tab.zoom = 2.;
+    layout.update(&mut tab, 2, room);
+    assert_eq!(layout.sizes[0], vec2(100., 200.) * (2. * PIXELS_PER_POINT));
+    assert_eq!(layout.widest, layout.sizes[0].x + layout.sizes[1].x + GAP);
+    tab.go_to(2);
+    tab.fit = Fit::Page;
+    layout.update(&mut tab, 2, room);
+    assert_eq!(tab.scroll_to, Some(2));
+    assert_eq!(layout.sizes.len(), 3);
+    assert!((layout.sizes[2].y - (room.y - 32.)).abs() < 0.01);
+    let previous = tab.zoom;
+    layout.update(&mut tab, 2, room * 0.5);
+    assert!(tab.zoom < previous);
+
+    let mut changed = DocInfo::read(tab.history.current()).unwrap();
+    changed.pages[0].width = 320.;
+    tab.refresh(changed);
+    layout.update(&mut tab, 2, room);
+    assert_eq!(layout.sizes.len(), 2);
+    assert_eq!(layout.sizes[0].y, 320. * (tab.zoom * PIXELS_PER_POINT));
+
+    let mut other = linked_text();
+    other.id = tab.id + 1;
+    other.version = tab.version;
+    other.turn = tab.turn;
+    other.fit = Fit::No;
+    other.zoom = tab.zoom;
+    layout.update(&mut other, 2, room);
+    assert_eq!(
+        layout.sizes[0].y,
+        other.info.pages[0].width * (tab.zoom * PIXELS_PER_POINT)
+    );
+}
+
+#[test]
+fn offscreen_rows_keep_their_space_but_have_no_hover_targets() {
+    Context::default()
+        .run_ui(Default::default(), |ui| {
+            ui.set_clip_rect(Rect::from_min_size(Pos2::ZERO, vec2(240., 80.)));
+            let size = vec2(200., 110.);
+            let first = ui.next_auto_id();
+            let top = super::row_area(ui, size);
+            assert!(ui.ctx().read_response(first).is_some());
+            let second = ui.next_auto_id();
+            let bottom = super::row_area(ui, size);
+            assert!(ui.ctx().read_response(second).is_none());
+            assert_eq!(top.size(), bottom.size());
+            assert_eq!(bottom.top(), top.bottom() + ui.spacing().item_spacing.y);
+            assert_eq!(ui.min_rect().bottom(), bottom.bottom());
+        })
+        .drop_without_applying_deltas();
+}
+
+#[test]
+fn cached_two_up_view_keeps_the_chosen_right_page() {
+    let mut page = Page::new();
+    page.app.two_up = true;
+    page.app.tabs[0].go_to(1);
+    for _ in 0..4 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(480., 220.))),
+            events: vec![Event::PointerMoved(pos2(100., 60.))],
+            ..Default::default()
+        };
+        page.ctx
+            .run_ui(input, |ui| super::show(&mut page.app, ui))
+            .drop_without_applying_deltas();
+        assert_eq!(page.app.tabs[0].page, 1);
+        assert_eq!(page.app.tabs[0].scroll_to, None);
+    }
+}

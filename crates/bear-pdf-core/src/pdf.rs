@@ -52,6 +52,14 @@ pub fn page_id(doc: &Document, page: usize) -> Result<ObjectId> {
         .ok_or(Error::NoSuchPage(page + 1))
 }
 
+/// Borrow the original array, including any entries a reader might skip.
+pub(crate) fn annotations(doc: &Document, id: Option<ObjectId>) -> &[Object] {
+    id.and_then(|id| doc.get_dictionary(id).ok())
+        .and_then(|page| page.get(b"Annots").ok())
+        .and_then(|value| resolve(doc, value).as_array().ok())
+        .map_or(&[], Vec::as_slice)
+}
+
 /// A page's entry, its own or inherited.
 pub fn inherited(doc: &Document, page: ObjectId, key: &[u8]) -> Option<Object> {
     let mut node = doc.get_dictionary(page).ok()?;

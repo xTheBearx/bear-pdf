@@ -433,22 +433,37 @@ fn width_of(doc: &Document, dict: &Dictionary) -> f32 {
 /// The lettering size of the first stamp or signature in the file that records one, for
 /// later ones to match.
 pub fn stamp_size(doc: &Document) -> Option<f32> {
-    doc.get_pages().into_values().find_map(|page| {
-        let dict = doc.get_dictionary(page).ok()?;
-        array_at(doc, dict, b"Annots").iter().find_map(|a| {
-            let annot = resolve(doc, a).as_dict().ok()?;
-            let size = annot.get(markup::SIZE_KEY.as_bytes()).ok()?;
-            size.as_float().ok()
-        })
+    stamp_size_in(doc, doc.page_iter())
+}
+
+pub(crate) fn stamp_size_in(
+    doc: &Document,
+    mut ids: impl Iterator<Item = ObjectId>,
+) -> Option<f32> {
+    ids.find_map(|page| {
+        crate::pdf::annotations(doc, Some(page))
+            .iter()
+            .find_map(|a| {
+                let annot = resolve(doc, a).as_dict().ok()?;
+                let size = annot.get(markup::SIZE_KEY.as_bytes()).ok()?;
+                size.as_float().ok()
+            })
     })
 }
 
 /// The annotations on a page that a person can see and remove.
 pub fn list(doc: &Document, g: PageGeometry, page: usize) -> Vec<Listed> {
-    let Ok(dict) = page_id(doc, page).and_then(|id| Ok(doc.get_dictionary(id)?)) else {
-        return Vec::new();
-    };
-    array_at(doc, dict, b"Annots")
+    let entries = crate::pdf::annotations(doc, doc.page_iter().nth(page));
+    from_annotations(doc, g, page, entries)
+}
+
+pub(crate) fn from_annotations(
+    doc: &Document,
+    g: PageGeometry,
+    page: usize,
+    entries: &[Object],
+) -> Vec<Listed> {
+    entries
         .iter()
         .enumerate()
         .filter_map(|(index, object)| {

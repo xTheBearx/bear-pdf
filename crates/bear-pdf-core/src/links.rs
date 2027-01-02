@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
 use crate::geometry::{PageGeometry, Rect};
-use crate::pdf::{array_at, dict_at, page_id, resolve};
+use crate::pdf::{annotations, array_at, dict_at, resolve};
 
 /// The longest address that is offered.
 const MAX_ADDRESS: usize = 2000;
@@ -158,10 +158,17 @@ pub fn list(
     page: usize,
     pages: &BTreeMap<ObjectId, usize>,
 ) -> Vec<Link> {
-    let Ok(dict) = page_id(doc, page).and_then(|id| Ok(doc.get_dictionary(id)?)) else {
-        return Vec::new();
-    };
-    array_at(doc, dict, b"Annots")
+    let entries = annotations(doc, doc.page_iter().nth(page));
+    from_annotations(doc, g, entries, pages)
+}
+
+pub(crate) fn from_annotations(
+    doc: &Document,
+    g: PageGeometry,
+    entries: &[Object],
+    pages: &BTreeMap<ObjectId, usize>,
+) -> Vec<Link> {
+    entries
         .iter()
         .filter_map(|a| link(doc, g, a, pages))
         .collect()

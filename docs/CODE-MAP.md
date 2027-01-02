@@ -130,6 +130,7 @@
 | `crates/bear-pdf-core/src/merge.rs` | Adds the pages of another file, with their form fields. |
 | `crates/bear-pdf-core/src/ocr.rs` | Reads the words off pages that are pictures, and lays them under the picture as |
 | `crates/bear-pdf-core/src/outline.rs` | A file's table of contents (its bookmarks): reading it, and changing one bookmark |
+| `crates/bear-pdf-core/src/page_index.rs` | Page order, destinations and annotations for one read of a document. |
 | `crates/bear-pdf-core/src/pages.rs` | Changes which pages a file has, in what order and how they are turned. |
 | `crates/bear-pdf-core/src/paging.rs` | Cropping pages and putting them on paper of another size. |
 | `crates/bear-pdf-core/src/pdf.rs` | Small shared steps on the file's object tree: loading, saving, pages and their entries. |
@@ -155,6 +156,7 @@
 | `crates/bear-pdf-core/tests/form_edits.rs` | Form fields that survive a page edit or become part of a published page. |
 | `crates/bear-pdf-core/tests/links.rs` | Which of a file's links are offered, and where they lead. |
 | `crates/bear-pdf-core/tests/marks.rs` | Marks can be moved, reshaped and retyped after they are placed. |
+| `crates/bear-pdf-core/tests/page_index.rs` | Page order, annotation slots and inspection in an indexed document. |
 | `crates/bear-pdf-core/tests/redline.rs` | Redline marks, their authors, the revision table, flattening and the markup list. |
 | `crates/bear-pdf-core/tests/select.rs` | Selecting text by dragging, double and triple clicking. |
 | `crates/bear-pdf-keys/src/create.rs` | Makes a signing identity for someone who has none: a new key and a certificate it signs |

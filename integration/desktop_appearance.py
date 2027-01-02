@@ -41,6 +41,9 @@ def prepare(source, workspace):
                 shutil.copytree(item, target)
             else:
                 shutil.copyfile(item, target)
+    # The historical reference predates the desktop renderer override.
+    if source is not None and (source / "vendor/eframe").is_dir():
+        shutil.copytree(source / "vendor/eframe", workspace / "vendor/eframe")
     # The candidate compiles offline update tests alongside the paint probe.
     if source is not None and (source / "integration/fixtures").is_dir():
         shutil.copytree(source / "integration/fixtures",

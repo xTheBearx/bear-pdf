@@ -4,6 +4,7 @@
 
 | Task | Files and functions |
 |---|---|
+| Pointer redraws and native window recovery | `vendor/eframe/src/native/present.rs`, `vendor/eframe/src/native/glow_integration.rs`, `crates/bear-pdf/tests/presentation.rs` |
 | Phone and tablet controls | `mobile/web/layout.js`, `actions.js`, `sheets.js`, `zoom.js` and `mobile.css` |
 | Mobile imports, zoom and license panels | `mobile/web/incoming.js`, `detail.js`, `about.js` |
 | Mobile packaging and trial records | `tools/mobile_release.py`, `mobile_trial.py`, `check_mobile_android.py`, `mobile/ios/package.py` |
@@ -40,6 +41,7 @@
 | `crates/bear-pdf/src/app.rs` | The program's state and what happens to it: commands run and finished jobs taken in. |
 | `crates/bear-pdf/src/bars.rs` | The bars round the page: views, tabs, the page's own commands and the status. |
 | `crates/bear-pdf/src/bookmarks.rs` | The table of contents at the left, and adding, renaming and removing its bookmarks. |
+| `crates/bear-pdf/src/canvas/pointer_tests.rs` | Exercise cursor changes, clicks and text selection over a page link. |
 | `crates/bear-pdf/src/canvas.rs` | The pages themselves, and what the mouse does on them with the tool in hand. |
 | `crates/bear-pdf/src/clock.rs` | The computer's own time, as stamps show it and as PDF files write it. |
 | `crates/bear-pdf/src/command.rs` | Every command of the program, with its words and keys: menus, buttons and keys all use these. |
@@ -107,6 +109,7 @@
 | `crates/bear-pdf/src/widgets/stacked.rs` | Toolbar buttons with the label below the icon and optional menu at right. |
 | `crates/bear-pdf/src/widgets.rs` | The controls of the Bear design that egui does not have as they are. |
 | `crates/bear-pdf/tests/harmful_files.rs` | The built program, asked to try files as the window asks it before reading them. |
+| `crates/bear-pdf/tests/presentation.rs` | Check the exact decision used by the desktop renderer before a swap. |
 | `crates/bear-pdf-core/src/annotate.rs` | Adds, lists and removes annotations: highlights, notes, drawings and shapes. |
 | `crates/bear-pdf-core/src/appearance.rs` | Writes PDF drawing commands: colours, the standard font and self-contained drawings. |
 | `crates/bear-pdf-core/src/batch.rs` | One action done to many files, and many files joined into one. |

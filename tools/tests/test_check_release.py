@@ -61,6 +61,20 @@ class SourceChecks(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Cargo.lock"):
                 release.check(ROOT)
 
+    def test_renderer_must_be_the_only_pinned_local_override(self):
+        overrides = [
+            ("Cargo.toml", "vendor/eframe", "wrong/eframe"),
+            ("vendor/eframe/Cargo.toml", 'version = "0.38.1"',
+             'version = "0.38.2"'),
+            ("Cargo.lock", 'name = "eframe"', 'name = "unknown"'),
+            ("Cargo.lock", 'name = "eframe"',
+             'name = "eframe"\nsource = "registry"'),
+        ]
+        for path, old, new in overrides:
+            with self.subTest(path=path, new=new), change(path, old, new):
+                with self.assertRaisesRegex(ValueError, "eframe"):
+                    release.check_versions(ROOT, self.tag)
+
     def test_missing_heading_or_document(self):
         for replacement in ("#unknown", "/missing.md"):
             edit = change(release.TEMPLATE, "#install-on-desktop", replacement)

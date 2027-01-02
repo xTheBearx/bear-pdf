@@ -38,6 +38,33 @@ even if they exceed the target. This budget excludes the document, render
 buffers, graphics driver and other process memory. Above 2,359,296 pixels
 per page, the canvas requests only visible tiles up to 1,024 by 768 pixels. Thumbnails stay separate from the tiles.
 
+The desktop opts into a local [eframe patch](vendor/eframe/src/native/present.rs).
+The UI still handles every input, updates the system cursor, processes worker
+results and runs the two passes egui schedules after motion. When the pointer
+moves with no buttons held, the renderer compares the final drawing commands
+with the last successful presentation. It skips clearing, drawing and swapping
+only when the meshes, clipping, draw order, surface size, scale and background
+agree. The same rule applies to the two follow-up passes. The renderer retains
+one frame of geometry up to 4 MiB. It never copies the window pixels.
+
+Changes to textures, button events, dragging, wheel input and changes to the
+window require a fresh draw. Screenshots, multiple windows, custom paint
+callbacks and external textures also bypass reuse. Keep direct OpenGL drawing
+disabled while using this optimization. Run `cargo test --locked --test presentation`
+to check the decision with synthetic frames.
+
+On X11, the renderer waits until the end of the current input batch for
+passive motion. This lets a simultaneous Expose event force a fresh draw.
+Cover and uncover the window during a pointer sweep and verify that the
+entire exposed area repaints.
+
+The override uses [eframe 0.38.1](https://github.com/emilk/egui/tree/4c9460b644b27168d16fdadf646f4390aab2250f/crates/eframe)
+under its [MIT license](vendor/eframe/LICENSE). Cargo uses the published
+manifest, sources and icon. Keep the changes in sync with Bear Torrent.
+When updating, review the renderer pin in `tools/check_release.py` and the
+motion tests. Remove the override and the app's opt-in when upstream can
+skip identical frames and still repaint on native exposure.
+
 Before tagging, compare locked release builds on the same display and
 graphics backend. Record CPU time, wall time, frames presented and process
 memory over at least three repetitions.
@@ -52,6 +79,12 @@ memory over at least three repetitions.
    after resetting zoom and closing the tab, and reverse navigation speed.
    Zoom to 600%, rotate and pan across tile boundaries. Check for missing
    strips, misaligned text or stale images after changing tabs.
+4. Over a plain part of a 250-page and a 2,000-page document, send 40
+   pointer moves in two seconds. Allow 250 ms for the UI to settle. Count
+   frames and compare CPU with the previous build. Unchanged paper should
+   stay still. Check the cursor over a link, click, drag to select text,
+   turn a page and scroll. Verify that exposing, resizing and restoring
+   the window redraws it and that the next keyboard command works.
 
 ## Mobile development
 

@@ -59,8 +59,24 @@ def check_dependencies(manifest, location, version, members):
     return name
 
 
+def check_renderer(root, manifest, lock):
+    """Only the pinned desktop renderer may add a local nonmember."""
+    patches = manifest.get("patch", {}).get("crates-io", {})
+    require(patches == {"eframe": {"path": "vendor/eframe"}},
+            "Expected the local eframe patch at vendor/eframe")
+    path = root / "vendor/eframe/Cargo.toml"
+    package = tomllib.loads(document(path))["package"]
+    require((package["name"], package["version"]) == ("eframe", "0.38.1"),
+            "Review the eframe patch before updating its version")
+    copies = [p for p in lock if p["name"] == "eframe"]
+    require(len(copies) == 1 and "source" not in copies[0],
+            "Cargo.lock must use only the local eframe")
+    return package["name"], package["version"]
+
+
 def check_versions(root, tag):
-    workspace = tomllib.loads(document(root / "Cargo.toml"))["workspace"]
+    root_manifest = tomllib.loads(document(root / "Cargo.toml"))
+    workspace = root_manifest["workspace"]
     version = workspace["package"]["version"]
     part = r"(?:0|[1-9][0-9]*)"
     require(re.fullmatch(rf"{part}\.{part}\.{part}", version),
@@ -75,6 +91,7 @@ def check_versions(root, tag):
         name = check_dependencies(manifest, location, version, members)
         expected.add((name, version))
     lock = tomllib.loads(document(root / "Cargo.lock"))["package"]
+    expected.add(check_renderer(root, root_manifest, lock))
     actual = [(p["name"], p["version"]) for p in lock if "source" not in p]
     require(sorted(actual) == sorted(expected),
             f"Cargo.lock local packages must match workspace v{version}")

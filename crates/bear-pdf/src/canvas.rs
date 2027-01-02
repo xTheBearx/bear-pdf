@@ -20,6 +20,9 @@ use crate::tab::{Fit, Tab};
 use crate::tools::{Drag, Tool, View};
 use crate::{pick, typing};
 
+#[cfg(test)]
+mod pointer_tests;
+
 /// The space between pages.
 const GAP: f32 = 16.0;
 /// Logical pixels in a point of the page at 100 %.

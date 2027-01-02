@@ -6,16 +6,47 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use bear_pdf_core::render::{Image, Source};
 
-/// The most pictures kept before the longest unused are dropped.
+#[cfg(test)]
+mod tests;
+mod tiles;
+pub use tiles::{Tile, tiles};
+
+// Visible pictures are pinned even if the display needs more than this.
+// Keep a count limit too, including failed requests and tiny thumbnails.
+const BUDGET: usize = 64 * 1024 * 1024;
 const KEPT: usize = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Part {
+    Thumbnail,
+    Page,
+    Tile(Tile),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Key {
+    pub part: Part,
     pub tab: u64,
     pub version: u64,
     pub page: usize,
     /// The picture's pixels per point, in thousandths.
     pub scale: u32,
+}
+
+impl Key {
+    fn render(self, source: &Source) -> bear_pdf_core::Result<Image> {
+        if let Part::Tile(tile) = self.part {
+            let area = tile.sample_area(source.geometry(self.page)?, self.scale);
+            return source.render_region(self.page, area, tile.pixels());
+        }
+        source.render(self.page, self.scale as f32 / 1000.0)
+    }
+
+    fn obsolete(self, view: Key) -> bool {
+        self.tab == view.tab
+            && (self.version != view.version
+                || (self.part != Part::Thumbnail && self.scale != view.scale))
+    }
 }
 
 #[derive(Default)]
@@ -28,6 +59,7 @@ struct Queue {
 struct Picture {
     texture: Option<egui::TextureHandle>,
     used: u64,
+    bytes: usize,
 }
 
 pub struct RenderCache {
@@ -35,6 +67,7 @@ pub struct RenderCache {
     pictures: HashMap<Key, Picture>,
     wanted: Vec<(Key, Arc<Source>)>,
     frame: u64,
+    view: Option<Key>,
 }
 
 fn work(queue: Arc<(Mutex<Queue>, Condvar)>, ctx: egui::Context) {
@@ -51,12 +84,11 @@ fn work(queue: Arc<(Mutex<Queue>, Condvar)>, ctx: egui::Context) {
         let (key, source) = held.wanted.remove(0);
         drop(held);
         // A damaged page must not take the drawing thread down with it.
-        let drawn = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            source.render(key.page, key.scale as f32 / 1000.0).ok()
-        }));
+        let drawn = std::panic::catch_unwind(AssertUnwindSafe(|| key.render(&source).ok()));
         let Ok(mut held) = lock.lock() else { return };
         held.done.push((key, drawn.ok().flatten()));
         held.wanted.retain(|(k, _)| *k != key);
+        drop(held);
         ctx.request_repaint();
     }
 }
@@ -71,22 +103,42 @@ impl RenderCache {
             pictures: HashMap::new(),
             wanted: Vec::new(),
             frame: 0,
+            view: None,
         }
     }
 
-    /// The picture for `key`, asking for it if need be. Until it is ready an older or
-    /// differently sized picture of the same page stands in.
+    /// Ask for a missing picture. A different size of the same page can
+    /// stand in until it is ready, but never a different document revision.
     pub fn get(&mut self, key: Key, source: &Arc<Source>) -> Option<egui::TextureHandle> {
+        if key.part != Part::Thumbnail {
+            self.view = Some(key);
+        }
         if let Some(picture) = self.pictures.get_mut(&key) {
             picture.used = self.frame;
             return picture.texture.clone();
         }
-        self.wanted.push((key, source.clone()));
+        if !self.wanted.iter().any(|(k, _)| *k == key) {
+            self.wanted.push((key, source.clone()));
+        }
+        if matches!(key.part, Part::Tile(_)) {
+            return None;
+        }
+        self.preview(key)
+    }
+
+    /// A tile must never stand in for a whole page or a neighbouring tile.
+    pub fn preview(&mut self, key: Key) -> Option<egui::TextureHandle> {
         let stand_in = self
             .pictures
             .iter_mut()
-            .filter(|(k, _)| k.tab == key.tab && k.page == key.page)
-            .max_by_key(|(k, _)| (k.version, k.scale))?
+            .filter(|(k, p)| {
+                k.tab == key.tab
+                    && k.version == key.version
+                    && k.page == key.page
+                    && !matches!(k.part, Part::Tile(_))
+                    && p.texture.is_some()
+            })
+            .max_by_key(|(k, _)| k.scale)?
             .1;
         stand_in.used = self.frame;
         stand_in.texture.clone()
@@ -96,7 +148,20 @@ impl RenderCache {
     pub fn end_frame(&mut self, ctx: &egui::Context) {
         let (lock, signal) = &*self.queue;
         let Ok(mut held) = lock.lock() else { return };
-        for (key, image) in held.done.drain(..) {
+        // Only upload results still needed by the current view. A render
+        // may complete after a tab closes or while the reader changes zoom.
+        let mut ready = std::mem::take(&mut held.done);
+        ready.retain(|(key, _)| self.wanted.iter().any(|(k, _)| k == key));
+        self.wanted
+            .retain(|(key, _)| !ready.iter().any(|(k, _)| k == key));
+        held.wanted = std::mem::take(&mut self.wanted);
+        if !held.wanted.is_empty() {
+            signal.notify_one();
+        }
+        drop(held);
+
+        for (key, image) in ready {
+            let bytes = image.as_ref().map_or(0, |i| i.rgba.len());
             let texture = image.map(|i| {
                 let color = egui::ColorImage::from_rgba_premultiplied([i.width, i.height], &i.rgba);
                 ctx.load_texture("page", color, egui::TextureOptions::LINEAR)
@@ -106,32 +171,47 @@ impl RenderCache {
                 Picture {
                     texture,
                     used: self.frame,
+                    bytes,
                 },
             );
         }
-        self.wanted.retain(|(k, _)| !self.pictures.contains_key(k));
-        held.wanted = std::mem::take(&mut self.wanted);
-        signal.notify_one();
-        drop(held);
-        self.evict();
+        self.evict(BUDGET);
         self.frame += 1;
     }
 
-    fn evict(&mut self) {
-        while self.pictures.len() > KEPT {
-            let oldest = self
-                .pictures
-                .iter()
-                .filter(|(_, p)| p.used + 1 < self.frame)
-                .min_by_key(|(_, p)| p.used)
-                .map(|(k, _)| *k);
-            let Some(oldest) = oldest else { return };
-            self.pictures.remove(&oldest);
+    fn evict(&mut self, budget: usize) {
+        if let Some(view) = self.view.take() {
+            self.pictures
+                .retain(|key, picture| picture.used == self.frame || !key.obsolete(view));
+        }
+        let mut bytes: usize = self.pictures.values().map(|p| p.bytes).sum();
+        if bytes <= budget && self.pictures.len() <= KEPT {
+            return;
+        }
+        let mut unused: Vec<_> = self
+            .pictures
+            .iter()
+            .filter(|(_, p)| p.used != self.frame)
+            .map(|(key, p)| (*key, p.used))
+            .collect();
+        unused.sort_unstable_by_key(|&(_, used)| used);
+        for (key, _) in unused {
+            if bytes <= budget && self.pictures.len() <= KEPT {
+                break;
+            }
+            if let Some(old) = self.pictures.remove(&key) {
+                bytes -= old.bytes;
+            }
         }
     }
 
     pub fn forget(&mut self, tab: u64) {
         self.pictures.retain(|k, _| k.tab != tab);
+        self.wanted.retain(|(k, _)| k.tab != tab);
+        if let Ok(mut held) = self.queue.0.lock() {
+            held.wanted.retain(|(k, _)| k.tab != tab);
+            held.done.retain(|(k, _)| k.tab != tab);
+        }
     }
 }
 

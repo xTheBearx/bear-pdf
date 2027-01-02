@@ -23,6 +23,37 @@ bash tools/check.sh
 
 The commands it runs are listed in [AGENTS.md](AGENTS.md).
 
+### Desktop performance checks
+
+Inspection and opening each build a page index for their own copy of the
+document. Both use it to find annotations, fields and link destinations.
+The index borrows the document and is discarded after reading. An edit,
+undo or new file therefore cannot reuse stale page numbers. Keep the
+separate inspection process in place when measuring startup.
+
+The desktop cache targets 64 MiB of RGBA textures and 60 entries across
+tabs. It first discards obsolete zoom levels and revisions, then the least
+recently used pictures. Visible images and temporary previews stay pinned
+even if they exceed the target. This budget excludes the document, render
+buffers, graphics driver and other process memory. Above 4,194,304 pixels
+per page, the canvas requests only visible tiles of up to 1,024 pixels per
+side. Thumbnails stay separate from the tiles.
+
+Before tagging, compare locked release builds on the same display and
+graphics backend. Record CPU time, wall time, frames presented and process
+memory over at least three repetitions.
+
+1. Hold a text selection beyond each scroll limit. After scrolling stops,
+   the window should stop presenting frames. Reverse direction, select
+   across a page boundary, release and check the selected text.
+2. Open equivalent 250, 500, 1,000 and 2,000-page PDFs. Time the first
+   visible page. Verify bookmarks, internal links, notes and form fields
+   on early and late pages, including reordered pages.
+3. At 200% zoom, advance 18 pages and go back. Compare peak memory, memory
+   after resetting zoom and closing the tab, and reverse navigation speed.
+   Zoom to 600%, rotate and pan across tile boundaries. Check for missing
+   strips, misaligned text or stale images after changing tabs.
+
 ## Mobile development
 
 Start with the [mobile guide](docs/MOBILE.md). The

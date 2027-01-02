@@ -76,6 +76,8 @@
 | `crates/bear-pdf/src/recent.rs` | The files opened lately, with the page each was left at. Only their places on this |
 | `crates/bear-pdf/src/recovery.rs` | Keeps a copy of unsaved work, to be offered back after a crash. |
 | `crates/bear-pdf/src/redline.rs` | The redline tools: who is marking up, stamps, revisions and measuring. |
+| `crates/bear-pdf/src/render_cache/tests.rs` | Regression tests for memory, request lifetime and zoom transitions. |
+| `crates/bear-pdf/src/render_cache/tiles.rs` | Bounded page tiles in the cropped, rotated coordinates of the PDF renderer. |
 | `crates/bear-pdf/src/render_cache.rs` | Draws pages on a thread of its own and keeps the pictures on the graphics card. |
 | `crates/bear-pdf/src/results.rs` | Takes in what the background jobs finished: files read, changes made, things saved. |
 | `crates/bear-pdf/src/revising.rs` | The dialog that changes the rows of the revision table. |

@@ -2,8 +2,11 @@
 
 use bear_pdf_core::geometry::{PageGeometry, Rect};
 
-const TILE: u16 = 1024;
-const WHOLE_PIXELS: u32 = 2048 * 2048;
+// A landscape tile covers a typical reading pane in one 3 MiB upload.
+// Render whole pages up to three tiles in area to avoid repeating work.
+const WIDTH: u16 = 1024;
+const HEIGHT: u16 = 768;
+const WHOLE_PIXELS: u32 = 3 * WIDTH as u32 * HEIGHT as u32;
 // Match Source::render even when the requested zoom exceeds the page limit.
 const MAX_SIDE: u16 = 8000;
 
@@ -18,8 +21,8 @@ pub struct Tile {
 
 impl Tile {
     pub fn pixels(self) -> (u16, u16) {
-        let width = (self.page_width - self.x).min(TILE);
-        let height = (self.page_height - self.y).min(TILE);
+        let width = (self.page_width - self.x).min(WIDTH);
+        let height = (self.page_height - self.y).min(HEIGHT);
         (width, height)
     }
 
@@ -75,15 +78,20 @@ pub fn tiles(g: PageGeometry, scale: u32) -> Option<impl Iterator<Item = Tile>> 
     if (1..=WHOLE_PIXELS).contains(&pixels) {
         return None;
     }
-    let step = usize::from(TILE);
-    Some((0..page_height).step_by(step).flat_map(move |y| {
-        (0..page_width).step_by(step).map(move |x| Tile {
-            x,
-            y,
-            page_width,
-            page_height,
-        })
-    }))
+    Some(
+        (0..page_height)
+            .step_by(usize::from(HEIGHT))
+            .flat_map(move |y| {
+                (0..page_width)
+                    .step_by(usize::from(WIDTH))
+                    .map(move |x| Tile {
+                        x,
+                        y,
+                        page_width,
+                        page_height,
+                    })
+            }),
+    )
 }
 
 #[cfg(test)]
@@ -107,14 +115,14 @@ mod tests {
     fn threshold_depends_on_area_and_includes_the_last_whole_pixel() {
         let mut g = geometry();
         assert!(tiles(g, 1000).is_none());
-        g.width = 4096.0;
-        g.height = 1024.0;
+        g.width = 3072.0;
+        g.height = 768.0;
         assert!(tiles(g, 1000).is_none());
         g.width += 1.0;
         let grid: Vec<_> = tiles(g, 1000).unwrap().collect();
-        assert_eq!(grid.len(), 5);
-        assert_eq!(grid[4].pixels(), (1, 1024));
-        assert_eq!(grid[4].area(g).x1, g.width);
+        assert_eq!(grid.len(), 4);
+        assert_eq!(grid[3].pixels(), (1, 768));
+        assert_eq!(grid[3].area(g).x1, g.width);
     }
 
     #[test]
@@ -123,13 +131,13 @@ mod tests {
         g.width = 300.0625;
         g.height = 200.03125;
         let grid: Vec<_> = tiles(g, 10000).unwrap().collect();
-        assert_eq!(grid.len(), 6);
-        assert_eq!(grid[5].pixels(), (952, 976));
+        assert_eq!(grid.len(), 9);
+        assert_eq!(grid[8].pixels(), (952, 464));
         assert_eq!(grid[0].area(g).x0, 0.0);
         assert_eq!(grid[0].area(g).y0, 0.0);
-        assert_eq!(grid[5].area(g).x1, g.width);
-        assert_eq!(grid[5].area(g).y1, g.height);
-        let last = grid[5].sample_area(g, 10000);
+        assert_eq!(grid[8].area(g).x1, g.width);
+        assert_eq!(grid[8].area(g).y1, g.height);
+        let last = grid[8].sample_area(g, 10000);
         assert_eq!((last.x1, last.y1), (300.0, 200.0));
         let mut count = 0;
         for (i, tile) in grid.iter().enumerate() {
@@ -159,14 +167,14 @@ mod tests {
         g.width = 2048.0;
         g.height = 2048.0;
         assert_eq!(raster(g, u32::MAX), (8000, 8000));
-        assert_eq!(tiles(g, u32::MAX).unwrap().count(), 64);
+        assert_eq!(tiles(g, u32::MAX).unwrap().count(), 88);
         g.width = f32::MAX;
         g.height = f32::MAX;
         let grid: Vec<_> = tiles(g, u32::MAX).unwrap().collect();
-        assert_eq!(grid.len(), 64);
+        assert_eq!(grid.len(), 88);
         for tile in grid {
             let (w, h) = tile.pixels();
-            assert!(w > 0 && w <= 1024 && h > 0 && h <= 1024);
+            assert!(w > 0 && w <= 1024 && h > 0 && h <= HEIGHT);
             let r = tile.area(g);
             assert!(r.x1.is_finite() && r.y1.is_finite());
         }
@@ -183,16 +191,16 @@ mod tests {
         let whole = source.render(0, 9.0).unwrap();
         let tile = tiles(g, 9000)
             .unwrap()
-            .find(|tile| tile.x == 1024 && tile.y == 1024)
+            .find(|tile| tile.x == 1024 && tile.y == 768)
             .unwrap();
         let part = source
             .render_region(0, tile.sample_area(g, 9000), tile.pixels())
             .unwrap();
-        assert_eq!((part.width, part.height), (776, 1024));
+        assert_eq!((part.width, part.height), (776, 768));
         let mut ink = 0_u64;
         let mut difference = 0_u64;
         for (y, row) in part.rgba.chunks_exact(part.width * 4).enumerate() {
-            let at = ((y + 1024) * whole.width + 1024) * 4;
+            let at = ((y + 768) * whole.width + 1024) * 4;
             for (&a, &b) in row.iter().zip(&whole.rgba[at..at + row.len()]) {
                 ink += u64::from(255 - b);
                 difference += u64::from(a.abs_diff(b));

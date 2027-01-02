@@ -35,9 +35,8 @@ The desktop cache targets 64 MiB of RGBA textures and 60 entries across
 tabs. It first discards obsolete zoom levels and revisions, then the least
 recently used pictures. Visible images and temporary previews stay pinned
 even if they exceed the target. This budget excludes the document, render
-buffers, graphics driver and other process memory. Above 4,194,304 pixels
-per page, the canvas requests only visible tiles of up to 1,024 pixels per
-side. Thumbnails stay separate from the tiles.
+buffers, graphics driver and other process memory. Above 2,359,296 pixels
+per page, the canvas requests only visible tiles up to 1,024 by 768 pixels. Thumbnails stay separate from the tiles.
 
 Before tagging, compare locked release builds on the same display and
 graphics backend. Record CPU time, wall time, frames presented and process

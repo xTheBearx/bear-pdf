@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "bear-pdf"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "bear-pdf-core",
  "bear-pdf-keys",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "bear-pdf-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "cms",
  "der",
@@ -601,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "bear-pdf-keys"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "bear-pdf-core",
  "cryptoki",
@@ -620,7 +620,7 @@ dependencies = [
 
 [[package]]
 name = "bear-pdf-mobile"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64",
  "bear-pdf-core",

@@ -1,19 +1,23 @@
 Bear PDF @VERSION@ views and edits PDF files on Linux, Windows and macOS.
 
-## What’s new
+## What’s new in @VERSION@
 
-- The Windows installer checks the replacement before switching versions.
-  Close Bear PDF first and save open documents. Settings are kept.
-- Windows builds now use the same self-signed certificate as Bear Torrent.
-  Windows may still warn that it cannot verify the publisher. Compare the
-  [fingerprint](https://github.com/xTheBearx/bear-pdf/blob/v@VERSION@/DEVELOPMENT.md#windows-signing)
-  if you are unsure. PDF document signing is unchanged.
-- **Help** shows the version, architecture, publisher and release notes.
-  When installing future updates, Bear PDF checks the signature on the
-  download list as well as the downloaded file. You can cancel before
-  installation begins.
-- The [phone and tablet preview](https://github.com/xTheBearx/bear-pdf/blob/v@VERSION@/docs/MOBILE.md)
-  is available from source. This release includes desktop downloads only.
+- Moving the pointer over long documents uses less CPU. The Pages
+  sidebar and page view now focus on the pages you can see.
+- Opening documents with many pages, links or annotations does less
+  repeated work.
+- At high zoom, Bear PDF draws the visible parts of a page first.
+  A memory limit on cached images helps keep large documents responsive.
+- Dragging a selection to the start or end of a document stops automatic
+  scrolling once the view reaches the edge.
+
+Close Bear PDF and save open documents before installing. Windows may warn
+about the self-signed certificate. You can compare the
+[fingerprint](https://github.com/xTheBearx/bear-pdf/blob/v@VERSION@/DEVELOPMENT.md#windows-signing)
+before running Setup.
+
+The [phone and tablet preview](https://github.com/xTheBearx/bear-pdf/blob/v@VERSION@/docs/MOBILE.md)
+is available from source. This release includes desktop downloads only.
 
 ## Choose your download
 
